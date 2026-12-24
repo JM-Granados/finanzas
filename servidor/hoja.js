@@ -29,7 +29,7 @@ const TABLAS = new Map(Object.entries({
     },
   },
   movimientos: {
-    obligatorios: ['fecha', 'tipo', 'monto', 'moneda', 'cuentaId', 'estado'],
+    obligatorios: ['fecha', 'tipo', 'monto', 'moneda', 'estado'],
     campos: {
       fecha: FECHA, fechaCargo: FECHA,
       tipo: opcion('gasto', 'ingreso', 'traslado', 'de_paso_entrada', 'de_paso_salida', 'me_prestan', 'abono_mio',
@@ -38,6 +38,7 @@ const TABLAS = new Map(Object.entries({
       comercio: TEXTO, concepto: TEXTO, categoriaId: ID, subtipoId: ID, descripcion: TEXTO,
       estado: opcion('ok', 'por_revisar', 'ignorado'), planId: ID, deudaId: ID, corte: FECHA, quincena: FECHA,
       asignacion: OBJETO, origen: opcion('manual', 'bac', 'uber', 'flex'), editado: SI_NO,
+      ultimos4: TEXTO, ultimos4Destino: TEXTO,
     },
   },
   planes: {

@@ -1,0 +1,162 @@
+const HORA = 60 * 60 * 1000;
+const UMBRAL_TASA_CERO = 5000000;
+
+const gastoEn = (categoriaId, subtipoId) => ({ accion: 'gasto', categoriaId, subtipoId });
+const PALABRAS = {
+  uber: gastoEn('transporte', 'uber'),
+  'uber eats': gastoEn('comida', 'uber-eats'),
+  didi: gastoEn('transporte', 'didi'),
+  indriver: gastoEn('transporte', 'indrive'),
+  indrive: gastoEn('transporte', 'indrive'),
+  bus: gastoEn('transporte', 'bus'),
+  mami: { accion: 'de_paso' },
+  prestamo: { accion: 'prestamo' },
+  'pago prestamo': { accion: 'pago_prestamo' },
+  'pago de prestamo': { accion: 'pago_prestamo' },
+  'pago del prestamo': { accion: 'pago_prestamo' },
+  'abono prestamo': { accion: 'pago_prestamo' },
+};
+const COMERCIOS = {
+  uber: { categoriaId: 'transporte', subtipoId: 'uber' },
+  'uber eats': { categoriaId: 'comida', subtipoId: 'uber-eats' },
+  didi: { categoriaId: 'transporte', subtipoId: 'didi' },
+};
+const TIPO_POR_ACCION = {
+  de_paso: { entra: 'de_paso_entrada', sale: 'de_paso_salida' },
+  prestamo: { entra: 'me_prestan', sale: 'presto' },
+  pago_prestamo: { entra: 'abono_recibido', sale: 'abono_mio' },
+};
+const TIPOS_QUE_ENTRAN = ['ingreso', 'de_paso_entrada', 'me_prestan', 'abono_recibido'];
+
+function fusionar(movimientos, cuentas, deudas, config) {
+  const porId = new Map();
+  for (const m of movimientos) {
+    const previo = porId.get(m.id);
+    if (!previo) porId.set(m.id, m);
+    else if (m.origen === 'uber' && !previo.editado && !previo.borrado) porId.set(m.id, { ...previo, ...m });
+  }
+  const contexto = {
+    cuentas: cuentas.filter(({ borrado }) => !borrado),
+    deudas: deudas.filter(({ borrado, clase, saldo }) => !borrado && clase !== 'preste' && saldo > 0),
+    palabras: porNombre(PALABRAS, config.palabras),
+    comercios: porNombre(COMERCIOS, config.reglasCategoria),
+    config,
+  };
+  for (const m of porId.values()) if (estaPendiente(m)) porId.set(m.id, clasificar(m, contexto));
+  ignorarAvisosDeFlex(porId);
+  unirDePaso(porId);
+  return [...porId.values()];
+}
+
+function estaPendiente({ estado, editado, borrado, origen }) {
+  return estado === 'por_revisar' && !editado && !borrado && origen !== 'manual';
+}
+
+function esSinpe({ id }) {
+  return id.startsWith('sinpe-');
+}
+
+function clasificar(movimiento, contexto) {
+  const { cuentaId, destinoId, categoriaId, subtipoId, deudaId, ...m } = movimiento;
+  const cuenta = cuentaPara(contexto.cuentas, m.ultimos4, m.moneda);
+  const { listo, ...datos } = m.origen === 'flex' ? clasificarFlex(m, contexto)
+    : esSinpe(m) ? clasificarSinpe(m, contexto) : clasificarCompra(m, cuenta, contexto);
+  return { ...m, ...datos, ...(cuenta && { cuentaId: cuenta.id }), estado: cuenta && listo ? 'ok' : 'por_revisar' };
+}
+
+function cuentaPara(cuentas, ultimos4, moneda) {
+  const posibles = cuentas.filter((cuenta) => (cuenta.clase === 'credito' ? ultimos4 : cuenta.moneda === moneda)
+    && (!ultimos4 || (cuenta.ultimos4 || []).includes(ultimos4)));
+  return posibles.length === 1 ? posibles[0] : null;
+}
+
+function clasificarFlex({ ultimos4Destino, monedaDestino }, { cuentas }) {
+  const destino = cuentaPara(cuentas, ultimos4Destino, monedaDestino);
+  return destino ? { destinoId: destino.id, listo: true } : {};
+}
+
+function clasificarCompra({ comercio, monto, moneda }, cuenta, { comercios, config }) {
+  const regla = comercios.get(normalizar(comercio));
+  const enColones = moneda === 'CRC' ? monto : monto * (config.tasaRef || Infinity);
+  const quizasTasaCero = cuenta && cuenta.clase === 'credito' && enColones >= (config.umbralTasaCero || UMBRAL_TASA_CERO);
+  return { ...categoriaDe(regla), listo: Boolean(regla) && !quizasTasaCero };
+}
+
+function clasificarSinpe({ tipo, concepto, moneda }, { palabras, deudas }) {
+  const texto = ` ${normalizar(concepto)} `;
+  const sentido = TIPOS_QUE_ENTRAN.includes(tipo) ? 'entra' : 'sale';
+  const base = { tipo: sentido === 'entra' ? 'ingreso' : 'gasto' };
+  const frase = [...palabras.keys()]
+    .filter((palabra) => palabra && texto.includes(` ${palabra} `))
+    .sort((a, b) => b.length - a.length)[0];
+  if (!frase) return base;
+  const regla = palabras.get(frase);
+  if (regla.accion === 'gasto') return sentido === 'entra' ? base : { ...base, ...categoriaDe(regla), listo: true };
+  const propuesta = { tipo: TIPO_POR_ACCION[regla.accion][sentido] };
+  if (sentido === 'entra' || regla.accion === 'de_paso') return propuesta;
+  if (regla.accion === 'prestamo') return { ...propuesta, listo: true };
+  const deuda = deudaPara(deudas.filter((d) => d.moneda === moneda), texto.replace(` ${frase} `, ' '));
+  return deuda ? { ...propuesta, deudaId: deuda.id, listo: true } : propuesta;
+}
+
+function deudaPara(deudas, texto) {
+  const posibles = deudas.length === 1 ? deudas
+    : deudas.filter(({ persona }) => normalizar(persona).split(' ').some((nombre) => nombre && texto.includes(` ${nombre} `)));
+  return posibles.length === 1 ? posibles[0] : null;
+}
+
+function ignorarAvisosDeFlex(porId) {
+  const todos = [...porId.values()];
+  const avisos = new Set(todos.filter((m) => esSinpe(m) && (estaPendiente(m) || (m.estado === 'ignorado' && !m.editado && !m.borrado))));
+  for (const cambio of todos.filter(({ origen, borrado }) => origen === 'flex' && !borrado).sort(porFecha)) {
+    for (const [entra, monto, moneda] of [[false, cambio.monto, cambio.moneda], [true, cambio.montoDestino, cambio.monedaDestino]]) {
+      const iguales = [...avisos].filter((m) => TIPOS_QUE_ENTRAN.includes(m.tipo) === entra && m.monto === monto && m.moneda === moneda);
+      const aviso = masCercano(iguales, (m) => Math.abs(instante(m) - instante(cambio)), 2 * HORA);
+      if (!aviso) continue;
+      avisos.delete(aviso);
+      if (aviso.estado !== 'ignorado') porId.set(aviso.id, { ...aviso, estado: 'ignorado' });
+    }
+  }
+}
+
+function unirDePaso(porId) {
+  const sueltos = [...porId.values()].filter((m) => esSinpe(m) && estaPendiente(m) && !m.categoriaId);
+  const entradas = new Set(sueltos.filter(({ tipo }) => ['ingreso', 'de_paso_entrada'].includes(tipo)));
+  const salidas = sueltos.filter(({ tipo }) => ['gasto', 'de_paso_salida'].includes(tipo)).sort(porFecha);
+  const dicho = ({ tipo }) => tipo.startsWith('de_paso');
+  for (const salida of [...salidas.filter(dicho), ...salidas.filter((m) => !dicho(m))]) {
+    const iguales = [...entradas].filter((m) => m.monto === salida.monto && m.moneda === salida.moneda
+      && (dicho(salida) || dicho(m) || (!salida.concepto && !m.concepto)));
+    const entrada = masCercano(iguales, (m) => instante(salida) - instante(m), 24 * HORA);
+    if (!entrada) continue;
+    entradas.delete(entrada);
+    const estado = (dicho(salida) || dicho(entrada)) && entrada.cuentaId && salida.cuentaId ? 'ok' : 'por_revisar';
+    porId.set(entrada.id, { ...entrada, tipo: 'de_paso_entrada', estado });
+    porId.set(salida.id, { ...salida, tipo: 'de_paso_salida', estado });
+  }
+}
+
+function masCercano(lista, distancia, maximo) {
+  const cerca = lista.map((m) => [distancia(m), m]).filter(([d]) => d >= 0 && d <= maximo).sort(([a], [b]) => a - b)[0];
+  return cerca ? cerca[1] : null;
+}
+
+function porFecha(a, b) {
+  return instante(a) - instante(b);
+}
+
+function instante({ fecha }) {
+  return Date.parse(`${fecha}:00Z`);
+}
+
+function categoriaDe({ categoriaId, subtipoId } = {}) {
+  return { ...(categoriaId && { categoriaId }), ...(subtipoId && { subtipoId }) };
+}
+
+function porNombre(...tablas) {
+  return new Map(tablas.flatMap((tabla) => Object.entries(tabla || {})).map(([nombre, valor]) => [normalizar(nombre), valor]));
+}
+
+function normalizar(texto = '') {
+  return texto.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+}
