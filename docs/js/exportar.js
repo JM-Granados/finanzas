@@ -102,7 +102,7 @@ export function resumenTexto(estado, hoy) {
   ].join('\n\n');
 }
 
-const tablasDe = (estado) => Object.fromEntries(TABLAS.map((tabla) => [tabla, tabla === 'config' ? [{ ...estado.config, id: 'config' }] : estado[tabla]]));
+const tablasDe = (estado) => Object.fromEntries(TABLAS.map((tabla) => [tabla, tabla === 'config' ? [estado.config].filter(({ id }) => id) : estado[tabla]]));
 
 function huella(texto) {
   let suma = 2166136261;
@@ -128,7 +128,7 @@ export function deCopia(texto) {
 }
 
 function contenidoDe({ actualizado, ...objeto }) {
-  return JSON.stringify(Object.fromEntries(Object.entries(objeto).sort()));
+  return JSON.stringify(Object.fromEntries(Object.entries(objeto).filter(([, valor]) => valor !== '').sort()));
 }
 
 export function cambiosDeCopia(estado, { tablas }) {

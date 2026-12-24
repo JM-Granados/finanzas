@@ -91,7 +91,7 @@ export function servidor(gmail = gmailFalso()) {
       getProperty: (k) => propiedades.get(k) ?? null,
       setProperty: (k, v) => propiedades.set(k, String(v)),
     }) },
-    ContentService: { MimeType: { JSON: 'json' }, createTextOutput: (texto) => ({ texto, setMimeType() { return this; } }) },
+    ContentService: { MimeType: { JSON: 'json', TEXT: 'text' }, createTextOutput: (texto) => ({ texto, tipo: 'text', setMimeType(tipo) { this.tipo = tipo; return this; } }) },
     LockService: { getScriptLock: () => ({
       waitLock() { registro.candados += 1; registro.abiertos += 1; },
       releaseLock() { registro.abiertos -= 1; },

@@ -195,6 +195,19 @@ function escribirTexto(hoja, valores) {
   return hoja.getRange(1, 1, alto, ancho).setNumberFormat('@').setValues(literales);
 }
 
+function hacerCopia() {
+  const libro = SpreadsheetApp.getActive();
+  const tablas = conCandado(() => Object.fromEntries([...TABLAS.keys()].map((tabla) => [tabla,
+    leerTabla(libro, tabla).filter(({ borrado }) => !borrado).map(({ recibido, ...objeto }) => objeto)])));
+  return { app: 'finanzas', version: 1, fecha: horaLocal(new Date().toISOString()).slice(0, 10), tablas, huella: huellaDe(JSON.stringify(tablas)) };
+}
+
+function huellaDe(texto) {
+  let suma = 2166136261;
+  for (let i = 0; i < texto.length; i += 1) suma = Math.imul(suma ^ texto.charCodeAt(i), 16777619);
+  return suma >>> 0;
+}
+
 function probarHoja() {
   const libro = SpreadsheetApp.getActive();
   const hoja = libro.insertSheet('prueba');

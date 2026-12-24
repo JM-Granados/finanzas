@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { cargar, guardarLocal, sincronizar } from '../docs/js/datos.js';
 import { aCopia, aCSV, cambiosDeCopia, deCopia, resumenTexto } from '../docs/js/exportar.js';
 import { almacenFalso } from './almacen-falso.js';
-import { servidor } from './servidor-falso.js';
+import { CLAVE, servidor } from './servidor-falso.js';
 
 const HOY = '2026-12-24';
 const SELLO = '2026-12-20T10:00:00.000Z';
@@ -19,7 +19,7 @@ const estado = (extra) => ({
   ],
   movimientos: [mov()], planes: [], deudas: [{ id: 'ana', actualizado: SELLO, clase: 'preste', persona: 'Ana', moneda: 'CRC', saldo: 5000000 }],
   fijos: [{ id: 'f', actualizado: SELLO, nombre: 'Internet', monto: 2500000, moneda: 'CRC', dia: 5, cadaMeses: 1, proximo: '2027-01-05' }],
-  apartados: [], categorias: [], correos: [], config: { feriados: [], tasaRef: 500 }, ...extra,
+  apartados: [], categorias: [], correos: [], config: { id: 'config', actualizado: SELLO, feriados: [], tasaRef: 500 }, ...extra,
 });
 const filasDe = (...movimientos) => aCSV(estado({ movimientos })).split('\n');
 
@@ -78,8 +78,7 @@ test('una copia devuelve exactamente lo mismo', () => {
   const original = estado();
   const { fecha, tablas } = deCopia(aCopia(original, HOY));
   assert.equal(fecha, HOY);
-  const { config, ...listas } = original;
-  assert.deepEqual(tablas, { ...listas, config: [{ ...config, id: 'config' }] });
+  assert.deepEqual(tablas, { ...original, config: [original.config] });
 });
 
 test('una copia dañada, ajena o de una versión más nueva se rechaza', () => {
@@ -113,8 +112,7 @@ test('lo que recuperas de una copia no vuelve a desaparecer al sincronizar', asy
       return respuesta;
     },
   })).error, undefined);
-  const { config, ...tablas } = estado();
-  await guardarLocal(tablas, almacen);
+  await guardarLocal({ ...estado(), config: [estado().config] }, almacen);
   await sincronizarYa();
   const copia = aCopia(await cargar(almacen), HOY);
   const { movimientos: [m], deudas: [deuda] } = await cargar(almacen);
@@ -127,4 +125,31 @@ test('lo que recuperas de una copia no vuelve a desaparecer al sincronizar', asy
   await sincronizarYa();
   const final = await cargar(almacen);
   assert.deepEqual([final.movimientos.map(({ monto }) => monto), final.deudas.map(({ persona }) => persona)], [[1234567], ['Ana']]);
+});
+
+test('una copia hecha antes de configurar no borra tu configuración', () => {
+  const copia = deCopia(aCopia(estado({ config: {} }), HOY));
+  assert.deepEqual(cambiosDeCopia(estado(), copia).cambios, {});
+});
+
+test('la copia que entrega el servidor se carga igual que la de la app', async () => {
+  const s = servidor();
+  const almacen = almacenFalso();
+  await guardarLocal({ ...estado({ movimientos: [mov({ descripcion: '' }), mov({ id: 'm2', borrado: true, comercio: '=1+1' })] }), config: [estado().config] }, almacen);
+  await sincronizar({ almacen, enviar: async (datos) => s.pedir(datos) });
+  const respuesta = s.contexto.doPost({ postData: { contents: JSON.stringify({ clave: CLAVE, accion: 'copia' }) } });
+  assert.equal(respuesta.tipo, 'text');
+  assert.ok(respuesta.texto.indexOf('"huella"') > respuesta.texto.indexOf('"tablas"'), 'la huella va al final');
+  const copia = deCopia(respuesta.texto);
+  assert.match(copia.fecha, /^\d{4}-\d{2}-\d{2}$/);
+  assert.equal(copia.tablas.movimientos.length, 1);
+  assert.deepEqual(cambiosDeCopia(await cargar(almacen), copia).cambios, {});
+  assert.equal(cambiosDeCopia(await cargar(almacenFalso()), copia).faltan, 7);
+});
+
+test('la copia del servidor pide la clave', () => {
+  const s = servidor();
+  s.pedir({ cambios: { movimientos: [mov()] } });
+  const { texto } = s.contexto.doPost({ postData: { contents: JSON.stringify({ clave: 'otra', accion: 'copia' }) } });
+  assert.deepEqual(JSON.parse(texto), { ok: false, error: 'clave' });
 });

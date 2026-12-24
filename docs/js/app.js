@@ -41,9 +41,9 @@ const PANTALLAS = {
 };
 
 async function recargar() {
-  estado = await cargar();
-  const tasaRef = tasaDeFlex(estado.movimientos) ?? estado.config.tasaRef;
-  estado.config = { feriados: FERIADOS, ...estado.config, ...(tasaRef && { tasaRef }) };
+  const guardado = await cargar();
+  const tasaRef = tasaDeFlex(guardado.movimientos) ?? guardado.config.tasaRef;
+  estado = { ...guardado, guardado, config: { feriados: FERIADOS, ...guardado.config, ...(tasaRef && { tasaRef }) } };
 }
 
 function contexto() {

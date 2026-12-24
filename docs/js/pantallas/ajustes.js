@@ -92,7 +92,7 @@ export function ajustes(ctx) {
         accion('Compartir', () => entregar(`finanzas-para-ia-${hoy}.txt`, resumenTexto(ctx.estado, hoy)), 'principal')),
       plegable({ icono: 'shield-check', color: 'menta', titulo: 'Guardar copia', detalle: 'Para tenerla en iCloud Drive' },
         h('p', { class: 'nota' }, 'Elige Guardar en Archivos y luego iCloud Drive. Lleva todos tus datos, así que no la compartas con nadie.'),
-        accion('Guardar copia', () => entregar(`finanzas-copia-${hoy}.txt`, aCopia(ctx.estado, hoy)), 'principal')),
+        accion('Guardar copia', () => entregar(`finanzas-copia-${hoy}.txt`, aCopia(ctx.estado.guardado, hoy)), 'principal')),
       plegable({ icono: 'arrow-down-left', color: 'azul', titulo: 'Cargar una copia', detalle: 'Recupera lo que falte aquí' }, cargarCopia(ctx))),
   ];
 }
@@ -104,7 +104,7 @@ function cargarCopia(ctx) {
     if (!archivo) return;
     try {
       const copia = deCopia(await archivo.text());
-      const { cambios, faltan, distintos } = cambiosDeCopia(ctx.estado, copia);
+      const { cambios, faltan, distintos } = cambiosDeCopia(ctx.estado.guardado, copia);
       const trae = `Copia del ${fecha(copia.fecha)} de ${copia.fecha.slice(0, 4)}. Movimientos: ${copia.tablas.movimientos.length}.`;
       resultado.replaceChildren(...(faltan || distintos ? [
         h('p', { class: 'nota' }, `${trae} Datos que no tienes aquí: ${faltan}. Datos distintos, que volverán a como estaban en la copia: ${distintos}. Lo demás no se toca.`),

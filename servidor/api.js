@@ -5,11 +5,13 @@ const ACCIONES = new Map([
     return { ...sincronizar(peticion), ...(correo && { correo }) };
   }],
   ['revisarCorreo', () => revisarCorreo()],
+  ['copia', () => hacerCopia()],
 ]);
 
 function doPost(e) {
-  return ContentService.createTextOutput(JSON.stringify(atender(e)))
-    .setMimeType(ContentService.MimeType.JSON);
+  const respuesta = atender(e);
+  return ContentService.createTextOutput(JSON.stringify(respuesta))
+    .setMimeType(respuesta.tablas ? ContentService.MimeType.TEXT : ContentService.MimeType.JSON);
 }
 
 function atender(e) {
