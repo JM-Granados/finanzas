@@ -1,6 +1,8 @@
-const CACHE = 'finanzas-9';
+import { avisar } from './js/avisos.js';
+
+const CACHE = 'finanzas-10';
 const ARCHIVOS = ['./', 'estilos.css', 'manifest.webmanifest', 'iconos/180.png',
-  ...['app', 'ui', 'iconos', 'almacen', 'datos', 'fechas', 'dinero', 'movimientos', 'tarjeta', 'deudas', 'motor', 'analisis', 'cuadre', 'registro', 'revision', 'exportar',
+  ...['app', 'ui', 'iconos', 'almacen', 'datos', 'fechas', 'dinero', 'movimientos', 'tarjeta', 'deudas', 'motor', 'analisis', 'cuadre', 'registro', 'revision', 'exportar', 'avisos',
     'pantallas/comunes', 'pantallas/inicio', 'pantallas/movimientos', 'pantallas/tarjeta', 'pantallas/deudas', 'pantallas/cuadre', 'pantallas/ajustes', 'pantallas/analisis', 'pantallas/revisar',
   ].map((nombre) => `js/${nombre}.js`)];
 
@@ -28,3 +30,17 @@ self.addEventListener('fetch', (evento) => {
   evento.waitUntil(nueva.catch(() => {}));
   evento.respondWith(caches.match(request, { ignoreSearch: true }).then((guardada) => guardada || nueva));
 });
+
+self.addEventListener('push', (evento) => evento.waitUntil(avisar(self.registration)));
+
+self.addEventListener('notificationclick', (evento) => {
+  evento.notification.close();
+  evento.waitUntil(abrir(evento.notification.data));
+});
+
+async function abrir(destino) {
+  const [ventana] = await self.clients.matchAll({ type: 'window' });
+  if (!ventana) return self.clients.openWindow(new URL(`#${destino}`, self.registration.scope).href);
+  await ventana.focus();
+  return ventana.postMessage(destino);
+}

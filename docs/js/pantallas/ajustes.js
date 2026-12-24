@@ -1,3 +1,4 @@
+import { activarAvisos } from '../avisos.js';
 import { guardarConexion, leerConexion, llamar, validarConexion } from '../datos.js';
 import { aCopia, cambiosDeCopia, deCopia, entregar, resumenTexto } from '../exportar.js';
 import { tasaDeFlex } from '../movimientos.js';
@@ -85,6 +86,7 @@ export function ajustes(ctx) {
     campo('Dirección', entrada('direccion', { type: 'url', autocapitalize: 'off', spellcheck: 'false', required: true })),
     campo('Clave', entrada('clave', { type: 'password', autocapitalize: 'off', spellcheck: 'false', required: true })))))),
     leerConexion() && accion('Sincronizar ahora', sincronizarAhora),
+    leerConexion() && avisos(ctx),
     subtitulo('Tus datos'),
     grupo(
       plegable({ icono: 'list-bullets', color: 'morado', titulo: 'Compartir con mi IA', detalle: 'Tu resumen y tus movimientos' },
@@ -95,6 +97,23 @@ export function ajustes(ctx) {
         accion('Guardar copia', () => entregar(`finanzas-copia-${hoy}.txt`, aCopia(ctx.estado.guardado, hoy)), 'principal')),
       plegable({ icono: 'arrow-down-left', color: 'azul', titulo: 'Cargar una copia', detalle: 'Recupera lo que falte aquí' }, cargarCopia(ctx))),
   ];
+}
+
+function avisos({ estado, hoy, sincronizarAhora, pintar }) {
+  const activar = (texto) => accion(texto, async () => {
+    try {
+      await activarAvisos(estado, hoy);
+    } finally {
+      await sincronizarAhora();
+      pintar();
+    }
+  });
+  const fila = (color, titulo, detalle) => grupo(renglon({ icono: 'bell', color, titulo, detalle }));
+  if (!('PushManager' in window)) return [subtitulo('Avisos'), fila('gris', 'Avisos no disponibles', 'Abre la app desde tu pantalla de inicio')];
+  if (Notification.permission === 'denied') return [subtitulo('Avisos'), fila('naranja', 'Avisos apagados en tu iPhone', 'Enciéndelos en Settings, Notifications, Finanzas')];
+  return estado.avisos && Notification.permission === 'granted'
+    ? [subtitulo('Avisos'), fila('menta', 'Avisos activados', 'De noche, solo si hace falta'), activar('Enviar uno ahora')]
+    : [subtitulo('Avisos'), fila('azul', 'Un aviso de noche', 'Solo si hay algo que atender'), activar('Activar avisos')];
 }
 
 function cargarCopia(ctx) {

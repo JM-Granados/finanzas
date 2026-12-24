@@ -6,6 +6,9 @@ const ACCIONES = new Map([
   }],
   ['revisarCorreo', () => revisarCorreo()],
   ['copia', () => hacerCopia()],
+  ['llaveDeAvisos', () => ({ llave: llaveDeAvisos().publica })],
+  ['guardarAvisos', (peticion) => guardarAvisos(peticion)],
+  ['probarAviso', () => empujarAviso()],
 ]);
 
 function doPost(e) {
@@ -35,12 +38,19 @@ function atender(e) {
 }
 
 function crearClave() {
-  const semilla = [1, 2, 3, 4].map(() => Utilities.getUuid()).join('');
-  const clave = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, semilla)
-    .map((byte) => ((byte + 256) % 256).toString(16).padStart(2, '0'))
-    .join('');
+  const clave = azarEnHex();
   PropertiesService.getScriptProperties().setProperty('clave', clave);
   const libro = SpreadsheetApp.getActive();
   const hoja = libro.getSheetByName('conexion') || libro.insertSheet('conexion');
   hoja.getRange(2, 1, 1, 2).setNumberFormat('@').setValues([['Clave', clave]]);
+}
+
+function azarEnHex() {
+  return huellaEnHex([1, 2, 3, 4].map(() => Utilities.getUuid()).join(''));
+}
+
+function huellaEnHex(texto) {
+  return Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, texto)
+    .map((byte) => ((byte + 256) % 256).toString(16).padStart(2, '0'))
+    .join('');
 }

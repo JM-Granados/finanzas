@@ -1,9 +1,18 @@
 import assert from 'node:assert/strict';
+import { createHash, randomUUID } from 'node:crypto';
 import { cargarServidor } from './cargar.js';
 
 const Utilities = {
   newBlob: (bytes) => ({ getDataAsString: (juego) => new TextDecoder(juego).decode(Uint8Array.from(bytes)) }),
   base64DecodeWebSafe: (texto) => [...Buffer.from(texto, 'base64url')],
+  base64EncodeWebSafe(datos) {
+    if (typeof datos !== 'string') assert.ok(datos.every((byte) => Number.isInteger(byte) && byte >= -128 && byte <= 127), 'Google solo acepta bytes con signo');
+    const texto = Buffer.from(typeof datos === 'string' ? datos : Int8Array.from(datos)).toString('base64');
+    return texto.replaceAll('+', '-').replaceAll('/', '_');
+  },
+  DigestAlgorithm: { SHA_256: 'sha256' },
+  getUuid: () => randomUUID(),
+  computeDigest: (algoritmo, texto) => [...new Int8Array(createHash(algoritmo).update(texto).digest())],
 };
 
 export function gmailFalso(correos = [], porPagina = 20) {
@@ -77,19 +86,31 @@ export function servidor(gmail = gmailFalso()) {
   const hojas = new Map();
   const registro = { escrituras: 0, candados: 0, abiertos: 0 };
   const disparadores = [];
-  const contexto = cargarServidor(['api.js', 'correos.js', 'hoja.js', 'parsers.js', 'fusion.js'], {
+  const apple = { pedidos: [], codigo: 201, texto: '' };
+  const contexto = cargarServidor(['api.js', 'avisos.js', 'correos.js', 'hoja.js', 'parsers.js', 'fusion.js'], {
     Gmail: gmail,
     Utilities,
+    UrlFetchApp: { fetch(direccion, opciones) {
+      apple.pedidos.push({ direccion, ...opciones });
+      return { getResponseCode: () => apple.codigo, getContentText: () => apple.texto };
+    } },
     ScriptApp: {
       getProjectTriggers: () => [...disparadores],
       deleteTrigger: (d) => disparadores.splice(disparadores.indexOf(d), 1),
-      newTrigger: (nombre) => ({ timeBased: () => ({ everyMinutes: (minutos) => ({
-        create: () => disparadores.push({ minutos, getHandlerFunction: () => nombre }),
-      }) }) }),
+      newTrigger: (nombre) => ({ timeBased: () => {
+        const cuando = {};
+        return {
+          everyMinutes(minutos) { cuando.minutos = minutos; return this; },
+          everyDays(dias) { cuando.dias = dias; return this; },
+          atHour(hora) { cuando.hora = hora; return this; },
+          create: () => disparadores.push({ ...cuando, getHandlerFunction: () => nombre }),
+        };
+      } }),
     },
     PropertiesService: { getScriptProperties: () => ({
       getProperty: (k) => propiedades.get(k) ?? null,
       setProperty: (k, v) => propiedades.set(k, String(v)),
+      deleteProperty: (k) => propiedades.delete(k),
     }) },
     ContentService: { MimeType: { JSON: 'json', TEXT: 'text' }, createTextOutput: (texto) => ({ texto, tipo: 'text', setMimeType(tipo) { this.tipo = tipo; return this; } }) },
     LockService: { getScriptLock: () => ({
@@ -107,5 +128,5 @@ export function servidor(gmail = gmailFalso()) {
   const pedir = (datos) => JSON.parse(contexto.doPost({
     postData: { contents: JSON.stringify({ clave: CLAVE, accion: 'sincronizar', desde: 0, cambios: {}, ...datos }) },
   }).texto);
-  return { contexto, pedir, hojas, registro, propiedades, disparadores };
+  return { contexto, pedir, hojas, registro, propiedades, disparadores, apple };
 }

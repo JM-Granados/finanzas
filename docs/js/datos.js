@@ -1,14 +1,17 @@
 import { almacenLocal } from './almacen.js';
+import { tasaDeFlex } from './movimientos.js';
 
 const DIRECCION = /^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec$/;
 const CLAVE = /^[0-9a-f]{64}$/;
 export const TABLAS = ['cuentas', 'movimientos', 'planes', 'deudas', 'fijos', 'apartados', 'categorias', 'config', 'correos'];
+const FERIADOS = ['01-01', '04-11', '05-01', '07-25', '08-02', '08-15', '08-31', '09-15', '12-01', '12-25'];
 const ERRORES = {
   clave: 'La clave no es correcta.',
   accion: 'La app y el servidor tienen versiones distintas.',
   peticion: 'El servidor no entendió la petición.',
   interno: 'El servidor tuvo un error.',
   datos: 'El servidor no aceptó un dato',
+  aviso: 'El aviso no salió',
 };
 
 export function validarConexion(direccion, clave) {
@@ -55,13 +58,19 @@ export async function llamar(accion, datos = {}, conexion = leerConexion(), red 
 export async function cargar(almacen = almacenLocal) {
   navigator.storage?.persist?.();
   const estado = Object.fromEntries(TABLAS.map((tabla) => [tabla, []]));
-  await almacen((filas, { sincronizado, correo }) => {
+  await almacen((filas, { sincronizado, correo, avisos }) => {
     for (const { tabla, objeto } of filas) if (!objeto.borrado) estado[tabla]?.push(objeto);
     estado.pendientes = filas.filter(({ pendiente }) => pendiente).length;
     estado.sincronizado = sincronizado;
     estado.correo = correo;
+    estado.avisos = Boolean(avisos);
   });
   return { ...estado, config: estado.config[0] ?? {} };
+}
+
+export function completar(guardado) {
+  const tasaRef = tasaDeFlex(guardado.movimientos) ?? guardado.config.tasaRef;
+  return { ...guardado, guardado, config: { feriados: FERIADOS, ...guardado.config, ...(tasaRef && { tasaRef }) } };
 }
 
 export async function guardarLocal(cambios, almacen = almacenLocal) {
@@ -100,12 +109,12 @@ async function enviarPendientes({ almacen = almacenLocal, enviar = (datos) => ll
         for (const { tabla, objeto, pendiente } of filas) if (pendiente) (envio.cambios[tabla] ??= []).push(objeto);
       });
       const respuesta = await enviar(envio);
-      await almacen((filas) => {
+      await almacen((filas, meta) => {
         const finales = recibir(filas, envio, respuesta);
         quedan = [...finales.values()].some(({ pendiente }) => pendiente);
         actualizado = new Date().toISOString();
         const guardadas = new Set(filas);
-        return { filas: [...finales.values()].filter((fila) => !guardadas.has(fila)), meta: { revision: respuesta.revision, sincronizado: actualizado, correo: respuesta.correo } };
+        return { filas: [...finales.values()].filter((fila) => !guardadas.has(fila)), meta: { ...meta, revision: respuesta.revision, sincronizado: actualizado, correo: respuesta.correo } };
       });
     }
     return { actualizado };

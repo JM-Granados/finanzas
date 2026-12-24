@@ -1,6 +1,6 @@
-import { cargar, guardarLocal, leerConexion, llamar, sincronizar } from './datos.js';
+import { renovarAvisos } from './avisos.js';
+import { cargar, completar, guardarLocal, leerConexion, llamar, sincronizar } from './datos.js';
 import { ahora } from './fechas.js';
-import { tasaDeFlex } from './movimientos.js';
 import { ajustes } from './pantallas/ajustes.js';
 import { analisis } from './pantallas/analisis.js';
 import { cuadre } from './pantallas/cuadre.js';
@@ -9,9 +9,9 @@ import { inicio } from './pantallas/inicio.js';
 import { editor, movimientos } from './pantallas/movimientos.js';
 import { revisar } from './pantallas/revisar.js';
 import { tarjeta } from './pantallas/tarjeta.js';
+import { faltanPorRevisar } from './revision.js';
 import { cabecera, h } from './ui.js';
 
-const FERIADOS = ['01-01', '04-11', '05-01', '07-25', '08-02', '08-15', '08-31', '09-15', '12-01', '12-25'];
 const contenido = document.getElementById('contenido');
 const estadoRed = document.getElementById('red');
 let estado;
@@ -44,9 +44,7 @@ const PANTALLAS = {
 };
 
 async function recargar() {
-  const guardado = await cargar();
-  const tasaRef = tasaDeFlex(guardado.movimientos) ?? guardado.config.tasaRef;
-  estado = { ...guardado, guardado, config: { feriados: FERIADOS, ...guardado.config, ...(tasaRef && { tasaRef }) } };
+  estado = completar(await cargar());
 }
 
 function contexto() {
@@ -89,6 +87,10 @@ function pintar() {
   for (const enlace of document.querySelectorAll('nav a')) enlace.toggleAttribute('aria-current', enlace.hash === `#${PESTANA[nombre] ?? nombre}`);
 }
 
+function repintar() {
+  if (!tocado && ![...HOJAS, 'ajustes'].includes(ruta()[0])) pintar();
+}
+
 async function sincronizarAhora() {
   if (!leerConexion()) return;
   const resultado = await sincronizar();
@@ -97,7 +99,13 @@ async function sincronizarAhora() {
   estadoRed.textContent = resultado.error
     ? `Sin sincronizar: ${resultado.error}`
     : `Actualizado ${new Intl.DateTimeFormat('es-CR', { timeStyle: 'short' }).format(new Date(resultado.actualizado))}`;
-  if (!tocado && ![...HOJAS, 'ajustes'].includes(ruta()[0])) pintar();
+  repintar();
+  if (!resultado.error) ponerAlDiaLosAvisos().catch(console.error);
+}
+
+async function ponerAlDiaLosAvisos() {
+  navigator.setAppBadge?.(faltanPorRevisar(estado)).catch(() => {});
+  await renovarAvisos(await trabajador, estado, contexto().hoy, leerConexion());
 }
 
 async function actualizarCorreo() {
@@ -111,10 +119,18 @@ contenido.addEventListener('input', () => { tocado = true; });
 contenido.addEventListener('toggle', () => { tocado = true; }, true);
 addEventListener('hashchange', () => { pintar(); scrollTo(0, 0); });
 addEventListener('online', sincronizarAhora);
-document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'visible') sincronizarAhora();
+document.addEventListener('visibilitychange', async () => {
+  if (document.visibilityState !== 'visible') return;
+  await recargar();
+  repintar();
+  sincronizarAhora();
 });
-navigator.serviceWorker?.register('sw.js');
+navigator.serviceWorker?.addEventListener('message', async ({ data }) => {
+  await recargar();
+  location.hash = data;
+  pintar();
+});
+const trabajador = navigator.serviceWorker?.register('sw.js', { type: 'module', updateViaCache: 'none' });
 
 await recargar();
 pintar();
