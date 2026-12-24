@@ -1,0 +1,8 @@
+{
+  "name": "finanzas",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test 'pruebas/**/*.test.js'"
+  }
+}

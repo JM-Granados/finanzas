@@ -1,0 +1,25 @@
+const CACHE = 'finanzas';
+const ARCHIVOS = ['./', 'estilos.css', 'manifest.webmanifest', 'iconos/180.png', 'js/datos.js', 'js/prueba.js'];
+
+async function actualizar(peticion) {
+  const respuesta = await fetch(peticion, { cache: 'no-cache' });
+  if (respuesta.ok) {
+    const cache = await caches.open(CACHE);
+    await cache.put(peticion, respuesta.clone());
+  }
+  return respuesta;
+}
+
+self.addEventListener('install', (evento) => {
+  evento.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(ARCHIVOS)).then(() => self.skipWaiting()));
+});
+
+self.addEventListener('activate', (evento) => evento.waitUntil(self.clients.claim()));
+
+self.addEventListener('fetch', (evento) => {
+  const { request } = evento;
+  if (request.method !== 'GET' || new URL(request.url).origin !== location.origin) return;
+  const nueva = actualizar(request.mode === 'navigate' ? './' : request.url);
+  evento.waitUntil(nueva.catch(() => {}));
+  evento.respondWith(caches.match(request, { ignoreSearch: true }).then((guardada) => guardada || nueva));
+});

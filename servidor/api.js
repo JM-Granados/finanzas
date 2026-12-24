@@ -1,0 +1,38 @@
+const ACCIONES = new Map([
+  ['ping', () => ({ ahora: new Date().toISOString() })],
+]);
+
+function doPost(e) {
+  return ContentService.createTextOutput(JSON.stringify(atender(e)))
+    .setMimeType(ContentService.MimeType.JSON);
+}
+
+function atender(e) {
+  let peticion;
+  try {
+    peticion = JSON.parse(e.postData.contents);
+  } catch (error) {
+    return { ok: false, error: 'peticion' };
+  }
+  const clave = PropertiesService.getScriptProperties().getProperty('clave');
+  if (!clave || !peticion || peticion.clave !== clave) return { ok: false, error: 'clave' };
+  const accion = ACCIONES.get(peticion.accion);
+  if (!accion) return { ok: false, error: 'accion' };
+  try {
+    return { ok: true, ...accion(peticion) };
+  } catch (error) {
+    console.error(error);
+    return { ok: false, error: 'interno' };
+  }
+}
+
+function crearClave() {
+  const semilla = [1, 2, 3, 4].map(() => Utilities.getUuid()).join('');
+  const clave = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, semilla)
+    .map((byte) => ((byte + 256) % 256).toString(16).padStart(2, '0'))
+    .join('');
+  PropertiesService.getScriptProperties().setProperty('clave', clave);
+  const libro = SpreadsheetApp.getActive();
+  const hoja = libro.getSheetByName('conexion') || libro.insertSheet('conexion');
+  hoja.getRange(2, 1, 1, 2).setNumberFormat('@').setValues([['Clave', clave]]);
+}

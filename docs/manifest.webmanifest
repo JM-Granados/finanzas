@@ -1,0 +1,13 @@
+{
+  "name": "Finanzas",
+  "short_name": "Finanzas",
+  "lang": "es",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#0f5c4a",
+  "theme_color": "#0f5c4a",
+  "icons": [
+    { "src": "iconos/180.png", "sizes": "180x180", "type": "image/png" },
+    { "src": "iconos/512.png", "sizes": "512x512", "type": "image/png" }
+  ]
+}
