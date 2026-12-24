@@ -1,3 +1,4 @@
+import { porCategoria } from '../analisis.js';
 import { leerConexion } from '../datos.js';
 import { aCRC } from '../dinero.js';
 import { icono } from '../iconos.js';
@@ -53,7 +54,12 @@ export function inicio(ctx) {
       : 'Sin riesgo: lo que puedes gastar contando las quincenas que faltan y lo que vence antes.'),
     avisosDeQuincena(ctx),
     avisosDeFijos(ctx),
-    grupo(renglon(resumenDeCorreos(estado, conectada))),
+    grupo(
+      renglon(resumenDeCorreos(estado, conectada)),
+      renglon({
+        icono: 'chart-bar', color: 'morado', titulo: 'Gastos del mes', detalle: 'Ver en qué se va', href: '#analisis',
+        valor: dinero(porCategoria(estado, `${hoy.slice(0, 8)}01`, hoy).total),
+      })),
     ultimos.length > 0 && [
       subtitulo('Últimos movimientos', h('a', { href: '#movimientos' }, 'Ver todos')),
       grupo(ultimos.map((m) => filaDeMovimiento(estado, m))),

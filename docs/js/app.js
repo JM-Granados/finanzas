@@ -2,6 +2,7 @@ import { cargar, guardarLocal, leerConexion, llamar, sincronizar } from './datos
 import { ahora } from './fechas.js';
 import { tasaDeFlex } from './movimientos.js';
 import { ajustes } from './pantallas/ajustes.js';
+import { analisis } from './pantallas/analisis.js';
 import { cuadre } from './pantallas/cuadre.js';
 import { deudas } from './pantallas/deudas.js';
 import { inicio } from './pantallas/inicio.js';
@@ -17,6 +18,7 @@ let estado;
 let tocado = false;
 let anterior;
 
+const PESTANA = { tarjeta: 'deudas', analisis: 'inicio' };
 const HOJAS = ['nuevo', 'editar', 'pagar', 'prestamo', 'fijo'];
 
 function entrar() {
@@ -32,6 +34,7 @@ const PANTALLAS = {
   tarjeta,
   cuadre,
   ajustes,
+  analisis,
   revisar,
   nuevo: (ctx) => editor(ctx, {}),
   editar: (ctx, id) => editor(ctx, { id }),
@@ -83,7 +86,7 @@ function pintar() {
   const esHoja = HOJAS.includes(nombre);
   document.querySelector('.barra').hidden = esHoja;
   if (cambiaDePantalla && esHoja) entrar();
-  for (const enlace of document.querySelectorAll('nav a')) enlace.toggleAttribute('aria-current', enlace.hash === `#${nombre === 'tarjeta' ? 'deudas' : nombre}`);
+  for (const enlace of document.querySelectorAll('nav a')) enlace.toggleAttribute('aria-current', enlace.hash === `#${PESTANA[nombre] ?? nombre}`);
 }
 
 async function sincronizarAhora() {

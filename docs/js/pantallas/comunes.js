@@ -1,7 +1,7 @@
 import { quincenasPendientes } from '../cuadre.js';
 import { fijosPendientes, saltar, usarApartado } from '../deudas.js';
 import { aCRC } from '../dinero.js';
-import { entra } from '../movimientos.js';
+import { costoDe, entra } from '../movimientos.js';
 import { categoriasDe, pagarFijo, quincenaConfirmada } from '../registro.js';
 import { correoAtrasado, esSinpe, faltanPorRevisar } from '../revision.js';
 import { accion, dinero, enlace, fecha, fichas, grupo, h, momentoLocal, plegable, renglon, rueda } from '../ui.js';
@@ -70,10 +70,9 @@ export function gastoDelDia({ cuentas, config }, movimientos, intereses = new Ma
   for (const m of movimientos) {
     const interes = intereses.get(m.id);
     if ((m.tipo !== 'gasto' && !interes) || m.estado === 'ignorado') continue;
-    const cobrado = m.montoCuenta && !interes;
-    const moneda = cobrado ? cuentas.find(({ id }) => id === m.cuentaId).moneda : m.moneda;
+    const { monto, moneda } = costoDe(cuentas, m, interes);
     if (moneda !== 'CRC' && !config.tasaRef) return null;
-    total += aCRC(interes || (cobrado ? m.montoCuenta : m.monto), moneda, config.tasaRef);
+    total += aCRC(monto, moneda, config.tasaRef);
   }
   return total;
 }

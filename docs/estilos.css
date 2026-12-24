@@ -218,6 +218,30 @@ button:disabled { opacity: .5; }
 .tarjeta :is(small, strong) { display: block; }
 .tarjeta strong { font-size: 1.08rem; font-variant-numeric: tabular-nums; }
 
+.mes { display: flex; align-items: center; justify-content: space-between; }
+.mes svg { width: 18px; height: 18px; }
+.gastado { display: grid; justify-items: center; gap: 2px; margin: 10px 0 20px; text-align: center; container-type: inline-size; }
+.con-barra { flex-wrap: wrap; row-gap: 7px; padding-block: 11px 13px; }
+.carril { flex: none; width: 100%; padding-left: 52px; }
+.dentro .carril { padding-left: 0; }
+.medida { display: block; height: 6px; border-radius: 0 3px 3px 0; background: var(--c); }
+.panel { padding-top: 14px; }
+.panel > .nota { margin: 10px 16px 14px; }
+.lectura { display: flex; flex-wrap: wrap; gap: 4px 18px; padding: 0 16px; font-size: .92rem; }
+.lectura > small { width: 100%; }
+.lectura > div { display: flex; align-items: center; gap: 7px; color: var(--suave); }
+.lectura strong { color: var(--texto); font-variant-numeric: tabular-nums; }
+.clave { width: 10px; height: 10px; border-radius: 3px; background: var(--c); }
+.grafica { width: calc(100% - 32px); height: auto; margin: 12px 16px 8px; touch-action: pan-y; cursor: pointer; }
+.grafica text { fill: var(--suave); font-size: min(.68rem, 13px); font-variant-numeric: tabular-nums; }
+.grafica :is(.menta, .morado, .bola, .relleno) { fill: var(--c); }
+.guia line, .cursor { stroke: var(--linea); }
+.cursor { stroke: var(--suave); }
+.elegida { fill: rgb(255 255 255 / .06); }
+.linea { fill: none; stroke: var(--c); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.relleno { opacity: .1; }
+.bola { stroke: #151819; stroke-width: 2; }
+
 .vacio { display: grid; justify-items: center; gap: 14px; padding: 18dvh 12px 0; text-align: center; }
 .vacio .insignia { width: 72px; height: 72px; }
 .vacio .insignia svg { width: 36px; height: 36px; }

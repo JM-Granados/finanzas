@@ -7,6 +7,12 @@ const SIGNO = {
 
 export const entra = ({ tipo }) => SIGNO[tipo] > 0;
 
+export function costoDe(cuentas, m, interes) {
+  if (interes) return { monto: interes, moneda: m.moneda };
+  if (m.montoCuenta) return { monto: m.montoCuenta, moneda: cuentas.find(({ id }) => id === m.cuentaId).moneda };
+  return { monto: m.monto, moneda: m.moneda };
+}
+
 export function tasaDeFlex(movimientos) {
   const ultimo = movimientos
     .filter((m) => m.origen === 'flex' && m.montoDestino && m.moneda !== m.monedaDestino)

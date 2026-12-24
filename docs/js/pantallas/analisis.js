@@ -1,0 +1,207 @@
+import { deudaEnElTiempo, gastosDe, inicioDe, porCategoria, porQuincena, rangosDe } from '../analisis.js';
+import { diasDePago, sumarDias, sumarMeses } from '../fechas.js';
+import { icono } from '../iconos.js';
+import { categoriasDe } from '../registro.js';
+import { cabeceraHoja, cifra, dinero, fecha, grupo, h, plegable, renglon, subtitulo } from '../ui.js';
+import { iconoDeCategoria, rotulo } from './comunes.js';
+
+const ANCHO = 320;
+const ALTO = 172;
+const PLANO = { derecha: 272, arriba: 10, abajo: 144 };
+const conComa = (numero) => String(Math.round(numero * 100) / 100).replace('.', ',');
+const corto = (colones) => (colones >= 1e6 ? `${conComa(colones / 1e6)} M` : colones >= 1000 ? `${conComa(colones / 1000)} mil` : conComa(colones));
+const nombreDeMes = (mes) => new Intl.DateTimeFormat('es-CR', { month: 'long', timeZone: 'UTC' }).format(new Date(`${mes.slice(0, 7)}-01T00:00Z`));
+const conMayuscula = (texto) => texto[0].toUpperCase() + texto.slice(1);
+
+function svg(etiqueta, props, ...hijos) {
+  const nodo = document.createElementNS('http://www.w3.org/2000/svg', etiqueta);
+  for (const [nombre, valor] of Object.entries(props)) nodo.setAttribute(nombre, valor);
+  nodo.append(...hijos.flat(Infinity));
+  return nodo;
+}
+
+export function analisis(ctx, pedido, categoriaId, subtipoId) {
+  const { estado, hoy, volver } = ctx;
+  const { meses, mes, anterior } = rangosDe(estado, pedido, hoy);
+  if (categoriaId) return detalle(ctx, mes, categoriaId, subtipoId);
+
+  const [desde, hasta] = mes;
+  const elegido = desde.slice(0, 7);
+  const lugar = meses.indexOf(elegido);
+  const actual = porCategoria(estado, desde, hasta);
+  const previo = anterior && porCategoria(estado, ...anterior);
+  const cambio = previo && actual.total - previo.total;
+  const contra = previo && `${hasta === hoy ? 'a esta fecha ' : ''}en ${nombreDeMes(anterior[0])}`;
+
+  return [
+    cabeceraHoja('Análisis', volver, { icono: 'caret-left', texto: 'Volver' }),
+    h('div', { class: 'mes' },
+      irAMes(meses[lugar - 1], 'caret-left', 'Mes anterior'),
+      h('strong', null, `${conMayuscula(nombreDeMes(desde))} ${desde.slice(0, 4)}`),
+      irAMes(meses[lugar + 1], 'caret-right', 'Mes siguiente')),
+    h('div', { class: 'gastado' },
+      h('small', null, 'Gastaste'), cifra(actual.total),
+      previo && h('small', null, cambio ? `${dinero(Math.abs(cambio))} ${cambio > 0 ? 'más' : 'menos'} que ${contra}` : `Igual que ${contra}`)),
+    actual.total > 0
+      ? grupo(actual.categorias.map((categoria) => filaDeCategoria(estado, elegido, categoria, actual.categorias[0].monto, previo)))
+      : h('p', { class: 'nota' }, 'No hay gastos anotados en este mes.'),
+    subtitulo('Entra y sale por quincena'),
+    graficaDeQuincenas(estado, hasta, hoy),
+    subtitulo('Lo que debes'),
+    graficaDeDeuda(estado, hasta, hoy),
+  ];
+}
+
+const irAMes = (mes, nombre, texto) => h('button', {
+  type: 'button', class: 'redondo', 'aria-label': texto, disabled: !mes, onclick: () => location.replace(`#analisis/${mes}`),
+}, icono(nombre));
+
+function nombresDe({ categorias }, categoriaId, subtipoId) {
+  const categoria = categoriasDe(categorias).find(({ id }) => id === categoriaId);
+  return {
+    categoria: categoria?.nombre ?? 'Sin categoría',
+    tipo: categoria?.subtipos.find(({ id }) => id === subtipoId)?.nombre ?? (subtipoId === 'intereses' ? 'Intereses' : 'Sin tipo'),
+  };
+}
+
+function conBarra(fila, parte) {
+  const barra = h('span', { class: 'medida menta' });
+  barra.style.width = `${Math.max(1, parte * 100)}%`;
+  fila.classList.add('con-barra');
+  fila.append(h('span', { class: 'carril' }, barra));
+  return fila;
+}
+
+function filaDeCategoria(estado, mes, { id, monto, tipos }, mayor, previo) {
+  const antes = previo?.categorias.find((categoria) => categoria.id === id)?.monto ?? 0;
+  const [nombre, color] = iconoDeCategoria(id);
+  const fila = plegable({
+    icono: nombre, color, titulo: nombresDe(estado, id).categoria, valor: dinero(monto),
+    detalle: previo && (monto === antes ? 'Igual que antes' : `${dinero(Math.abs(monto - antes))} ${monto > antes ? 'más' : 'menos'}`),
+  }, grupo(tipos.map((tipo) => conBarra(renglon({
+    titulo: nombresDe(estado, id, tipo.id).tipo, valor: dinero(tipo.monto), href: `#analisis/${mes}/${id ?? '-'}/${tipo.id ?? '-'}`,
+  }), tipo.monto / mayor))));
+  conBarra(fila.querySelector('summary'), monto / mayor);
+  return fila;
+}
+
+function detalle({ estado, volver }, [desde, hasta], categoriaId, subtipoId) {
+  const es = (pedido, id) => pedido === (id ?? '-');
+  const suyos = gastosDe(estado, desde, hasta).filter((gasto) => es(categoriaId, gasto.categoriaId) && es(subtipoId, gasto.subtipoId)).reverse();
+  const { categoria, tipo } = nombresDe(estado, categoriaId, subtipoId);
+  return [
+    cabeceraHoja(tipo === 'Sin tipo' ? categoria : tipo, volver, { icono: 'caret-left', texto: 'Volver' }),
+    h('div', { class: 'gastado' },
+      h('small', null, `${conMayuscula(nombreDeMes(desde))} ${desde.slice(0, 4)}`), cifra(suyos.reduce((total, { monto }) => total + monto, 0))),
+    suyos.length > 0
+      ? grupo(suyos.map(({ m, plan, fecha: dia, monto }) => renglon({
+        ...(m ? { ...rotulo(estado, m), href: `#editar/${m.id}` } : { icono: 'coins', color: 'amarillo', titulo: plan.comercio || 'Compra a cuotas' }),
+        detalle: [fecha(dia), plan && `cuota de ${dinero(plan.total, plan.moneda)}`, m?.estado === 'por_revisar' && 'por revisar'].filter(Boolean).join(' · '),
+        valor: dinero(monto),
+      })))
+      : h('p', { class: 'nota' }, 'Ya no hay gastos aquí.'),
+  ];
+}
+
+function escala(mayor) {
+  const base = 10 ** Math.floor(Math.log10(mayor / 2));
+  const paso = [1, 2, 2.5, 5, 10].map((n) => n * base).find((n) => n * 2 >= mayor);
+  return { tope: paso * 2, y: (monto) => PLANO.abajo - (monto / (paso * 2)) * (PLANO.abajo - PLANO.arriba) };
+}
+
+const rejilla = ({ tope, y }) => [0, tope / 2, tope].map((valor) => svg('g', { class: 'guia' },
+  svg('line', { x1: 0, x2: PLANO.derecha, y1: y(valor), y2: y(valor) }),
+  svg('text', { x: ANCHO, y: y(valor) + 4, 'text-anchor': 'end' }, corto(valor / 100))));
+
+function lienzo(resumen, cuantos, indiceEn, alElegir, ...hijos) {
+  const nodo = svg('svg', { viewBox: `0 0 ${ANCHO} ${ALTO}`, class: 'grafica', role: 'img', 'aria-label': resumen }, hijos);
+  const leer = ({ clientX }) => {
+    const { left, width } = nodo.getBoundingClientRect();
+    alElegir(Math.min(cuantos - 1, Math.max(0, indiceEn(((clientX - left) / width) * ANCHO))));
+  };
+  nodo.addEventListener('pointerdown', leer);
+  nodo.addEventListener('pointermove', leer);
+  return nodo;
+}
+
+const losNumeros = (filas) => plegable({ icono: 'list-bullets', color: 'gris', titulo: 'Ver los números' }, grupo(filas));
+
+function graficaDeQuincenas(estado, hasta, hoy) {
+  const { feriados } = estado.config;
+  const inicio = inicioDe(estado, hoy);
+  const siguiente = diasDePago(sumarDias(hasta, 1), sumarDias(hasta, 31), feriados)[0];
+  const fin = [hoy, sumarDias(siguiente, -1)].sort()[0];
+  const pagos = diasDePago(sumarMeses(fin, -5, 1), fin, feriados);
+  const quincenas = porQuincena(estado, pagos.filter((_, i) => (pagos[i + 1] ?? '9') > inicio).slice(-6)[0], fin);
+
+  const titulo = h('small', null);
+  const entra = h('strong', null);
+  const sale = h('strong', null);
+  const fondo = svg('rect', { class: 'elegida', y: 0, height: ALTO, rx: 12 });
+  const banda = PLANO.derecha / quincenas.length;
+  const elegir = (i) => {
+    const q = quincenas[i];
+    titulo.textContent = `Del ${fecha(q.desde)} al ${fecha(q.hasta)}`;
+    entra.textContent = dinero(q.entra);
+    sale.textContent = dinero(q.sale);
+    fondo.setAttribute('x', i * banda);
+    fondo.setAttribute('width', banda);
+  };
+  elegir(quincenas.length - 1);
+  const leyenda = h('div', { class: 'lectura' }, titulo,
+    h('div', null, h('span', { class: 'clave menta' }), 'Entra', entra), h('div', null, h('span', { class: 'clave morado' }), 'Sale', sale));
+  const mayor = Math.max(...quincenas.flatMap((q) => [q.entra, q.sale]));
+  if (quincenas.length < 2 || !mayor) return h('div', { class: 'grupo panel' }, leyenda, h('p', { class: 'nota' }, 'Con la próxima quincena vas a poder compararlas.'));
+
+  const { tope, y } = escala(mayor);
+  const ancho = Math.min(18, (banda - 10) / 2);
+  const columna = (i, lado, monto, color) => {
+    const x = i * banda + banda / 2 + (lado ? 1 : -1 - ancho);
+    const alto = PLANO.abajo - y(monto);
+    const r = Math.min(4, alto);
+    return monto > 0 ? [svg('path', {
+      class: color, d: `M${x} ${PLANO.abajo}v${r - alto}q0 ${-r} ${r} ${-r}h${ancho - 2 * r}q${r} 0 ${r} ${r}v${alto - r}z`,
+    })] : [];
+  };
+  return h('div', { class: 'grupo panel' }, leyenda,
+    lienzo(`Lo que entra y sale en ${quincenas.length} quincenas`, quincenas.length, (x) => Math.floor(x / banda), elegir,
+      fondo, rejilla({ tope, y }),
+      quincenas.flatMap((q, i) => [...columna(i, 0, q.entra, 'menta'), ...columna(i, 1, q.sale, 'morado'),
+        svg('text', { x: (i + 0.5) * banda, y: ALTO - 8, 'text-anchor': 'middle' }, fecha(q.desde))])),
+    losNumeros(quincenas.toReversed().map((q) => renglon({
+      titulo: `Del ${fecha(q.desde)} al ${fecha(q.hasta)}`, detalle: `Entra ${dinero(q.entra)} · sale ${dinero(q.sale)}`,
+    }))));
+}
+
+function graficaDeDeuda(estado, hasta, hoy) {
+  const desde = [inicioDe(estado, hoy), sumarMeses(hasta, -12, Number(hasta.slice(8)))].sort()[1];
+  const puntos = deudaEnElTiempo(estado, desde, hasta);
+  const monto = h('strong', null);
+  const titulo = h('small', null);
+  const lectura = h('div', { class: 'lectura' }, titulo, h('div', null, 'Debes', monto));
+  const instante = (dia) => Date.parse(`${dia}T00:00Z`);
+  const total = instante(hasta) - instante(desde) || 1;
+  const lugares = puntos.map((punto) => 6 + ((instante(punto.fecha) - instante(desde)) / total) * (PLANO.derecha - 12));
+  const mayor = Math.max(...puntos.map((punto) => punto.monto));
+  const { tope, y } = escala(mayor || 1);
+  const guia = svg('line', { class: 'cursor', y1: PLANO.arriba, y2: PLANO.abajo });
+  const bola = svg('circle', { class: 'bola naranja', r: 5 });
+  const elegir = (i) => {
+    titulo.textContent = puntos[i].fecha === hoy ? 'Hoy' : `El ${fecha(puntos[i].fecha)}`;
+    monto.textContent = dinero(puntos[i].monto);
+    for (const lado of ['x1', 'x2']) guia.setAttribute(lado, lugares[i]);
+    bola.setAttribute('cx', lugares[i]);
+    bola.setAttribute('cy', y(puntos[i].monto));
+  };
+  elegir(puntos.length - 1);
+  if (puntos.length < 2 || !mayor) return h('div', { class: 'grupo panel' }, lectura, h('p', { class: 'nota' }, mayor ? 'En unos días vas a ver aquí si sube o baja.' : 'No debes nada.'));
+
+  const linea = puntos.map((punto, i) => `${lugares[i]} ${y(punto.monto)}`).join('L');
+  const masCercano = (x) => lugares.reduce((mejor, lugar, i) => (Math.abs(lugar - x) < Math.abs(lugares[mejor] - x) ? i : mejor), 0);
+  return h('div', { class: 'grupo panel' }, lectura,
+    lienzo(`Lo que debes, del ${fecha(desde)} al ${fecha(hasta)}`, puntos.length, masCercano, elegir,
+      rejilla({ tope, y }), svg('path', { class: 'relleno naranja', d: `M${lugares[0]} ${PLANO.abajo}L${linea}L${lugares.at(-1)} ${PLANO.abajo}z` }),
+      svg('path', { class: 'linea naranja', d: `M${linea}` }), guia, bola,
+      svg('text', { x: 0, y: ALTO - 8 }, fecha(desde)), svg('text', { x: PLANO.derecha, y: ALTO - 8, 'text-anchor': 'end' }, hasta === hoy ? 'hoy' : fecha(hasta))),
+    losNumeros(puntos.toReversed().map((punto) => renglon({ titulo: fecha(punto.fecha), valor: dinero(punto.monto) }))));
+}

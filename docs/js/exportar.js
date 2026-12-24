@@ -1,3 +1,4 @@
+import { porCategoria } from './analisis.js';
 import { TABLAS } from './datos.js';
 import { enOrden, totales, verDeuda } from './deudas.js';
 import { formato } from './dinero.js';
@@ -15,6 +16,7 @@ const COLUMNAS = ['fecha', 'movimiento', 'efecto', 'monto', 'moneda', 'monto_cue
 const GUIA = [
   'Los montos del resumen usan punto para los miles y coma para los decimales. Los de la lista usan solo punto decimal.',
   'Una compra con tarjeta de crédito es gasto el día de la compra. El pago de la tarjeta es un traslado, no otro gasto.',
+  'En el gasto por categoría, una compra a tasa cero cuenta solo por la cuota de ese mes.',
   'De paso es dinero que entra y sale sin ser mío: no es gasto ni ingreso.',
   'Comprometido es lo que ya debo separar para la tarjeta y para los pagos que vencen antes de la próxima quincena.',
   'Sin riesgo es lo que puedo gastar contando las quincenas que faltan y lo que vence antes.',
@@ -91,6 +93,11 @@ export function resumenTexto(estado, hoy) {
       ...(porRevisar ? [`Movimientos por revisar: ${porRevisar}`] : []),
     ]),
     ...seccion('Próximas quincenas', r.quincenas.map((q) => `${q.fecha}: entra ${colones(q.entra)}, sale ${colones(q.comprometido)}, queda ${colones(q.queda)}`)),
+    ...seccion('Gasto de este mes por categoría', porCategoria(estado, `${hoy.slice(0, 8)}01`, hoy).categorias.map(({ id, monto, tipos }) => {
+      const categoria = categoriasDe(estado.categorias).find((c) => c.id === id);
+      const nombre = (tipo) => sinNumeros(categoria?.subtipos.find((s) => s.id === tipo.id)?.nombre) || 'sin tipo';
+      return `${sinNumeros(categoria?.nombre) || 'Sin categoría'}: ${colones(monto)} (${tipos.map((tipo) => `${nombre(tipo)} ${colones(tipo.monto)}`).join(', ')})`;
+    })),
     ...seccion('Cuentas', cuentas.filter(({ clase }) => clase === 'debito')
       .map((cuenta) => `${sinNumeros(cuenta.nombre)}: ${formato(saldoBanco(cuenta, movimientos, hoy), cuenta.moneda)}`)),
     ...seccion('Tarjetas', cuentas.filter(({ clase }) => clase === 'credito').flatMap(deTarjeta)),
