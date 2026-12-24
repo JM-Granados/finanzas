@@ -123,10 +123,17 @@ export function quincenaConfirmada({ config }, fecha, momento) {
 
 const opcional = (texto) => (texto?.trim() ? leerMonto(texto) : 0);
 
+function leerDigitos(texto) {
+  const digitos = texto.replace(/\D/g, '');
+  exigir(digitos.length % 4 === 0, 'Los últimos dígitos van en grupos de 4 dígitos.');
+  return digitos.match(/\d{4}/g) ?? [];
+}
+
 export function cuentaDesde(datos, previa, momento) {
   const nombre = datos.nombre.trim();
   exigir(nombre, 'Escribe el nombre.');
   const base = { ...previa, nombre, clase: datos.clase, fechaInicial: previa?.fechaInicial ?? momento };
+  if (datos.ultimos4 !== undefined) base.ultimos4 = leerDigitos(datos.ultimos4);
   if (datos.clase === 'debito') {
     return { ...base, moneda: datos.moneda, saldoInicial: leerMonto(datos.saldo) };
   }

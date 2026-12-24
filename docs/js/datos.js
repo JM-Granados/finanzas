@@ -2,7 +2,7 @@ import { almacenLocal } from './almacen.js';
 
 const DIRECCION = /^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec$/;
 const CLAVE = /^[0-9a-f]{64}$/;
-const TABLAS = ['cuentas', 'movimientos', 'planes', 'deudas', 'fijos', 'apartados', 'categorias', 'config'];
+const TABLAS = ['cuentas', 'movimientos', 'planes', 'deudas', 'fijos', 'apartados', 'categorias', 'config', 'correos'];
 const ERRORES = {
   clave: 'La clave no es correcta.',
   accion: 'La app y el servidor tienen versiones distintas.',
@@ -55,10 +55,11 @@ export async function llamar(accion, datos = {}, conexion = leerConexion(), red 
 export async function cargar(almacen = almacenLocal) {
   navigator.storage?.persist?.();
   const estado = Object.fromEntries(TABLAS.map((tabla) => [tabla, []]));
-  await almacen((filas, { sincronizado }) => {
-    for (const { tabla, objeto } of filas) if (!objeto.borrado) estado[tabla].push(objeto);
+  await almacen((filas, { sincronizado, correo }) => {
+    for (const { tabla, objeto } of filas) if (!objeto.borrado) estado[tabla]?.push(objeto);
     estado.pendientes = filas.filter(({ pendiente }) => pendiente).length;
     estado.sincronizado = sincronizado;
+    estado.correo = correo;
   });
   return { ...estado, config: estado.config[0] ?? {} };
 }
@@ -104,7 +105,7 @@ async function enviarPendientes({ almacen = almacenLocal, enviar = (datos) => ll
         quedan = [...finales.values()].some(({ pendiente }) => pendiente);
         actualizado = new Date().toISOString();
         const guardadas = new Set(filas);
-        return { filas: [...finales.values()].filter((fila) => !guardadas.has(fila)), meta: { revision: respuesta.revision, sincronizado: actualizado } };
+        return { filas: [...finales.values()].filter((fila) => !guardadas.has(fila)), meta: { revision: respuesta.revision, sincronizado: actualizado, correo: respuesta.correo } };
       });
     }
     return { actualizado };

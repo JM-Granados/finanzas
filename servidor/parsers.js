@@ -87,10 +87,11 @@ function leerFlex({ asunto, fecha, texto }) {
   const [numero, origen, destino] = ['Número de transacción:', 'Cuenta de origen:', 'Cuenta de destino:'].map((etiqueta) => valorDe(lineas, etiqueta));
   const sale = leerImporte(valorDe(lineas, 'Monto debitado:'));
   const entra = leerImporte(valorDe(lineas, 'Monto acreditado:'));
+  if (!lineas.includes('Monto debitado:')) return { motivo: 'no_es_cambio' };
   if (!/completada con éxito/i.test(asunto) || !/^\d+$/.test(numero) || !sale || !entra) return null;
   return {
     id: `flex-${numero}`,
-    fecha: new Date(Date.parse(fecha) + HORA_LOCAL).toISOString().slice(0, 16),
+    fecha: horaLocal(fecha),
     tipo: 'traslado', ...sale, montoDestino: entra.monto, monedaDestino: entra.moneda,
     ultimos4: origen.slice(-4), ultimos4Destino: destino.slice(-4), origen: 'flex',
   };
@@ -98,6 +99,7 @@ function leerFlex({ asunto, fecha, texto }) {
 
 function leerUber({ texto }) {
   const lineas = texto.split('\n');
+  if (!lineas.includes('Payments')) return { motivo: 'no_es_recibo' };
   const servicio = /^Thanks for (riding|ordering)\b/m.exec(texto);
   const fecha = lineas.map(fechaConMes).find(Boolean);
   const total = leerImporte(valorDe(lineas, 'Total'));
@@ -144,6 +146,10 @@ function armarFecha({ anio, mes, dia, hora, minuto, periodo }) {
   const enPunto = periodo ? (hora % 12) + (/p/i.test(periodo) ? 12 : 0) : hora;
   const [m, d, h] = [mes, dia, enPunto].map((parte) => String(parte).padStart(2, '0'));
   return `${anio}-${m}-${d}T${h}:${minuto}`;
+}
+
+function horaLocal(fecha) {
+  return new Date(Date.parse(fecha) + HORA_LOCAL).toISOString().slice(0, 16);
 }
 
 function compacta(fecha) {

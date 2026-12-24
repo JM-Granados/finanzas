@@ -1,7 +1,7 @@
-const CACHE = 'finanzas-3';
+const CACHE = 'finanzas-4';
 const ARCHIVOS = ['./', 'estilos.css', 'manifest.webmanifest', 'iconos/180.png',
-  ...['app', 'ui', 'iconos', 'almacen', 'datos', 'fechas', 'dinero', 'movimientos', 'tarjeta', 'motor', 'cuadre', 'registro',
-    'pantallas/comunes', 'pantallas/inicio', 'pantallas/movimientos', 'pantallas/tarjeta', 'pantallas/cuadre', 'pantallas/ajustes',
+  ...['app', 'ui', 'iconos', 'almacen', 'datos', 'fechas', 'dinero', 'movimientos', 'tarjeta', 'motor', 'cuadre', 'registro', 'revision',
+    'pantallas/comunes', 'pantallas/inicio', 'pantallas/movimientos', 'pantallas/tarjeta', 'pantallas/cuadre', 'pantallas/ajustes', 'pantallas/revisar',
   ].map((nombre) => `js/${nombre}.js`)];
 
 async function actualizar(peticion) {

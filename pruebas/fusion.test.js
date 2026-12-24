@@ -229,3 +229,12 @@ test('la hoja acepta todo lo que produce el lector', () => {
   const lista = fusionar([compra(), compra({ tarjeta: '************9999', autorizacion: 'A 1/2' }), uber(), flex(), debitada(), sinpeTiempoReal()].map(leer));
   assert.doesNotThrow(() => s.validar('movimientos', lista.map((m) => ({ ...m, actualizado: '2026-03-10T20:00:00.000Z' }))));
 });
+
+test('el dólar se toma del último cambio en Flex', () => {
+  const cara = leer(compra({ monto: 'USD 60.00', tarjeta: '************2222' }));
+  const cambio = { ...leer(flex()), montoDestino: 5000000 };
+  const con = (...lista) => fusionar(lista, { config: { reglasCategoria: REGLAS, tasaRef: 500 } })[0].estado;
+  assert.equal(con(cara), 'ok');
+  assert.equal(con(cara, cambio), 'por_revisar');
+  assert.equal(con(cara, cambio, { ...cambio, id: 'flex-9', fecha: '2026-03-11T00:00', montoDestino: 2500000 }), 'ok');
+});

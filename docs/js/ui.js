@@ -28,6 +28,10 @@ export function cifra(monto, moneda = 'CRC') {
 export const fecha = (texto) => new Intl.DateTimeFormat('es-CR', { day: 'numeric', month: 'short', timeZone: 'UTC' })
   .format(new Date(`${texto.slice(0, 10)}T00:00Z`));
 
+export const momentoLocal = (iso) => new Intl.DateTimeFormat('es-CR', {
+  day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', timeZone: 'America/Costa_Rica',
+}).format(new Date(iso));
+
 export const diaCercano = (dia, hoy) => ({ [hoy]: 'Hoy', [sumarDias(hoy, -1)]: 'Ayer' })[dia] ?? fecha(dia);
 
 export const insignia = (nombre, color = 'gris') => h('span', { class: `insignia ${color}` }, icono(nombre));
@@ -125,6 +129,7 @@ export const accion = (texto, alTocar, clase = 'secundario') => h('button', {
       await alTocar();
     } catch (error) {
       alert(error.message);
+    } finally {
       boton.disabled = false;
     }
   },

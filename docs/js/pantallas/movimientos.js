@@ -1,8 +1,8 @@
-import { borrarMovimiento, categoriasDe, leerMonto, movimientoDesde } from '../registro.js';
+import { borrarMovimiento, leerMonto, movimientoDesde } from '../registro.js';
 import {
-  accion, cabecera, cabeceraHoja, campo, comoTexto, diaCercano, dinero, entrada, fichas, formulario, grupo, h, monto, rueda, segmentos, selector, subtitulo,
+  accion, cabecera, cabeceraHoja, campo, comoTexto, diaCercano, dinero, entrada, formulario, grupo, h, monto, segmentos, selector, subtitulo,
 } from '../ui.js';
-import { filaDeMovimiento, gastoDelDia, iconoDeCategoria, nombreDeTipo, rotulo } from './comunes.js';
+import { eleccionDeCategoria, filaDeMovimiento, gastoDelDia, nombreDeTipo, rotulo } from './comunes.js';
 
 const TIPOS = [['gasto', 'Gasto'], ['ingreso', 'Ingreso'], ['traslado', 'Traslado'], ['de_paso', 'De paso']];
 const SENTIDOS = [['de_paso_entrada', 'Entra'], ['de_paso_salida', 'Sale']];
@@ -13,6 +13,7 @@ export function movimientos({ estado, hoy }) {
     const texto = buscado.trim().toLowerCase();
     const encontrados = estado.movimientos
       .filter((m) => {
+        if (!texto && m.estado === 'ignorado') return false;
         const { titulo, detalle } = rotulo(estado, m);
         return `${titulo} ${detalle}`.toLowerCase().includes(texto);
       })
@@ -48,25 +49,18 @@ export function editor(ctx, { id, destinoId, moneda: monedaInicial, total }) {
   const cabeza = cabeceraHoja(previo ? 'Editar movimiento' : 'Nuevo movimiento', volver, { icono: 'x', texto: 'Cancelar' });
   if (!estado.cuentas.length) return [cabeza, h('p', { class: 'nota' }, 'Primero agrega una cuenta.'), h('a', { class: 'boton', href: '#ajustes' }, 'Ir a Ajustes')];
   const debito = estado.cuentas.find(({ clase }) => clase === 'debito');
-  const m = previo ? valoresDe(estado, previo) : {
+  const deSusDigitos = estado.cuentas.find(({ ultimos4 }) => previo?.ultimos4 && ultimos4?.includes(previo.ultimos4));
+  const m = previo ? { ...valoresDe(estado, previo), cuentaId: previo.cuentaId ?? deSusDigitos?.id } : {
     tipo: destinoId ? 'traslado' : 'gasto',
     cuentaId: destinoId ? debito?.id : (estado.cuentas.find((c) => c.id === localStorage.getItem('cuenta')) ?? estado.cuentas[0]).id,
     destinoId, moneda: monedaInicial ?? 'CRC', monto: total, fecha: momento(),
   };
-  const categorias = categoriasDe(estado.categorias);
   const dePaso = SENTIDOS.some(([valor]) => valor === m.tipo);
   const tipos = dePaso || TIPOS.some(([valor]) => valor === m.tipo) ? TIPOS : [...TIPOS, [m.tipo, nombreDeTipo(m.tipo)]];
   const cuentas = estado.cuentas.map((c) => [c.id, c.nombre]);
 
-  const subtipos = h('div', null);
-  const pintarSubtipos = (categoriaId, elegido) => {
-    const opciones = categorias.find((c) => c.id === categoriaId)?.subtipos.map((s) => [s.id, s.nombre]) ?? [];
-    subtipos.replaceChildren(...(opciones.length ? [fichas('subtipoId', opciones, elegido)] : []));
-  };
-  pintarSubtipos(m.categoriaId, m.subtipoId);
-
   const sentido = segmentos('sentido', SENTIDOS, dePaso ? m.tipo : 'de_paso_entrada');
-  const categoria = h('div', null, rueda('categoriaId', categorias.map((c) => [c.id, c.nombre, ...iconoDeCategoria(c.id)]), m.categoriaId), subtipos);
+  const categoria = eleccionDeCategoria(estado, m);
   const destino = campo('Hacia', selector('destinoId', cuentas, m.destinoId), { icono: 'arrows-left-right', color: 'azul' });
   const abono = campo('Abono a tasa cero', selector('planId', [['', 'No'],
     ...estado.planes.map((p) => [p.id, p.comercio || 'Compra a cuotas'])], m.planId), { icono: 'coins', color: 'amarillo' });
@@ -84,7 +78,7 @@ export function editor(ctx, { id, destinoId, moneda: monedaInicial, total }) {
     categoria.hidden = !['gasto', 'ingreso'].includes(datos.tipo);
     destino.hidden = !traslado;
     abono.hidden = !traslado || hacia?.clase !== 'credito' || !estado.planes.length;
-    cuotas.hidden = datos.tipo !== 'gasto' || cuenta?.clase !== 'credito' || Boolean(previo);
+    cuotas.hidden = datos.tipo !== 'gasto' || cuenta?.clase !== 'credito' || (Boolean(previo) && previo.estado !== 'por_revisar');
     const falta = cuenta?.clase === 'debito' && datos.moneda !== cuenta.moneda ? cuenta.moneda
       : traslado && hacia?.clase === 'debito' && hacia.moneda !== datos.moneda ? hacia.moneda : null;
     cobrado.hidden = !falta;
@@ -120,10 +114,7 @@ export function editor(ctx, { id, destinoId, moneda: monedaInicial, total }) {
     campo('Descripción', entrada('descripcion', { value: m.descripcion ?? '', placeholder: 'Opcional' }), { icono: 'note-pencil', color: 'gris' })));
 
   form.addEventListener('input', () => medir(form));
-  form.addEventListener('change', (evento) => {
-    if (evento.target.name === 'categoriaId') pintarSubtipos(evento.target.value);
-    ajustar(form);
-  });
+  form.addEventListener('change', () => ajustar(form));
   ajustar(form);
 
   return [

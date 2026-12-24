@@ -1,9 +1,11 @@
-import { cargar, guardarLocal, leerConexion, sincronizar } from './datos.js';
+import { cargar, guardarLocal, leerConexion, llamar, sincronizar } from './datos.js';
 import { ahora } from './fechas.js';
+import { tasaDeFlex } from './movimientos.js';
 import { ajustes } from './pantallas/ajustes.js';
 import { cuadre } from './pantallas/cuadre.js';
 import { inicio } from './pantallas/inicio.js';
 import { editor, movimientos } from './pantallas/movimientos.js';
+import { revisar } from './pantallas/revisar.js';
 import { tarjeta } from './pantallas/tarjeta.js';
 import { cabecera, h } from './ui.js';
 
@@ -28,6 +30,7 @@ const PANTALLAS = {
   tarjeta,
   cuadre,
   ajustes,
+  revisar,
   nuevo: (ctx) => editor(ctx, {}),
   editar: (ctx, id) => editor(ctx, { id }),
   pagar: (ctx, destinoId, moneda, total) => editor(ctx, { destinoId, moneda, total: Number(total) }),
@@ -35,7 +38,8 @@ const PANTALLAS = {
 
 async function recargar() {
   estado = await cargar();
-  estado.config = { feriados: FERIADOS, ...estado.config };
+  const tasaRef = tasaDeFlex(estado.movimientos) ?? estado.config.tasaRef;
+  estado.config = { feriados: FERIADOS, ...estado.config, ...(tasaRef && { tasaRef }) };
 }
 
 function contexto() {
@@ -46,6 +50,7 @@ function contexto() {
     momento,
     pintar,
     sincronizarAhora,
+    actualizarCorreo,
     volver: () => history.back(),
     async guardar(cambios) {
       await guardarLocal(cambios);
@@ -86,6 +91,13 @@ async function sincronizarAhora() {
     ? `Sin sincronizar: ${resultado.error}`
     : `Actualizado ${new Intl.DateTimeFormat('es-CR', { timeStyle: 'short' }).format(new Date(resultado.actualizado))}`;
   if (!tocado && ![...HOJAS, 'ajustes'].includes(ruta()[0])) pintar();
+}
+
+async function actualizarCorreo() {
+  await sincronizarAhora();
+  let quedan = true;
+  while (quedan) ({ quedan } = await llamar('revisarCorreo'));
+  await sincronizarAhora();
 }
 
 contenido.addEventListener('input', () => { tocado = true; });

@@ -67,6 +67,12 @@ const TABLAS = new Map(Object.entries({
     obligatorios: ['nombre'],
     campos: { nombre: TEXTO, subtipos: OBJETO },
   },
+  correos: {
+    obligatorios: ['fecha', 'resultado'],
+    campos: {
+      fecha: FECHA, asunto: TEXTO, resultado: opcion('movimiento', 'ignorado', 'no_entendido', 'visto'), motivo: TEXTO,
+    },
+  },
   config: {
     obligatorios: [],
     campos: {
@@ -82,41 +88,47 @@ function columnasDe(tabla) {
 function sincronizar({ desde, cambios }) {
   exigir(esMonto(desde), 'desde');
   exigir(esObjeto(cambios), 'cambios');
-  const pedidos = Object.entries(cambios);
-  pedidos.forEach(([tabla, objetos]) => validar(tabla, objetos));
-  return conCandado(() => {
-    const propiedades = PropertiesService.getScriptProperties();
-    let revision = Number(propiedades.getProperty('revision') || 0);
-    if (!pedidos.length && desde === revision) return { revision, cambios: {} };
+  Object.entries(cambios).forEach(([tabla, objetos]) => validar(tabla, objetos));
+  return conCandado(() => aplicar(desde, cambios));
+}
 
-    const libro = SpreadsheetApp.getActive();
-    const base = desde > revision ? 0 : desde;
-    const siguiente = revision + 1;
-    const respuesta = {};
-    for (const tabla of TABLAS.keys()) {
-      const enviados = cambios[tabla] || [];
-      const actuales = leerTabla(libro, tabla);
-      const filas = combinar(actuales, enviados.map((objeto) => ({ ...objeto, recibido: siguiente })));
-      if (filas.some((fila, i) => fila !== actuales[i])) {
-        if (revision !== siguiente) propiedades.setProperty('revision', String(siguiente));
-        revision = siguiente;
-        escribirTabla(libro, tabla, filas);
-      }
-      const ids = new Set(enviados.map(({ id }) => id));
-      const nuevas = filas.filter(({ id, recibido }) => recibido > base || ids.has(id));
-      if (nuevas.length) respuesta[tabla] = nuevas.map(({ recibido, ...objeto }) => objeto);
+function aplicar(desde, cambios) {
+  const propiedades = PropertiesService.getScriptProperties();
+  let revision = Number(propiedades.getProperty('revision') || 0);
+  if (!Object.keys(cambios).length && desde === revision) return { revision, cambios: {} };
+
+  const libro = SpreadsheetApp.getActive();
+  const base = desde > revision ? 0 : desde;
+  const siguiente = revision + 1;
+  const respuesta = {};
+  for (const tabla of TABLAS.keys()) {
+    const enviados = cambios[tabla] || [];
+    const actuales = leerTabla(libro, tabla);
+    const filas = combinar(actuales, enviados.map((objeto) => ({ ...objeto, recibido: siguiente })));
+    if (filas.some((fila, i) => fila !== actuales[i])) {
+      if (revision !== siguiente) propiedades.setProperty('revision', String(siguiente));
+      revision = siguiente;
+      escribirTabla(libro, tabla, filas);
     }
-    return { revision, cambios: respuesta };
-  });
+    const ids = new Set(enviados.map(({ id }) => id));
+    const nuevas = filas.filter(({ id, recibido }) => recibido > base || ids.has(id));
+    if (nuevas.length) respuesta[tabla] = nuevas.map(({ recibido, ...objeto }) => objeto);
+  }
+  return { revision, cambios: respuesta };
 }
 
 function combinar(actuales, cambios) {
   const porId = new Map(actuales.map((objeto) => [objeto.id, objeto]));
   for (const cambio of cambios) {
     const previo = porId.get(cambio.id);
-    if (!previo || cambio.actualizado > previo.actualizado) porId.set(cambio.id, cambio);
+    const gana = !previo || (tocado(cambio) === tocado(previo) ? cambio.actualizado > previo.actualizado : tocado(cambio));
+    if (gana) porId.set(cambio.id, cambio);
   }
   return [...porId.values()];
+}
+
+function tocado({ editado, borrado }) {
+  return Boolean(editado || borrado);
 }
 
 function conCandado(accion) {

@@ -5,6 +5,17 @@ const SIGNO = {
   ajuste_mas: 1, ajuste_menos: -1,
 };
 
+export const entra = ({ tipo }) => SIGNO[tipo] > 0;
+
+export function tasaDeFlex(movimientos) {
+  const ultimo = movimientos
+    .filter((m) => m.origen === 'flex' && m.montoDestino && m.moneda !== m.monedaDestino)
+    .sort((a, b) => a.fecha.localeCompare(b.fecha)).at(-1);
+  if (!ultimo) return undefined;
+  const [dolares, colones] = ultimo.moneda === 'USD' ? [ultimo.monto, ultimo.montoDestino] : [ultimo.montoDestino, ultimo.monto];
+  return Math.round((colones / dolares) * 100) / 100;
+}
+
 export function cambiosDe(cuenta, movimientos, hasta) {
   const cambios = [];
   for (const m of movimientos) {

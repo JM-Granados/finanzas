@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { gastoDelDia, rotulo } from '../docs/js/pantallas/comunes.js';
 import { leerMonto } from '../docs/js/registro.js';
-import { comoTexto, dinero } from '../docs/js/ui.js';
+import { comoTexto, dinero, momentoLocal } from '../docs/js/ui.js';
 
 test('un monto escrito en un campo se vuelve a leer igual', () => {
   assert.equal(comoTexto(1500000), '15.000');
@@ -55,4 +55,14 @@ test('el gasto del día suma solo gastos y convierte los dólares', () => {
   assert.equal(gastoDelDia(estado, dia), 1000 + 100000 + 101000);
   assert.equal(gastoDelDia({ ...estado, config: {} }, [dia[1]]), null);
   assert.equal(gastoDelDia(estado, [dia[4]]), 0);
+});
+
+test('un SINPE sin concepto dice hacia dónde fue', () => {
+  assert.equal(rotulo(estado, { id: 'sinpe-1', tipo: 'gasto', cuentaId: 'bac' }).titulo, 'SINPE enviado');
+  assert.equal(rotulo(estado, { id: 'sinpe-1', tipo: 'ingreso', cuentaId: 'bac', descripcion: 'almuerzo' }).detalle, 'SINPE recibido · BAC');
+  assert.equal(rotulo(estado, { id: 'sinpe-1', tipo: 'presto', cuentaId: 'bac' }).titulo, 'Presté');
+});
+
+test('la hora de los correos sale en hora local', () => {
+  assert.match(momentoLocal('2026-12-24T03:10:00.000Z'), /^23 dic\.?, 9:10/);
 });

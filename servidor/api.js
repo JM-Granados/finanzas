@@ -1,6 +1,10 @@
 const ACCIONES = new Map([
   ['ping', () => ({ ahora: new Date().toISOString() })],
-  ['sincronizar', (peticion) => sincronizar(peticion)],
+  ['sincronizar', (peticion) => {
+    const correo = PropertiesService.getScriptProperties().getProperty('correoRevisado');
+    return { ...sincronizar(peticion), ...(correo && { correo }) };
+  }],
+  ['revisarCorreo', () => revisarCorreo()],
 ]);
 
 function doPost(e) {

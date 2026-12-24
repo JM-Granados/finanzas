@@ -1,4 +1,5 @@
 import { guardarConexion, leerConexion, llamar, validarConexion } from '../datos.js';
+import { tasaDeFlex } from '../movimientos.js';
 import { categoriaDesde, categoriasDe, cuentaDesde, leerMonto, planDesde } from '../registro.js';
 import { accion, cabeceraHoja, campo, comoTexto, dinero, entrada, formulario, grupo, h, monto, plegable, renglon, selector, subtitulo } from '../ui.js';
 import { iconoDeCategoria } from './comunes.js';
@@ -52,13 +53,15 @@ export function ajustes(ctx) {
         if (!cuenta) throw new Error('Primero agrega una cuenta de débito.');
         nuevo.quincena = { monto: leerMonto(datos.quincena), moneda: cuenta.moneda, cuentaId: cuenta.id };
       }
-      if (datos.tasa.trim()) nuevo.tasaRef = leerMonto(datos.tasa) / 100;
+      if (datos.tasa?.trim()) nuevo.tasaRef = leerMonto(datos.tasa) / 100;
       await guardar({ config: [nuevo] });
       return 'Guardado.';
     }, grupo(
     campo('Quincena', monto('quincena', { value: comoTexto(config.quincena?.monto), placeholder: '0' }), { icono: 'arrow-down-left', color: 'menta' }),
     campo('Entra a la cuenta', selector('cuentaId', estado.cuentas.filter(({ clase }) => clase === 'debito').map((c) => [c.id, c.nombre]), config.quincena?.cuentaId), { icono: 'bank', color: 'azul' }),
-    campo('Dólar en colones', monto('tasa', { value: config.tasaRef && comoTexto(Math.round(config.tasaRef * 100)), placeholder: '0' }), { icono: 'currency-dollar', color: 'verde' }),
+    tasaDeFlex(estado.movimientos)
+      ? renglon({ icono: 'currency-dollar', color: 'verde', titulo: 'Dólar', detalle: 'De tu último cambio en Flex', valor: dinero(Math.round(config.tasaRef * 100)) })
+      : campo('Dólar en colones', monto('tasa', { value: config.tasaRef && comoTexto(Math.round(config.tasaRef * 100)), placeholder: '0' }), { icono: 'currency-dollar', color: 'verde' }),
     campo('Feriados sin pago (mes-día)', h('textarea', { name: 'feriados', rows: 3, value: config.feriados.join(' ') }), { alto: true }))),
     subtitulo('Categorías'),
     grupo(
@@ -116,7 +119,10 @@ function formCuenta({ estado, momento, guardar, pintar }, c) {
     pintar();
   }, grupo(
   campo('Nombre', entrada('nombre', { value: c?.nombre ?? '', required: true, placeholder: 'BAC' })),
-  campo('Clase', clase), debito, credito)),
+  campo('Clase', clase),
+  campo('Últimos 4 dígitos', entrada('ultimos4', { inputmode: 'numeric', value: c?.ultimos4?.join(' ') ?? '', placeholder: '1234 5678' })),
+  h('p', { class: 'nota renglon' }, 'De la cuenta IBAN y de cada tarjeta, para reconocer tus correos.'),
+  debito, credito)),
   c && !usada && accion('Eliminar cuenta', async () => {
     await guardar({ cuentas: [{ ...c, borrado: true }] });
     pintar();

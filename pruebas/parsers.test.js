@@ -162,3 +162,10 @@ test('solo se acepta un remitente conocido con la firma de su dominio', () => {
   assert.deepEqual(interpretar(compra({}, { de: 'otro@baccredomatic.cr' })), NO_ENTENDIDO);
   assert.deepEqual(interpretar(compra({}, { texto: '' })), NO_ENTENDIDO);
 });
+
+test('la publicidad de Uber y los avisos de Flex que no son cambios se ignoran', () => {
+  const anuncio = uber({}, { texto: 'Save 20% on your next ride\nOrder now' });
+  assert.deepEqual(interpretar(anuncio), ignorado('no_es_recibo'));
+  assert.deepEqual(interpretar(uber({ servicio: 'tipping' })), NO_ENTENDIDO);
+  assert.deepEqual(interpretar(flex({ asunto: 'Código de seguridad', texto: 'Su código es 1234' })), ignorado('no_es_cambio'));
+});

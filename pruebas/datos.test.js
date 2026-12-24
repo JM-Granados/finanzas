@@ -185,3 +185,11 @@ test('sincronizar sin novedades no reescribe lo guardado', async () => {
   await sincronizar({ almacen, enviar: servidor.enviar });
   assert.equal(almacen.escritas, escritas);
 });
+
+test('guarda cuándo se revisó el correo y no se cae con una tabla que no conoce', async () => {
+  const almacen = almacenFalso();
+  const actualizado = '2026-12-24T10:00:00.000Z';
+  await sincronizar({ almacen, enviar: async () => ({ revision: 1, correo: actualizado, cambios: { futura: [{ id: 'a', actualizado }], correos: [{ id: 'c', actualizado, resultado: 'visto' }] } }) });
+  const estado = await cargar(almacen);
+  assert.deepEqual([estado.correo, estado.correos.length], [actualizado, 1]);
+});

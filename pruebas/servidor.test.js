@@ -2,74 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { cargar, guardarLocal, sincronizar } from '../docs/js/datos.js';
 import { almacenFalso } from './almacen-falso.js';
-import { cargarServidor } from './cargar.js';
-
-const CLAVE = 'a'.repeat(64);
-
-const comoGoogle = (valor) => {
-  if (valor.startsWith("'")) return valor.slice(1);
-  return /^[=+-]/.test(valor) && /\d[+*\/-]\d/.test(valor.slice(1)) ? '#formula' : valor;
-};
-
-function hojaFalsa(registro) {
-  let filas = 1000;
-  let columnas = 26;
-  const celdas = [];
-  const formatos = new Set();
-  return {
-    celdas,
-    getMaxRows: () => filas,
-    getMaxColumns: () => columnas,
-    insertRowsAfter: (_, n) => { filas += n; },
-    insertColumnsAfter: (_, n) => { columnas += n; },
-    getDataRange: () => ({ getDisplayValues: () => (celdas.length ? celdas.map((fila) => [...fila]) : [['']]) }),
-    getRange(fila, columna, alto, ancho) {
-      assert.ok(fila + alto - 1 <= filas && columna + ancho - 1 <= columnas, 'rango fuera de la hoja');
-      return {
-        setNumberFormat(formato) { formatos.add(`${formato} ${alto}x${ancho}`); return this; },
-        setValues(valores) {
-          assert.ok(formatos.has(`@ ${alto}x${ancho}`), 'falta el formato de texto');
-          assert.equal(valores.length, alto);
-          registro.escrituras += 1;
-          valores.forEach((valoresFila, i) => {
-            assert.equal(valoresFila.length, ancho);
-            assert.ok(valoresFila.every((v) => typeof v === 'string'));
-            celdas[fila - 1 + i] = valoresFila.map(comoGoogle);
-          });
-          return this;
-        },
-      };
-    },
-  };
-}
-
-function servidor() {
-  const propiedades = new Map([['clave', CLAVE]]);
-  const hojas = new Map();
-  const registro = { escrituras: 0, candados: 0, abiertos: 0 };
-  const contexto = cargarServidor(['api.js', 'correos.js', 'hoja.js'], {
-    PropertiesService: { getScriptProperties: () => ({
-      getProperty: (k) => propiedades.get(k) ?? null,
-      setProperty: (k, v) => propiedades.set(k, String(v)),
-    }) },
-    ContentService: { MimeType: { JSON: 'json' }, createTextOutput: (texto) => ({ texto, setMimeType() { return this; } }) },
-    LockService: { getScriptLock: () => ({
-      waitLock() { registro.candados += 1; registro.abiertos += 1; },
-      releaseLock() { registro.abiertos -= 1; },
-    }) },
-    SpreadsheetApp: {
-      flush() { assert.equal(registro.abiertos, 1, 'se guarda antes de soltar el candado'); },
-      getActive: () => ({
-        getSheetByName: (nombre) => hojas.get(nombre) ?? null,
-        insertSheet(nombre) { hojas.set(nombre, hojaFalsa(registro)); return hojas.get(nombre); },
-      }),
-    },
-  });
-  const pedir = (datos) => JSON.parse(contexto.doPost({
-    postData: { contents: JSON.stringify({ clave: CLAVE, accion: 'sincronizar', desde: 0, cambios: {}, ...datos }) },
-  }).texto);
-  return { contexto, pedir, hojas, registro, propiedades };
-}
+import { servidor } from './servidor-falso.js';
 
 const mov = (extra = {}) => ({
   id: 'm1', actualizado: '2026-12-24T10:00:00.000Z', fecha: '2026-12-24T04:00', tipo: 'gasto', monto: 150000,

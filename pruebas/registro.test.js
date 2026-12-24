@@ -136,3 +136,12 @@ test('renombrar un tipo conserva su identificador', () => {
 test('los tipos de una categoría se separan por coma o por línea', () => {
   assert.deepEqual(categoriaDesde(undefined, 'Mascotas', 'Comida, Veterinario\nJuguetes').subtipos.map((s) => s.nombre), ['Comida', 'Veterinario', 'Juguetes']);
 });
+
+test('los últimos 4 dígitos se escriben seguidos o separados', () => {
+  const con = (ultimos4, previa) => cuentaDesde({ nombre: 'BAC', clase: 'debito', moneda: 'CRC', saldo: '0', ultimos4 }, previa, '2026-12-24T08:00').ultimos4;
+  assert.deepEqual(con('11112222'), ['1111', '2222']);
+  assert.deepEqual(con('1111, 2222'), ['1111', '2222']);
+  assert.deepEqual(con(''), []);
+  assert.deepEqual(con(undefined, { ultimos4: ['3333'] }), ['3333']);
+  assert.throws(() => con('111'), /4 dígitos/);
+});

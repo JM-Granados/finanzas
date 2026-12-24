@@ -40,7 +40,8 @@ function fusionar(movimientos, cuentas, deudas, config) {
     deudas: deudas.filter(({ borrado, clase, saldo }) => !borrado && clase !== 'preste' && saldo > 0),
     palabras: porNombre(PALABRAS, config.palabras),
     comercios: porNombre(COMERCIOS, config.reglasCategoria),
-    config,
+    tasa: tasaDeFlex(porId) || config.tasaRef,
+    umbral: config.umbralTasaCero || UMBRAL_TASA_CERO,
   };
   for (const m of porId.values()) if (estaPendiente(m)) porId.set(m.id, clasificar(m, contexto));
   ignorarAvisosDeFlex(porId);
@@ -75,11 +76,17 @@ function clasificarFlex({ ultimos4Destino, monedaDestino }, { cuentas }) {
   return destino ? { destinoId: destino.id, listo: true } : {};
 }
 
-function clasificarCompra({ comercio, monto, moneda }, cuenta, { comercios, config }) {
+function clasificarCompra({ comercio, monto, moneda }, cuenta, { comercios, tasa, umbral }) {
   const regla = comercios.get(normalizar(comercio));
-  const enColones = moneda === 'CRC' ? monto : monto * (config.tasaRef || Infinity);
-  const quizasTasaCero = cuenta && cuenta.clase === 'credito' && enColones >= (config.umbralTasaCero || UMBRAL_TASA_CERO);
+  const enColones = moneda === 'CRC' ? monto : monto * (tasa || Infinity);
+  const quizasTasaCero = cuenta && cuenta.clase === 'credito' && enColones >= umbral;
   return { ...categoriaDe(regla), listo: Boolean(regla) && !quizasTasaCero };
+}
+
+function tasaDeFlex(porId) {
+  const ultimo = [...porId.values()].filter((m) => m.origen === 'flex' && !m.borrado && m.montoDestino && m.moneda !== m.monedaDestino).sort(porFecha).pop();
+  if (!ultimo) return 0;
+  return ultimo.moneda === 'USD' ? ultimo.montoDestino / ultimo.monto : ultimo.monto / ultimo.montoDestino;
 }
 
 function clasificarSinpe({ tipo, concepto, moneda }, { palabras, deudas }) {

@@ -2,7 +2,8 @@ import { aCRC } from '../dinero.js';
 import { icono } from '../iconos.js';
 import { puedoPagar, resumen } from '../motor.js';
 import { leerMonto } from '../registro.js';
-import { cabecera, campo, cifra, dinero, fecha, formulario, grupo, h, insignia, monto, renglon, selector, subtitulo } from '../ui.js';
+import { correoAtrasado, faltanPorRevisar } from '../revision.js';
+import { cabecera, campo, cifra, dinero, fecha, formulario, grupo, h, insignia, momentoLocal, monto, renglon, selector, subtitulo } from '../ui.js';
 import { avisosDeQuincena, filaDeMovimiento } from './comunes.js';
 
 const SVG = 'http://www.w3.org/2000/svg';
@@ -28,10 +29,11 @@ export function inicio(ctx) {
       h('a', { class: 'boton', href: '#ajustes' }, 'Ir a Ajustes'))];
   }
   const r = resumen(estado, hoy);
-  const porRevisar = estado.movimientos.filter(({ estado: e }) => e === 'por_revisar').length;
+  const porRevisar = faltanPorRevisar(estado);
+  const atrasado = correoAtrasado(estado);
   const cuadrados = estado.cuentas.filter(({ clase }) => clase === 'debito').map(({ cuadrado }) => cuadrado);
   const cuadrado = cuadrados.every(Boolean) && cuadrados.sort()[0];
-  const ultimos = estado.movimientos.toSorted((a, b) => b.fecha.localeCompare(a.fecha)).slice(0, 3);
+  const ultimos = estado.movimientos.filter((m) => m.estado !== 'ignorado').sort((a, b) => b.fecha.localeCompare(a.fecha)).slice(0, 3);
   const resultado = h('div', { role: 'status' });
 
   return [
@@ -54,7 +56,11 @@ export function inicio(ctx) {
       ? 'Es lo que falta para pagar a tiempo, contando las quincenas que vienen.'
       : 'Sin riesgo: lo que puedes gastar contando las quincenas que faltan y lo que vence antes.'),
     avisosDeQuincena(ctx),
-    porRevisar > 0 && grupo(renglon({ icono: 'tag', color: 'naranja', titulo: `${porRevisar} por revisar`, href: '#movimientos' })),
+    (porRevisar > 0 || estado.correo) && grupo(renglon({
+      ...(porRevisar || atrasado ? { icono: 'tag', color: 'naranja' } : { icono: 'check-circle', color: 'menta' }),
+      titulo: porRevisar ? `${porRevisar} por revisar` : 'Nada por revisar', href: '#revisar',
+      detalle: estado.correo && `${atrasado ? 'Los correos no se leen desde el' : 'Correos leídos:'} ${momentoLocal(estado.correo)}`,
+    })),
     ultimos.length > 0 && [
       subtitulo('Últimos movimientos', h('a', { href: '#movimientos' }, 'Ver todos')),
       grupo(ultimos.map((m) => filaDeMovimiento(estado, m))),

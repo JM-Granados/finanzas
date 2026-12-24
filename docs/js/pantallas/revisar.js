@@ -1,0 +1,115 @@
+import { leerConexion } from '../datos.js';
+import { entra } from '../movimientos.js';
+import {
+  asignarDigitos, clasificar, correoAtrasado, correosRaros, descartarDigitos, digitosSinCuenta, esSinpe, pendientes, responderDePaso, responderRepetido, sePuedeRecordar,
+} from '../revision.js';
+import { accion, cabecera, diaCercano, dinero, formulario, grupo, h, insignia, momentoLocal, plegable, renglon, segmentos, subtitulo } from '../ui.js';
+import { eleccionDeCategoria, rotulo, signo } from './comunes.js';
+
+const SALE = [['gasto', 'Gasto'], ['de_paso_salida', 'De paso'], ['presto', 'Presté'], ['abono_mio', 'Aboné']];
+const ENTRA = [['ingreso', 'Ingreso'], ['de_paso_entrada', 'De paso'], ['me_prestan', 'Préstamo'], ['abono_recibido', 'Me abonan']];
+const PLAZOS = [['', 'No'], ['3', '3'], ['6', '6'], ['12', '12'], ['24', '24']];
+
+const enlace = (texto, href) => h('a', { class: 'boton secundario', href }, texto);
+
+export function revisar(ctx, id) {
+  const { estado, hoy, guardar, actualizarCorreo } = ctx;
+  const lista = pendientes(estado);
+  const raros = correosRaros(estado);
+  const elegido = lista.find(({ m }) => m.id === id);
+  const desconocida = !elegido && digitosSinCuenta(estado)[0];
+  const actual = elegido ?? (desconocida ? undefined : lista[0]);
+  const siguientes = lista.filter((otro) => otro !== actual);
+
+  const responder = async (cambios) => {
+    await guardar(cambios);
+    scrollTo(0, 0);
+  };
+  const hora = (texto) => `${diaCercano(texto.slice(0, 10), hoy)}, ${texto.slice(11, 16)}`;
+  const fila = (m, href) => renglon({
+    ...rotulo(estado, { ...m, estado: 'ok' }), detalle: hora(m.fecha), href,
+    valor: `${signo(m)}${dinero(m.monto, m.moneda)}`, clase: entra(m) ? 'entra' : '',
+  });
+
+  return [
+    cabecera('Por revisar'),
+    correoAtrasado(estado) && h('p', { class: 'aviso' }, `Los correos no se leen desde el ${momentoLocal(estado.correo)}.`),
+    desconocida && preguntarCuenta(ctx, desconocida, responder),
+    actual && preguntar(ctx, actual, { fila, responder }),
+    siguientes.length > 0 && [
+      subtitulo('Siguientes', h('span', null, String(siguientes.length))),
+      grupo(siguientes.slice(0, 30).map(({ m }) => fila(m, `#revisar/${m.id}`))),
+    ],
+    raros.length > 0 && [
+      subtitulo('Correos que no entendí'),
+      grupo(raros.map((correo) => plegable({ icono: 'x-circle', color: 'naranja', titulo: correo.asunto || 'Sin asunto', detalle: hora(correo.fecha) },
+        h('p', { class: 'nota' }, 'Búscalo en tu Gmail. Si movió plata, anótalo a mano.'),
+        enlace('Anotarlo', '#nuevo'),
+        accion('Ya lo vi', () => guardar({ correos: [{ ...correo, resultado: 'visto' }] }))))),
+    ],
+    !actual && !desconocida && !raros.length && h('div', { class: 'vacio' }, insignia('check-circle', 'menta'), h('p', null, 'No hay nada por revisar.')),
+    leerConexion() && accion('Leer correos ahora', actualizarCorreo),
+  ];
+}
+
+function preguntarCuenta({ estado }, { digitos, movimientos }, responder) {
+  const nombres = [...new Set(movimientos.map((m) => rotulo(estado, { ...m, estado: 'ok' }).titulo))].slice(0, 3).join(', ');
+  const opciones = estado.cuentas.map((c) => [c.nombre, asignarDigitos(estado, digitos, c.id)]).filter(([, cambios]) => cambios.movimientos.length);
+  return [
+    subtitulo(`¿De qué cuenta es la terminación ${digitos}?`),
+    grupo(
+      renglon({
+        icono: 'credit-card', color: 'naranja', titulo: nombres,
+        detalle: movimientos.length === 1 ? '1 movimiento sin cuenta' : `${movimientos.length} movimientos sin cuenta`,
+      }),
+      opciones.map(([nombre, cambios]) => accion(nombre, () => responder(cambios))),
+      enlace('Otra: agregarla en Ajustes', '#ajustes'),
+      accion('No es mía', () => responder(descartarDigitos(estado, digitos)), 'peligro')),
+  ];
+}
+
+function preguntar(ctx, { m, pregunta, otro, cuotas }, { fila, responder }) {
+  const { estado, hoy } = ctx;
+  const masOpciones = enlace('Más opciones', `#editar/${m.id}`);
+  if (pregunta === 'repetido') {
+    return [
+      subtitulo('¿Es el mismo que anotaste?'),
+      grupo(fila(m), fila(otro)),
+      accion('Sí, es el mismo', () => responder(responderRepetido(m, true)), 'principal'),
+      accion('No, son dos', () => responder(responderRepetido(m, false))),
+    ];
+  }
+  if (pregunta === 'completar') {
+    return [
+      subtitulo('Falta un dato'),
+      grupo(fila(m)),
+      h('p', { class: 'nota' }, 'El correo no dice de qué cuenta salió o cuánto fue en la otra moneda.'),
+      h('a', { class: 'boton', href: `#editar/${m.id}` }, 'Completar'),
+    ];
+  }
+  if (pregunta === 'de_paso') {
+    return [
+      subtitulo('¿Fue plata de paso?'),
+      grupo(fila(m), otro && fila(otro)),
+      h('p', { class: 'nota' }, 'De paso: entra y sale por tu cuenta, pero no es ingreso ni gasto tuyo.'),
+      accion('Sí, de paso', () => responder(responderDePaso(m, otro, true)), 'principal'),
+      accion('No', () => responder(responderDePaso(m, otro, false))),
+    ];
+  }
+
+  const categoria = eleccionDeCategoria(estado, m);
+  const siempre = h('input', { type: 'checkbox', switch: true, name: 'siempre', checked: Boolean(m.comercio) });
+  const form = formulario('Guardar', (datos) => responder(clasificar(estado, m, {
+    ...datos, cuotas: Number(datos.cuotas || 0), siempre: datos.siempre === 'on',
+  }, hoy)),
+  esSinpe(m) && segmentos('tipo', entra(m) ? ENTRA : SALE, m.tipo),
+  categoria,
+  cuotas && [h('p', { class: 'nota' }, '¿La pasaste a tasa cero? ¿A cuántas cuotas?'), segmentos('cuotas', PLAZOS, '')],
+  sePuedeRecordar(m) && grupo(h('label', { class: 'renglon campo' }, h('span', { class: 'etiqueta' }, `Siempre igual para ${m.comercio ?? `“${m.concepto}”`}`), siempre)));
+  form.addEventListener('change', ({ target }) => {
+    if (target.name === 'tipo') categoria.hidden = !['gasto', 'ingreso'].includes(target.value);
+  });
+  categoria.hidden = !['gasto', 'ingreso'].includes(m.tipo);
+  form.classList.add('pregunta');
+  return [subtitulo('¿Qué fue?'), grupo(fila(m)), form, masOpciones];
+}

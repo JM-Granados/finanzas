@@ -1,0 +1,180 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { resumen } from '../docs/js/motor.js';
+import { tasaDeFlex } from '../docs/js/movimientos.js';
+import {
+  asignarDigitos, clasificar, correoAtrasado, descartarDigitos, digitosSinCuenta, faltanPorRevisar, pendientes, responderDePaso, responderRepetido,
+} from '../docs/js/revision.js';
+
+const HOY = '2026-03-12';
+const CUENTAS = [
+  { id: 'colones', nombre: 'BAC', clase: 'debito', moneda: 'CRC', ultimos4: ['3333'], saldoInicial: 10000000, fechaInicial: '2026-03-01T08:00' },
+  { id: 'dolares', nombre: 'BAC $', clase: 'debito', moneda: 'USD', saldoInicial: 0, fechaInicial: '2026-03-01T08:00' },
+  { id: 'visa', nombre: 'Visa', clase: 'credito', ultimos4: ['2222'], diaCorte: 28, diaPago: 11, fechaInicial: '2026-03-01T08:00' },
+];
+const hacer = (movimientos, extra) => ({
+  cuentas: CUENTAS, movimientos, planes: [], apartados: [], categorias: [], correos: [], config: { tasaRef: 500, feriados: [] }, ...extra,
+});
+const compra = (extra) => ({
+  id: 'bac-1', fecha: '2026-03-10T10:26', tipo: 'gasto', monto: 450000, moneda: 'CRC', cuentaId: 'visa', ultimos4: '2222',
+  comercio: 'SODA EJEMPLO', origen: 'bac', estado: 'por_revisar', ...extra,
+});
+const sinpe = (extra) => ({
+  id: 'sinpe-1', fecha: '2026-03-10T14:10', tipo: 'gasto', monto: 800000, moneda: 'CRC', cuentaId: 'colones', ultimos4: '3333',
+  origen: 'bac', estado: 'por_revisar', ...extra,
+});
+const aMano = (extra) => ({
+  id: 'x', fecha: '2026-03-11T08:00', tipo: 'gasto', monto: 450000, moneda: 'CRC', cuentaId: 'visa', categoriaId: 'comida', origen: 'manual', estado: 'ok', ...extra,
+});
+const preguntas = (estado) => pendientes(estado).map(({ m, pregunta }) => `${m.id} ${pregunta}`);
+
+test('pregunta por lo pendiente, lo más nuevo primero', () => {
+  const estado = hacer([compra(), sinpe(), compra({ id: 'listo', estado: 'ok' }), compra({ id: 'no', estado: 'ignorado' })]);
+  assert.deepEqual(preguntas(estado), ['sinpe-1 clasificar', 'bac-1 clasificar']);
+});
+
+test('una compra a crédito grande pregunta también por las cuotas', () => {
+  const cuotas = (extra, config) => pendientes(hacer([compra(extra)], config && { config }))[0].cuotas;
+  assert.equal(cuotas({ monto: 5000000 }), true);
+  assert.equal(cuotas({ monto: 4999999 }), false);
+  assert.equal(cuotas({ monto: 10000, moneda: 'USD' }), true);
+  assert.equal(cuotas({ monto: 100, moneda: 'USD' }), false);
+  assert.equal(cuotas({ monto: 100, moneda: 'USD' }, {}), true);
+  assert.equal(cuotas({ monto: 5000000, cuentaId: 'colones' }), false);
+  assert.equal(cuotas({ monto: 5000000 }, { umbralTasaCero: 6000000 }), false);
+});
+
+test('los dígitos desconocidos se preguntan una vez, no por cada movimiento', () => {
+  const sinCuenta = { cuentaId: undefined, ultimos4: '9999' };
+  const estado = hacer([compra(sinCuenta), compra({ ...sinCuenta, id: 'bac-2' }), sinpe()]);
+  assert.deepEqual(digitosSinCuenta(estado).map(({ digitos, movimientos }) => [digitos, movimientos.length]), [['9999', 2]]);
+  assert.deepEqual(preguntas(estado), ['sinpe-1 clasificar']);
+  assert.equal(faltanPorRevisar(estado), 2);
+});
+
+test('al decir de qué cuenta son, los movimientos la reciben y el servidor aún puede clasificarlos', () => {
+  const estado = hacer([
+    compra({ cuentaId: undefined, ultimos4: '9999' }),
+    compra({ id: 'bac-2', cuentaId: undefined, ultimos4: '9999', moneda: 'USD' }),
+    compra({ id: 'bac-3', cuentaId: undefined, ultimos4: '8888' }),
+  ]);
+  const { cuentas, movimientos } = asignarDigitos(estado, '9999', 'colones');
+  assert.deepEqual(cuentas[0].ultimos4, ['3333', '9999']);
+  assert.deepEqual(movimientos.map(({ id, cuentaId, estado: e, editado }) => [id, cuentaId, e, editado]), [['bac-1', 'colones', 'por_revisar', undefined]]);
+  assert.equal(asignarDigitos(estado, '9999', 'visa').movimientos.length, 2);
+});
+
+test('un cambio de Flex queda listo al conocer sus dos cuentas', () => {
+  const flex = {
+    id: 'flex-1', fecha: '2026-03-10T16:29', tipo: 'traslado', monto: 5000, moneda: 'USD', montoDestino: 2500000, monedaDestino: 'CRC',
+    ultimos4: '4444', ultimos4Destino: '3333', destinoId: 'colones', origen: 'flex', estado: 'por_revisar',
+  };
+  const estado = hacer([flex]);
+  assert.deepEqual(digitosSinCuenta(estado).map(({ digitos }) => digitos), ['4444']);
+  assert.deepEqual(asignarDigitos(estado, '4444', 'dolares').movimientos.map((m) => [m.cuentaId, m.destinoId, m.estado]), [['dolares', 'colones', 'ok']]);
+});
+
+test('los dígitos que no son tuyos se ignoran', () => {
+  const estado = hacer([compra({ cuentaId: undefined, ultimos4: '9999' }), sinpe()]);
+  assert.deepEqual(descartarDigitos(estado, '9999').movimientos.map(({ id, estado: e, editado }) => [id, e, editado]), [['bac-1', 'ignorado', true]]);
+});
+
+test('una compra en dólares con cuenta en colones se completa en el editor', () => {
+  assert.deepEqual(preguntas(hacer([compra({ cuentaId: undefined, ultimos4: '3333', moneda: 'USD' })])), ['bac-1 completar']);
+});
+
+test('pregunta si es el mismo que anotaste a mano, aunque ya estuviera clasificado', () => {
+  for (const estado of ['ok', 'por_revisar']) assert.deepEqual(preguntas(hacer([compra({ estado }), aMano()])), ['bac-1 repetido'], estado);
+  const distintos = [{ monto: 450001 }, { moneda: 'USD' }, { fecha: '2026-03-12T00:01' }, { tipo: 'ingreso' }, { tipo: 'ajuste_menos' }, { origen: 'bac', editado: true }];
+  for (const cambio of distintos) assert.deepEqual(preguntas(hacer([compra({ estado: 'ok' }), aMano(cambio)])), [], JSON.stringify(cambio));
+  assert.deepEqual(preguntas(hacer([compra({ estado: 'ok', editado: true }), aMano()])), []);
+});
+
+test('si es el mismo queda uno solo; si son dos, no vuelve a preguntar', () => {
+  const m = compra({ estado: 'ok', categoriaId: 'comida' });
+  const despues = (esElMismo) => {
+    const [respuesta] = responderRepetido(m, esElMismo).movimientos;
+    const estado = hacer([respuesta, aMano()]);
+    return [respuesta.estado, preguntas(estado).length, resumen(estado, HOY).comprometido];
+  };
+  assert.deepEqual(despues(true), ['ignorado', 0, 450000]);
+  assert.deepEqual(despues(false), ['ok', 0, 900000]);
+  assert.equal(responderRepetido(compra(), false).movimientos[0].estado, 'por_revisar');
+});
+
+test('de paso se pregunta una vez por las dos mitades', () => {
+  const sale = sinpe({ tipo: 'de_paso_salida' });
+  const entra = sinpe({ id: 'sinpe-2', tipo: 'de_paso_entrada', fecha: '2026-03-10T14:08' });
+  const [{ m, pregunta, otro }, ...resto] = pendientes(hacer([entra, sale]));
+  assert.deepEqual([m.id, pregunta, otro.id, resto.length], ['sinpe-1', 'de_paso', 'sinpe-2', 0]);
+  const ver = (si) => responderDePaso(m, otro, si).movimientos.map((x) => `${x.id} ${x.tipo} ${x.estado} ${x.editado}`);
+  assert.deepEqual(ver(true), ['sinpe-1 de_paso_salida ok true', 'sinpe-2 de_paso_entrada ok true']);
+  assert.deepEqual(ver(false), ['sinpe-1 gasto por_revisar true', 'sinpe-2 ingreso por_revisar true']);
+  assert.deepEqual(pendientes(hacer(responderDePaso(m, otro, false).movimientos)).map((p) => p.pregunta), ['clasificar', 'clasificar']);
+  assert.equal(pendientes(hacer([sale]))[0].otro, undefined);
+  assert.equal(responderDePaso(sale, undefined, true).movimientos.length, 1);
+});
+
+test('si a una mitad le falta la cuenta, primero se pregunta eso', () => {
+  const sale = sinpe({ tipo: 'de_paso_salida' });
+  const entra = sinpe({ id: 'sinpe-2', tipo: 'de_paso_entrada', cuentaId: undefined, ultimos4: undefined, fecha: '2026-03-10T14:08' });
+  assert.deepEqual(preguntas(hacer([entra, sale])), ['sinpe-2 completar']);
+});
+
+test('clasificar una compra la deja lista y conserva lo que trajo el correo', () => {
+  const estado = hacer([compra({ fechaCargo: '2026-03-10T11:00' })]);
+  const { movimientos: [m], config, planes } = clasificar(estado, estado.movimientos[0], { categoriaId: 'comida', subtipoId: 'restaurante' }, HOY);
+  assert.deepEqual([m.estado, m.editado, m.comercio, m.origen, m.categoriaId, m.fechaCargo], ['ok', true, 'SODA EJEMPLO', 'bac', 'comida', '2026-03-10T11:00']);
+  assert.deepEqual([config, planes], [undefined, undefined]);
+});
+
+test('"siempre" guarda la regla y resuelve de una vez las otras del mismo comercio', () => {
+  const estado = hacer([
+    compra(), compra({ id: 'bac-2', fecha: '2026-03-09T10:00' }), compra({ id: 'bac-3', comercio: 'OTRA' }),
+    compra({ id: 'bac-4', monto: 5000000 }), compra({ id: 'bac-5', estado: 'ok', categoriaId: 'casa' }),
+  ], { config: { tasaRef: 500, reglasCategoria: { OTRA: { categoriaId: 'casa' } } } });
+  const r = clasificar(estado, estado.movimientos[0], { categoriaId: 'comida', subtipoId: 'restaurante', siempre: true }, HOY);
+  assert.deepEqual(r.config[0].reglasCategoria, { OTRA: { categoriaId: 'casa' }, 'SODA EJEMPLO': { categoriaId: 'comida', subtipoId: 'restaurante' } });
+  assert.equal(r.config[0].id, 'config');
+  assert.deepEqual(r.movimientos.map(({ id }) => id), ['bac-1', 'bac-2']);
+});
+
+test('en un SINPE enviado "siempre" recuerda la palabra', () => {
+  const estado = hacer([sinpe({ concepto: 'Clases de inglés', descripcion: 'Clases de inglés' })]);
+  const con = (datos) => clasificar(estado, estado.movimientos[0], { siempre: true, ...datos }, HOY);
+  assert.deepEqual(con({ tipo: 'gasto', categoriaId: 'casa' }).config[0].palabras, { 'Clases de inglés': { accion: 'gasto', categoriaId: 'casa' } });
+  assert.deepEqual(con({ tipo: 'presto' }).config[0].palabras, { 'Clases de inglés': { accion: 'prestamo' } });
+  assert.deepEqual(con({ tipo: 'gasto', categoriaId: 'casa' }).movimientos[0].descripcion, 'Clases de inglés');
+});
+
+test('sin categoría no se guarda un gasto, y un préstamo no la necesita', () => {
+  const estado = hacer([sinpe()]);
+  assert.throws(() => clasificar(estado, estado.movimientos[0], { tipo: 'gasto' }, HOY), /categoría/);
+  const [m] = clasificar(estado, estado.movimientos[0], { tipo: 'presto', categoriaId: 'comida' }, HOY).movimientos;
+  assert.deepEqual([m.tipo, m.categoriaId, m.estado], ['presto', undefined, 'ok']);
+});
+
+test('pasar una compra a tasa cero crea su plan', () => {
+  const estado = hacer([compra({ monto: 6000000 })]);
+  const r = clasificar(estado, estado.movimientos[0], { categoriaId: 'comida', cuotas: 6 }, HOY);
+  assert.deepEqual([r.planes[0].plazo, r.planes[0].total, r.planes[0].comercio, r.movimientos[0].planId], [6, 6000000, 'SODA EJEMPLO', r.planes[0].id]);
+});
+
+test('los correos no entendidos también cuentan', () => {
+  assert.equal(faltanPorRevisar(hacer([], { correos: [{ id: 'a', resultado: 'no_entendido' }, { id: 'b', resultado: 'visto' }] })), 1);
+});
+
+test('avisa si los correos llevan más de dos horas sin revisarse', () => {
+  const con = (correo, sincronizado = '2026-03-12T12:00:00.000Z') => correoAtrasado({ correo, sincronizado });
+  assert.equal(con('2026-03-12T09:59:00.000Z'), true);
+  assert.equal(con('2026-03-12T10:01:00.000Z'), false);
+  assert.equal(con(undefined), false);
+});
+
+test('el dólar sale del último cambio de Flex', () => {
+  const flex = { origen: 'flex', fecha: '2026-03-10T16:29', moneda: 'USD', monto: 3500, montoDestino: 1539125, monedaDestino: 'CRC' };
+  assert.equal(tasaDeFlex([flex]), 439.75);
+  const compraDeDolares = { ...flex, fecha: '2026-03-11T10:00', moneda: 'CRC', monto: 2250000, montoDestino: 5000, monedaDestino: 'USD' };
+  assert.equal(tasaDeFlex([compraDeDolares, flex]), 450);
+  assert.equal(tasaDeFlex([aMano()]), undefined);
+});
