@@ -72,7 +72,7 @@ function clasificar(movimiento, contexto) {
 }
 
 function cuentaPara(cuentas, ultimos4, moneda) {
-  const posibles = cuentas.filter((cuenta) => (cuenta.clase === 'credito' ? ultimos4 : cuenta.moneda === moneda)
+  const posibles = cuentas.filter((cuenta) => (cuenta.clase === 'debito' ? cuenta.moneda === moneda : ultimos4)
     && (!ultimos4 || (cuenta.ultimos4 || []).includes(ultimos4)));
   return posibles.length === 1 ? posibles[0] : null;
 }
@@ -82,7 +82,8 @@ function clasificarFlex({ ultimos4Destino, monedaDestino }, { cuentas }) {
   return destino ? { destinoId: destino.id, listo: true } : {};
 }
 
-function clasificarCompra({ comercio, monto, moneda }, cuenta, { comercios, tasa, umbral }) {
+function clasificarCompra({ tipo, comercio, monto, moneda }, cuenta, { comercios, tasa, umbral }) {
+  if (tipo === 'ingreso') return {};
   const regla = comercios.get(normalizar(comercio));
   const enColones = moneda === 'CRC' ? monto : monto * (tasa || Infinity);
   const quizasTasaCero = cuenta && cuenta.clase === 'credito' && enColones >= umbral;
@@ -95,7 +96,7 @@ function tasaDeFlex(porId) {
   return ultimo.moneda === 'USD' ? ultimo.montoDestino / ultimo.monto : ultimo.monto / ultimo.montoDestino;
 }
 
-function clasificarSinpe({ tipo, concepto, moneda }, { palabras, deudas }) {
+function clasificarSinpe({ tipo, concepto, moneda }, { cuentas, palabras, deudas }) {
   const texto = ` ${normalizar(concepto)} `;
   const sentido = TIPOS_QUE_ENTRAN.includes(tipo) ? 'entra' : 'sale';
   const base = { tipo: sentido === 'entra' ? 'ingreso' : 'gasto' };
@@ -105,6 +106,10 @@ function clasificarSinpe({ tipo, concepto, moneda }, { palabras, deudas }) {
   if (!frase) return base;
   const regla = palabras.get(frase);
   if (regla.accion === 'gasto') return sentido === 'entra' ? base : { ...base, ...categoriaDe(regla), listo: true };
+  if (regla.accion === 'ahorro') {
+    const ahorro = cuentas.find((cuenta) => cuenta.id === regla.destinoId && cuenta.moneda === moneda);
+    return sentido === 'sale' && ahorro ? { tipo: 'traslado', destinoId: ahorro.id, listo: true } : base;
+  }
   const propuesta = { tipo: TIPO_POR_ACCION[regla.accion][sentido] };
   if (sentido === 'entra' || regla.accion === 'de_paso') return propuesta;
   if (regla.accion === 'prestamo') return { ...propuesta, listo: true };

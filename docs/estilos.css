@@ -108,7 +108,7 @@ h2 > a { margin: -12px 0; padding: 12px 0; }
 
 .grupo, .tarjeta { border-radius: var(--radio); background: var(--tarjeta); box-shadow: var(--borde); }
 .grupo { overflow: hidden; }
-.grupo + .grupo, .fichero + .grupo, .nota + .grupo { margin-top: 12px; }
+.grupo + .grupo, .fichero + .grupo, .nota + .grupo, form + .grupo { margin-top: 12px; }
 [role=status] > .grupo { margin-top: 16px; }
 .grupo > :is(button, .boton) { width: calc(100% - 32px); margin: 4px 16px 16px; }
 
@@ -123,6 +123,10 @@ h2 > a { margin: -12px 0; padding: 12px 0; }
 :is(a, summary).renglon { touch-action: manipulation; }
 :is(a, summary).renglon:active { background: var(--control); }
 
+.grupo > button.renglon { width: 100%; margin: 0; }
+button.renglon { justify-content: flex-start; border-radius: 0; background: none; text-align: left; }
+button.renglon:active { background: var(--control); transform: none; }
+
 summary { list-style: none; cursor: pointer; }
 summary::-webkit-details-marker { display: none; }
 .flecha { color: var(--suave); transition: rotate 200ms var(--salida); }
@@ -130,6 +134,7 @@ summary::-webkit-details-marker { display: none; }
 .campo .flecha { margin-left: -6px; }
 details[open] > summary .flecha { rotate: 90deg; }
 .dentro { padding: 0 16px 16px; }
+.dentro > .segmentos { margin: 12px 0; }
 .dentro .grupo { margin: 0 -16px; border-radius: 0; background: none; box-shadow: none; }
 .dentro > details { margin: 8px -16px 0; }
 .dentro > details + details { margin-top: 0; }
@@ -220,10 +225,13 @@ button:disabled { opacity: .5; }
 
 .mes { display: flex; align-items: center; justify-content: space-between; }
 .mes svg { width: 18px; height: 18px; }
+.mes strong { display: grid; justify-items: center; }
+.segmentos + .mes, :has(> .segmentos) + .mes { margin-top: 12px; }
 .gastado { display: grid; justify-items: center; gap: 2px; margin: 10px 0 20px; text-align: center; container-type: inline-size; }
 .con-barra { flex-wrap: wrap; row-gap: 7px; padding-block: 11px 13px; }
 .carril { flex: none; width: 100%; padding-left: 52px; }
-.dentro .carril { padding-left: 0; }
+.carril.limite { background: var(--control) content-box; }
+.renglon:not(:has(> .insignia)) .carril { padding-left: 0; }
 .medida { display: block; height: 6px; border-radius: 0 3px 3px 0; background: var(--c); }
 .panel { padding-top: 14px; }
 .panel > .nota { margin: 10px 16px 14px; }
@@ -251,7 +259,7 @@ button:disabled { opacity: .5; }
 
 .segmentos { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; padding: 3px; border-radius: 25px; background: var(--control); }
 .segmentos + .segmentos { margin-top: 10px; }
-.segmentos span { display: grid; place-items: center; min-height: 44px; border-radius: 22px; color: var(--suave); font-size: .88rem; font-weight: 600; transition: background-color 140ms var(--salida); }
+.segmentos span { display: grid; place-items: center; text-align: center; min-height: 44px; border-radius: 22px; color: var(--suave); font-size: .88rem; font-weight: 600; transition: background-color 140ms var(--salida); }
 .segmentos input:checked + span { background: rgb(255 255 255 / .17); color: var(--texto); }
 .monedas { width: 128px; margin: 0 auto 22px; }
 
@@ -283,6 +291,18 @@ button:disabled { opacity: .5; }
 .fichas span { display: grid; place-items: center; min-height: 44px; padding: 0 16px; border-radius: 22px; background: var(--control); font-size: .9rem; font-weight: 500; transition: transform 140ms var(--salida); }
 .fichas label:active span { transform: scale(.96); }
 .fichas input:checked + span { background: var(--menta); color: var(--sobre-menta); font-weight: 600; }
+
+.muestrario { display: grid; grid-template-columns: repeat(auto-fill, minmax(48px, 1fr)); gap: 8px 4px; margin: 12px 0; }
+.muestrario label { position: relative; display: grid; place-items: center; min-height: 52px; touch-action: manipulation; }
+.muestrario input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; }
+.muestrario .insignia { width: 44px; height: 44px; transition: transform 140ms var(--salida); }
+.muestrario label:active .insignia { transform: scale(.94); }
+.muestrario.color .insignia { width: 34px; height: 34px; background: var(--c); }
+.muestrario input:checked + .insignia { box-shadow: 0 0 0 2px var(--fondo), 0 0 0 4px var(--menta); }
+.muestrario input:focus-visible + .insignia { outline: 3px solid var(--menta); outline-offset: 4px; }
+
+.dias { display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; margin: 14px 0 0; }
+.dias span { padding: 0; }
 
 .barra {
   position: fixed;

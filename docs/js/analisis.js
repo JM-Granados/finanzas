@@ -70,18 +70,3 @@ export function deudaEnElTiempo(estado, desde, hasta) {
 }
 
 export const inicioDe = ({ cuentas }, hoy) => cuentas.map(({ fechaInicial }) => dia(fechaInicial)).sort()[0] ?? hoy;
-
-export function rangosDe(estado, pedido, hoy) {
-  const inicio = inicioDe(estado, hoy);
-  const meses = [];
-  for (let mes = sumarMeses(inicio, 0, 1); mes <= hoy; mes = sumarMeses(mes, 1, 1)) meses.push(mes.slice(0, 7));
-  const elegido = meses.includes(pedido) ? pedido : meses.at(-1);
-  const enCurso = elegido === hoy.slice(0, 7);
-  const primero = `${elegido}-01`;
-  const previo = sumarMeses(primero, -1, 1);
-  return {
-    meses,
-    mes: [primero, enCurso ? hoy : sumarMeses(primero, 0, 31)],
-    anterior: inicio <= previo ? [previo, sumarMeses(primero, -1, enCurso ? Number(hoy.slice(8)) : 31)] : null,
-  };
-}

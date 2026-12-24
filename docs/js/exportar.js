@@ -6,6 +6,8 @@ import { sumarMeses } from './fechas.js';
 import { resumen, saldoBanco } from './motor.js';
 import { entra } from './movimientos.js';
 import { nombreDeTipo } from './pantallas/comunes.js';
+import { elegirPeriodo } from './periodos.js';
+import { presupuestos } from './presupuesto.js';
 import { categoriasDe } from './registro.js';
 import { resumenTarjeta } from './tarjeta.js';
 
@@ -17,6 +19,7 @@ const GUIA = [
   'Los montos del resumen usan punto para los miles y coma para los decimales. Los de la lista usan solo punto decimal.',
   'Una compra con tarjeta de crédito es gasto el día de la compra. El pago de la tarjeta es un traslado, no otro gasto.',
   'En el gasto por categoría, una compra a tasa cero cuenta solo por la cuota de ese mes.',
+  'El tope es mi presupuesto de esta quincena, de un día de pago al siguiente. Los pagos fijos no lo gastan.',
   'De paso es dinero que entra y sale sin ser mío: no es gasto ni ingreso.',
   'Comprometido es lo que ya debo separar para la tarjeta y para los pagos que vencen antes de la próxima quincena.',
   'Sin riesgo es lo que puedo gastar contando las quincenas que faltan y lo que vence antes.',
@@ -54,6 +57,8 @@ export function resumenTexto(estado, hoy) {
   const r = resumen(estado, hoy);
   const { debo, meDeben } = totales(estado, hoy);
   const colones = (monto) => formato(monto, 'CRC');
+  const { periodo } = elegirPeriodo(estado, 'quincena', undefined, hoy);
+  const topes = new Map(presupuestos(estado, periodo, hoy).categorias.map(({ id, tope }) => [id, tope]));
   const porRevisar = movimientos.filter(({ estado: cual }) => cual === 'por_revisar').length;
   const seccion = (titulo, lineas) => (lineas.length ? [`${titulo}\n${lineas.map((linea) => `- ${linea}`).join('\n')}`] : []);
 
@@ -93,10 +98,11 @@ export function resumenTexto(estado, hoy) {
       ...(porRevisar ? [`Movimientos por revisar: ${porRevisar}`] : []),
     ]),
     ...seccion('Próximas quincenas', r.quincenas.map((q) => `${q.fecha}: entra ${colones(q.entra)}, sale ${colones(q.comprometido)}, queda ${colones(q.queda)}`)),
-    ...seccion('Gasto de este mes por categoría', porCategoria(estado, `${hoy.slice(0, 8)}01`, hoy).categorias.map(({ id, monto, tipos }) => {
+    ...seccion(`Gasto de esta quincena por categoría (del ${periodo.desde} al ${periodo.hasta})`, porCategoria(estado, periodo.desde, hoy).categorias.map(({ id, monto, tipos }) => {
       const categoria = categoriasDe(estado.categorias).find((c) => c.id === id);
       const nombre = (tipo) => sinNumeros(categoria?.subtipos.find((s) => s.id === tipo.id)?.nombre) || 'sin tipo';
-      return `${sinNumeros(categoria?.nombre) || 'Sin categoría'}: ${colones(monto)} (${tipos.map((tipo) => `${nombre(tipo)} ${colones(tipo.monto)}`).join(', ')})`;
+      const tope = topes.get(id);
+      return `${sinNumeros(categoria?.nombre) || 'Sin categoría'}: ${colones(monto)}${tope === undefined ? '' : ` de un tope de ${colones(tope)}`} (${tipos.map((tipo) => `${nombre(tipo)} ${colones(tipo.monto)}`).join(', ')})`;
     })),
     ...seccion('Cuentas', cuentas.filter(({ clase }) => clase === 'debito')
       .map((cuenta) => `${sinNumeros(cuenta.nombre)}: ${formato(saldoBanco(cuenta, movimientos, hoy), cuenta.moneda)}`)),

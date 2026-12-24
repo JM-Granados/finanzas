@@ -1,17 +1,30 @@
-import { deudaEnElTiempo, gastosDe, inicioDe, porCategoria, porQuincena, rangosDe } from '../analisis.js';
+import { deudaEnElTiempo, gastosDe, inicioDe, porCategoria, porQuincena } from '../analisis.js';
 import { diasDePago, sumarDias, sumarMeses } from '../fechas.js';
 import { icono } from '../iconos.js';
+import { elegirPeriodo } from '../periodos.js';
+import { presupuestos } from '../presupuesto.js';
 import { categoriasDe } from '../registro.js';
-import { cabeceraHoja, cifra, dinero, fecha, grupo, h, plegable, renglon, subtitulo } from '../ui.js';
-import { iconoDeCategoria, rotulo } from './comunes.js';
+import { cabeceraHoja, cifra, dinero, enlace, fecha, grupo, h, plegable, renglon, segmentos, subtitulo } from '../ui.js';
+import { conBarra, contraTope, iconoDeCategoria, modoDePeriodo, rangoDe, rotulo } from './comunes.js';
 
 const ANCHO = 320;
 const ALTO = 172;
 const PLANO = { derecha: 272, arriba: 10, abajo: 144 };
 const conComa = (numero) => String(Math.round(numero * 100) / 100).replace('.', ',');
 const corto = (colones) => (colones >= 1e6 ? `${conComa(colones / 1e6)} M` : colones >= 1000 ? `${conComa(colones / 1000)} mil` : conComa(colones));
-const nombreDeMes = (mes) => new Intl.DateTimeFormat('es-CR', { month: 'long', timeZone: 'UTC' }).format(new Date(`${mes.slice(0, 7)}-01T00:00Z`));
-const conMayuscula = (texto) => texto[0].toUpperCase() + texto.slice(1);
+const MODOS = [['quincena', 'Quincena'], ['mes', 'Mes']];
+const PASADO = { quincena: 'la quincena anterior', mes: 'el mes anterior' };
+
+function nombreDe(modo, periodo) {
+  if (modo === 'quincena') return rangoDe(periodo);
+  const nombre = new Intl.DateTimeFormat('es-CR', { month: 'long', timeZone: 'UTC' }).format(new Date(`${periodo.hasta}T00:00Z`));
+  return `${nombre[0].toUpperCase()}${nombre.slice(1)} ${periodo.hasta.slice(0, 4)}`;
+}
+
+function porciento(parte) {
+  const redondo = Math.round(parte * 100);
+  return redondo ? `${redondo}\u00a0%` : 'Menos de 1\u00a0%';
+}
 
 function svg(etiqueta, props, ...hijos) {
   const nodo = document.createElementNS('http://www.w3.org/2000/svg', etiqueta);
@@ -21,30 +34,38 @@ function svg(etiqueta, props, ...hijos) {
 }
 
 export function analisis(ctx, pedido, categoriaId, subtipoId) {
-  const { estado, hoy, volver } = ctx;
-  const { meses, mes, anterior } = rangosDe(estado, pedido, hoy);
-  if (categoriaId) return detalle(ctx, mes, categoriaId, subtipoId);
+  const { estado, hoy, volver, pintar } = ctx;
+  const modo = modoDePeriodo();
+  const { periodo, previo, siguiente, hasta, anterior } = elegirPeriodo(estado, modo, pedido, hoy);
+  if (categoriaId) return detalle(ctx, { modo, periodo, hasta }, categoriaId, subtipoId);
 
-  const [desde, hasta] = mes;
-  const elegido = desde.slice(0, 7);
-  const lugar = meses.indexOf(elegido);
-  const actual = porCategoria(estado, desde, hasta);
-  const previo = anterior && porCategoria(estado, ...anterior);
-  const cambio = previo && actual.total - previo.total;
-  const contra = previo && `${hasta === hoy ? 'a esta fecha ' : ''}en ${nombreDeMes(anterior[0])}`;
+  const cerrado = periodo.hasta < hoy;
+  const actual = porCategoria(estado, periodo.desde, hasta);
+  const antes = anterior && porCategoria(estado, ...anterior);
+  const cambio = antes && actual.total - antes.total;
+  const contra = `${cerrado ? '' : 'a esta altura de '}${PASADO[modo]}`.replace('de el', 'del');
 
   return [
     cabeceraHoja('Análisis', volver, { icono: 'caret-left', texto: 'Volver' }),
+    h('div', {
+      onchange: ({ target }) => {
+        localStorage.setItem('periodo', target.value);
+        if (pedido) location.replace('#analisis');
+        else pintar();
+      },
+    }, segmentos('periodo', MODOS, modo)),
     h('div', { class: 'mes' },
-      irAMes(meses[lugar - 1], 'caret-left', 'Mes anterior'),
-      h('strong', null, `${conMayuscula(nombreDeMes(desde))} ${desde.slice(0, 4)}`),
-      irAMes(meses[lugar + 1], 'caret-right', 'Mes siguiente')),
+      irA(previo, 'caret-left', `${modo === 'mes' ? 'Mes' : 'Quincena'} anterior`),
+      h('strong', null, nombreDe(modo, periodo), modo === 'mes' && h('small', null, rangoDe(periodo))),
+      irA(siguiente, 'caret-right', `${modo === 'mes' ? 'Mes' : 'Quincena'} siguiente`)),
     h('div', { class: 'gastado' },
       h('small', null, 'Gastaste'), cifra(actual.total),
-      previo && h('small', null, cambio ? `${dinero(Math.abs(cambio))} ${cambio > 0 ? 'más' : 'menos'} que ${contra}` : `Igual que ${contra}`)),
+      antes && h('small', null, cambio ? `${dinero(Math.abs(cambio))} ${cambio > 0 ? 'más' : 'menos'} que ${contra}` : `Igual que ${contra}`)),
+    seccionDePresupuesto(estado, periodo, hoy),
+    subtitulo('En qué se fue'),
     actual.total > 0
-      ? grupo(actual.categorias.map((categoria) => filaDeCategoria(estado, elegido, categoria, actual.categorias[0].monto, previo)))
-      : h('p', { class: 'nota' }, 'No hay gastos anotados en este mes.'),
+      ? grupo(actual.categorias.map((categoria) => filaDeCategoria(estado, periodo.id, categoria, actual, antes)))
+      : h('p', { class: 'nota' }, `No hay gastos anotados en ${modo === 'mes' ? 'este mes' : 'esta quincena'}.`),
     subtitulo('Entra y sale por quincena'),
     graficaDeQuincenas(estado, hasta, hoy),
     subtitulo('Lo que debes'),
@@ -52,54 +73,81 @@ export function analisis(ctx, pedido, categoriaId, subtipoId) {
   ];
 }
 
-const irAMes = (mes, nombre, texto) => h('button', {
-  type: 'button', class: 'redondo', 'aria-label': texto, disabled: !mes, onclick: () => location.replace(`#analisis/${mes}`),
+const irA = (periodo, nombre, texto) => h('button', {
+  type: 'button', class: 'redondo', 'aria-label': texto, disabled: !periodo, onclick: () => location.replace(`#analisis/${periodo.id}`),
 }, icono(nombre));
 
-function nombresDe({ categorias }, categoriaId, subtipoId) {
-  const categoria = categoriasDe(categorias).find(({ id }) => id === categoriaId);
+const categoriaDe = ({ categorias }, id) => categoriasDe(categorias).find((categoria) => categoria.id === id);
+
+function nombresDe(estado, categoriaId, subtipoId) {
+  const categoria = categoriaDe(estado, categoriaId);
   return {
     categoria: categoria?.nombre ?? 'Sin categoría',
     tipo: categoria?.subtipos.find(({ id }) => id === subtipoId)?.nombre ?? (subtipoId === 'intereses' ? 'Intereses' : 'Sin tipo'),
   };
 }
 
-function conBarra(fila, parte) {
-  const barra = h('span', { class: 'medida menta' });
-  barra.style.width = `${Math.max(1, parte * 100)}%`;
-  fila.classList.add('con-barra');
-  fila.append(h('span', { class: 'carril' }, barra));
-  return fila;
+function seccionDePresupuesto(estado, periodo, hoy) {
+  const { categorias, queda, fijos } = presupuestos(estado, periodo, hoy);
+  const cerrado = periodo.hasta < hoy;
+  if (!categorias.length) return enlace('Poner un presupuesto', '#categorias');
+  return [
+    subtitulo('Presupuesto', h('span', { class: queda < 0 ? 'mal' : '' }, queda < 0 ? `Te pasaste por ${dinero(-queda)}` : `${cerrado ? 'Sobraron' : 'Quedan'} ${dinero(queda)}`)),
+    grupo(categorias.map((suyo) => {
+      const [nombre, color] = iconoDeCategoria(categoriaDe(estado, suyo.id));
+      const { parte, color: colorDeBarra, detalle, clase } = contraTope(suyo, cerrado);
+      const fila = plegable({ icono: nombre, color, titulo: nombresDe(estado, suyo.id).categoria, detalle, clase, valor: dinero(suyo.gastado) },
+        filasDeTipos(estado, periodo, suyo, cerrado), enlace('Cambiar topes', `#categoria/${suyo.id}`));
+      conBarra(fila.querySelector('summary'), parte, colorDeBarra);
+      return fila;
+    })),
+    fijos > 0 && h('p', { class: 'nota' }, `Además pagaste ${dinero(fijos)} en pagos fijos. No gastan presupuesto.`),
+  ];
 }
 
-function filaDeCategoria(estado, mes, { id, monto, tipos }, mayor, previo) {
-  const antes = previo?.categorias.find((categoria) => categoria.id === id)?.monto ?? 0;
-  const [nombre, color] = iconoDeCategoria(id);
+const filasDeTipos = (estado, periodo, { id, tipos }, cerrado) => tipos.length > 0 && grupo(tipos
+  .filter(({ tope, gastado }) => tope !== undefined || gastado > 0)
+  .map((tipo) => {
+    const { parte, color, detalle, clase } = contraTope(tipo, cerrado);
+    const fila = renglon({
+      titulo: nombresDe(estado, id, tipo.id).tipo, detalle, clase, valor: dinero(tipo.gastado), href: `#analisis/${periodo.id}/${id}/${tipo.id}`,
+    });
+    return tipo.tope === undefined ? fila : conBarra(fila, parte, color);
+  }));
+
+function filaDeCategoria(estado, periodoId, { id, monto, tipos }, { total, categorias: [{ monto: mayor }] }, antes) {
+  const previo = antes?.categorias.find((categoria) => categoria.id === id)?.monto ?? 0;
+  const [nombre, color] = iconoDeCategoria(categoriaDe(estado, id));
+  const cambio = antes && (monto === previo ? 'igual que antes' : `${dinero(Math.abs(monto - previo))} ${monto > previo ? 'más' : 'menos'}`);
   const fila = plegable({
-    icono: nombre, color, titulo: nombresDe(estado, id).categoria, valor: dinero(monto),
-    detalle: previo && (monto === antes ? 'Igual que antes' : `${dinero(Math.abs(monto - antes))} ${monto > antes ? 'más' : 'menos'}`),
+    icono: nombre, color, titulo: nombresDe(estado, id).categoria, valor: dinero(monto), detalle: [porciento(monto / total), cambio].filter(Boolean).join(' · '),
   }, grupo(tipos.map((tipo) => conBarra(renglon({
-    titulo: nombresDe(estado, id, tipo.id).tipo, valor: dinero(tipo.monto), href: `#analisis/${mes}/${id ?? '-'}/${tipo.id ?? '-'}`,
+    titulo: nombresDe(estado, id, tipo.id).tipo, valor: dinero(tipo.monto), href: `#analisis/${periodoId}/${id ?? '-'}/${tipo.id ?? '-'}`,
   }), tipo.monto / mayor))));
   conBarra(fila.querySelector('summary'), monto / mayor);
   return fila;
 }
 
-function detalle({ estado, volver }, [desde, hasta], categoriaId, subtipoId) {
-  const es = (pedido, id) => pedido === (id ?? '-');
-  const suyos = gastosDe(estado, desde, hasta).filter((gasto) => es(categoriaId, gasto.categoriaId) && es(subtipoId, gasto.subtipoId)).reverse();
+function detalle({ estado, hoy, volver }, { modo, periodo, hasta }, categoriaId, subtipoId) {
+  const es = (pedido, id) => pedido === undefined || pedido === (id ?? '-');
+  const suyos = gastosDe(estado, periodo.desde, hasta).filter((gasto) => es(categoriaId, gasto.categoriaId) && es(subtipoId, gasto.subtipoId)).reverse();
   const { categoria, tipo } = nombresDe(estado, categoriaId, subtipoId);
+  const topes = subtipoId === undefined && presupuestos(estado, periodo, hoy).categorias.find(({ id }) => id === categoriaId);
   return [
     cabeceraHoja(tipo === 'Sin tipo' ? categoria : tipo, volver, { icono: 'caret-left', texto: 'Volver' }),
     h('div', { class: 'gastado' },
-      h('small', null, `${conMayuscula(nombreDeMes(desde))} ${desde.slice(0, 4)}`), cifra(suyos.reduce((total, { monto }) => total + monto, 0))),
+      h('small', null, nombreDe(modo, periodo)), cifra(suyos.reduce((total, { monto }) => total + monto, 0)),
+      topes && h('small', { class: topes.queda < 0 ? 'mal' : '' }, contraTope(topes, periodo.hasta < hoy).detalle)),
+    topes && filasDeTipos(estado, periodo, topes, periodo.hasta < hoy),
+    topes && suyos.length > 0 && subtitulo('Movimientos'),
     suyos.length > 0
       ? grupo(suyos.map(({ m, plan, fecha: dia, monto }) => renglon({
         ...(m ? { ...rotulo(estado, m), href: `#editar/${m.id}` } : { icono: 'coins', color: 'amarillo', titulo: plan.comercio || 'Compra a cuotas' }),
-        detalle: [fecha(dia), plan && `cuota de ${dinero(plan.total, plan.moneda)}`, m?.estado === 'por_revisar' && 'por revisar'].filter(Boolean).join(' · '),
+        detalle: [fecha(dia), plan && `cuota de ${dinero(plan.total, plan.moneda)}`, m?.fijoId && 'pago fijo', m?.estado === 'por_revisar' && 'por revisar'].filter(Boolean).join(' · '),
         valor: dinero(monto),
       })))
-      : h('p', { class: 'nota' }, 'Ya no hay gastos aquí.'),
+      : h('p', { class: 'nota' }, 'No hay gastos aquí.'),
+    categoriaDe(estado, categoriaId) && enlace('Cambiar categoría y topes', `#categoria/${categoriaId}`),
   ];
 }
 

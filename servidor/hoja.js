@@ -25,8 +25,9 @@ const TABLAS = new Map(Object.entries({
   cuentas: {
     obligatorios: ['nombre', 'clase', 'fechaInicial'],
     campos: {
-      nombre: TEXTO, clase: opcion('debito', 'credito'), moneda: MONEDA, ultimos4: OBJETO, saldoInicial: ENTERO,
+      nombre: TEXTO, clase: opcion('debito', 'credito', 'ahorro'), moneda: MONEDA, ultimos4: OBJETO, saldoInicial: ENTERO,
       fechaInicial: FECHA, diaCorte: DIA, diaPago: DIA, limite: OBJETO, deudaInicial: OBJETO, cuadrado: FECHA,
+      meta: OBJETO,
     },
   },
   movimientos: {
@@ -40,6 +41,7 @@ const TABLAS = new Map(Object.entries({
       estado: opcion('ok', 'por_revisar', 'ignorado'), planId: ID, deudaId: ID, corte: FECHA, quincena: FECHA,
       asignacion: OBJETO, origen: opcion('manual', 'bac', 'uber', 'flex'), editado: SI_NO,
       ultimos4: TEXTO, ultimos4Destino: TEXTO, fijoId: ID, extra: SI_NO, interes: MONTO,
+      partes: OBJETO, devuelveId: ID,
     },
   },
   planes: {
@@ -58,7 +60,10 @@ const TABLAS = new Map(Object.entries({
   },
   fijos: {
     obligatorios: ['nombre', 'monto', 'moneda', 'dia', 'cadaMeses', 'proximo'],
-    campos: { nombre: TEXTO, monto: MONTO, moneda: MONEDA, dia: DIA, cadaMeses: PLAZO, proximo: FECHA },
+    campos: {
+      nombre: TEXTO, monto: MONTO, moneda: MONEDA, dia: DIA, cadaMeses: PLAZO, proximo: FECHA, quincenal: SI_NO, automatico: SI_NO,
+      destinoId: ID, cuentaId: ID, categoriaId: ID, subtipoId: ID, comercio: TEXTO,
+    },
   },
   apartados: {
     obligatorios: ['monto', 'moneda', 'estado'],
@@ -66,7 +71,7 @@ const TABLAS = new Map(Object.entries({
   },
   categorias: {
     obligatorios: ['nombre'],
-    campos: { nombre: TEXTO, subtipos: OBJETO },
+    campos: { nombre: TEXTO, subtipos: OBJETO, icono: ID, color: ID, presupuesto: OBJETO },
   },
   correos: {
     obligatorios: ['fecha', 'resultado'],

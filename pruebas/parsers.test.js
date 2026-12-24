@@ -50,9 +50,18 @@ test('los avisos de Uber del BAC se ignoran, también sus devoluciones', () => {
   assert.equal(movimiento(compra({ comercio: 'HUBER HERMANOS' })).comercio, 'HUBER HERMANOS');
 });
 
+test('una devolución entra a la tarjeta y no se confunde con la compra', () => {
+  const m = movimiento(compra({ comercio: 'DIDI', tipo: 'DEVOLUCION', monto: 'CRC 275.00', tarjeta: '***********2222' }));
+  assert.deepEqual(m, {
+    id: 'devolucion-000123-20260310T1026-27500', fecha: '2026-03-10T10:26', tipo: 'ingreso', monto: 27500, moneda: 'CRC',
+    comercio: 'DIDI', ultimos4: '2222', origen: 'bac', estado: 'por_revisar',
+  });
+  assert.notEqual(m.id, movimiento(compra({ comercio: 'DIDI', monto: 'CRC 275.00' })).id);
+});
+
 test('lo que cambia en un aviso de tarjeta queda como no entendido', () => {
   for (const cambio of [
-    { tipo: 'DEVOLUCION' }, { tipo: '' }, { monto: '' }, { monto: 'EUR 10.00' }, { monto: 'CRC 1.500,00' },
+    { tipo: 'ANULACION' }, { tipo: '' }, { monto: '' }, { monto: 'EUR 10.00' }, { monto: 'CRC 1.500,00' },
     { fecha: '' }, { fecha: 'Xyz 10, 2026, 10:26' }, { tarjeta: '' },
   ]) assert.deepEqual(interpretar(compra(cambio)), NO_ENTENDIDO, JSON.stringify(cambio));
 });

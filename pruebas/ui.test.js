@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { gastoDelDia, resumenDeCorreos, rotulo } from '../docs/js/pantallas/comunes.js';
+import { contraTope, gastoDelDia, iconoDeCategoria, rangoDe, resumenDeCorreos, rotulo } from '../docs/js/pantallas/comunes.js';
 import { leerMonto } from '../docs/js/registro.js';
 import { comoTexto, dinero, momentoLocal } from '../docs/js/ui.js';
 
@@ -24,6 +24,36 @@ const estado = {
   cuentas: [{ id: 'visa', nombre: 'Visa', clase: 'credito' }, { id: 'bac', nombre: 'BAC', clase: 'debito', moneda: 'CRC' }],
   categorias: [], config: { tasaRef: 500 },
 };
+
+test('una categoría usa su ícono y color, o los de fábrica', () => {
+  assert.deepEqual(iconoDeCategoria({ id: 'transporte' }), ['car', 'azul']);
+  assert.deepEqual(iconoDeCategoria({ id: 'transporte', icono: 'bus', color: 'verde' }), ['bus', 'verde']);
+  assert.deepEqual(iconoDeCategoria({ id: 'mia', color: 'rosa' }), ['tag', 'rosa']);
+  assert.deepEqual(iconoDeCategoria(undefined), ['tag', 'gris']);
+  const propias = { ...estado, categorias: [{ id: 'mia', nombre: 'Mascotas', icono: 'paw-print', color: 'rosa', subtipos: [] }] };
+  assert.deepEqual([rotulo(propias, { tipo: 'gasto', categoriaId: 'mia' }).icono, rotulo(propias, { tipo: 'gasto', categoriaId: 'mia' }).color], ['paw-print', 'rosa']);
+});
+
+test('un tope dice cuánto queda, y el último bus no asusta', () => {
+  const ver = (gastado, tope, extra) => {
+    const { detalle, color, clase } = contraTope({ gastado, tope, queda: tope - gastado, ...extra });
+    return [detalle, color, clase];
+  };
+  assert.deepEqual(ver(100000, 1000000), ['Quedan ₡9.000 de ₡10.000', 'menta', '']);
+  assert.deepEqual(ver(800000, 1000000), ['Quedan ₡2.000 de ₡10.000', 'amarillo', '']);
+  assert.deepEqual(ver(1000000, 1000000), ['Llegaste al tope', 'amarillo', '']);
+  assert.deepEqual(ver(1050000, 1000000), ['Te pasaste por ₡500', 'rojo', 'mal']);
+  assert.deepEqual(ver(208000, 260000, { dias: 5, precio: 52000 }), ['Quedan ₡520 de ₡2.600 · 5 días × ₡520', 'menta', '']);
+  assert.deepEqual(ver(260000, 260000, { dias: 5, precio: 52000 }), ['Llegaste al tope · 5 días × ₡520', 'menta', '']);
+  assert.deepEqual(ver(52000, 0, { dias: 0, precio: 52000 }), ['Te pasaste por ₡520 · 0 días × ₡520', 'rojo', 'mal']);
+  assert.equal(contraTope({ gastado: 5 }).detalle, 'Sin tope');
+  assert.equal(contraTope({ gastado: 100, tope: 1100, queda: 1000 }, true).detalle, 'Sobraron ₡10 de ₡11');
+});
+
+test('una quincena se nombra por sus días', () => {
+  assert.equal(rangoDe({ desde: '2026-12-15', hasta: '2026-12-30' }), '15 al 30 dic');
+  assert.equal(rangoDe({ desde: '2026-12-31', hasta: '2027-01-14' }), '31 dic al 14 ene');
+});
 
 test('cada movimiento se titula con lo más concreto que se sabe', () => {
   const base = { tipo: 'gasto', cuentaId: 'visa', categoriaId: 'transporte', subtipoId: 'uber' };

@@ -31,7 +31,35 @@ const POR_TIPO = {
   ajuste_menos: ['Ajuste', 'scales', 'gris'],
 };
 
-export const iconoDeCategoria = (id) => POR_CATEGORIA[id] ?? SIN_ICONO;
+export function iconoDeCategoria({ id, icono, color } = {}) {
+  const [porDefecto, suColor] = POR_CATEGORIA[id] ?? SIN_ICONO;
+  return [icono ?? porDefecto, color ?? suColor];
+}
+
+export const modoDePeriodo = () => (localStorage.getItem('periodo') === 'mes' ? 'mes' : 'quincena');
+
+export const rangoDe = ({ desde, hasta }) => `${desde.slice(0, 7) === hasta.slice(0, 7) ? Number(desde.slice(8)) : fecha(desde)} al ${fecha(hasta)}`;
+
+export function conBarra(fila, parte, colorDeTope) {
+  const barra = h('span', { class: `medida ${colorDeTope ?? 'menta'}` });
+  barra.style.width = `${parte > 0 ? Math.min(100, Math.max(1, parte * 100)) : 0}%`;
+  fila.classList.add('con-barra');
+  fila.append(h('span', { class: `carril ${colorDeTope ? 'limite' : ''}` }, barra));
+  return fila;
+}
+
+export const porDias = ({ dias, precio }) => `${dias} ${dias === 1 ? 'día' : 'días'} × ${dinero(precio)}`;
+
+export function contraTope({ gastado, tope, queda, dias, precio }, cerrado) {
+  if (tope === undefined) return { detalle: 'Sin tope' };
+  const parte = tope ? gastado / tope : Number(gastado > 0);
+  const resta = queda > 0 ? `${cerrado ? 'Sobraron' : 'Quedan'} ${dinero(queda)} de ${dinero(tope)}` : 'Llegaste al tope';
+  return {
+    parte, color: queda < 0 ? 'rojo' : parte >= 0.8 && dias === undefined ? 'amarillo' : 'menta', clase: queda < 0 ? 'mal' : '',
+    detalle: [queda < 0 ? `Te pasaste por ${dinero(-queda)}` : resta, dias !== undefined && porDias({ dias, precio })].filter(Boolean).join(' · '),
+  };
+}
+
 
 export const nombreDeTipo = (tipo) => POR_TIPO[tipo]?.[0] ?? tipo;
 
@@ -49,7 +77,7 @@ export function eleccionDeCategoria({ categorias }, { categoriaId, subtipoId }) 
   pintar(categoriaId, subtipoId);
   return h('div', {
     onchange: ({ target }) => { if (target.name === 'categoriaId') pintar(target.value); },
-  }, rueda('categoriaId', todas.map((c) => [c.id, c.nombre, ...iconoDeCategoria(c.id)]), categoriaId), subtipos);
+  }, rueda('categoriaId', todas.map((c) => [c.id, c.nombre, ...iconoDeCategoria(c)]), categoriaId), subtipos);
 }
 
 export function rotulo({ cuentas, categorias, deudas = [] }, m) {
@@ -60,7 +88,7 @@ export function rotulo({ cuentas, categorias, deudas = [] }, m) {
   const tipo = destino ? `${destino.clase === 'credito' ? 'Pago de' : 'Traslado a'} ${destino.nombre}` : nombreDe(m);
   const persona = deudas.find(({ id }) => id === m.deudaId)?.persona;
   const [titulo, ...resto] = new Set([persona, m.comercio, m.descripcion, subtipo?.nombre, categoria?.nombre ?? tipo].filter(Boolean));
-  const [icono, color] = categoria ? iconoDeCategoria(categoria.id) : POR_TIPO[m.tipo]?.slice(1) ?? SIN_ICONO;
+  const [icono, color] = categoria ? iconoDeCategoria(categoria) : POR_TIPO[m.tipo]?.slice(1) ?? SIN_ICONO;
   const detalle = [...resto.reverse(), cuenta?.nombre, m.estado === 'por_revisar' && 'por revisar', m.estado === 'ignorado' && 'ignorado'];
   return { titulo, detalle: detalle.filter(Boolean).join(' · '), icono, color };
 }

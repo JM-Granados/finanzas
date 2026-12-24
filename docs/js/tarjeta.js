@@ -50,15 +50,19 @@ export function resumenTarjeta({ cuenta, movimientos, planes, hoy, tasa }) {
     .filter((plan) => plan.cuentaId === cuenta.id && !plan.borrado)
     .map((plan) => ({ plan, extras: 0 }));
   const pagos = cero();
+  const devoluciones = [];
 
   for (const deuda of cuenta.deudaInicial ?? []) comprar(deuda.corte, { ...deuda, fecha: cuenta.fechaInicial });
   for (const { m, signo, monto, moneda } of cambiosDe(cuenta, movimientos, hoy)) {
     const propio = propios.find(({ plan }) => plan.id === m.planId);
+    const suyo = m.corte || corteDe(m.fechaCargo || m.fecha, cuenta.diaCorte);
     if (signo < 0 && !propio) {
-      comprar(m.corte || corteDe(m.fechaCargo || m.fecha, cuenta.diaCorte), { monto, moneda, fecha: m.fecha, asignacion: m.asignacion });
+      comprar(suyo, { monto, moneda, fecha: m.fecha, asignacion: m.asignacion });
     } else if (signo > 0 && propio) {
       if (moneda !== propio.plan.moneda) throw new Error('El pago extraordinario debe estar en la moneda de la compra a tasa cero.');
       propio.extras += monto;
+    } else if (m.tipo === 'ingreso') {
+      devoluciones.push({ desde: suyo, monto, moneda });
     } else if (signo > 0) {
       pagos[moneda] += monto;
     }
@@ -73,15 +77,17 @@ export function resumenTarjeta({ cuenta, movimientos, planes, hoy, tasa }) {
 
   const cortes = [...porCorte.values()].sort((a, b) => a.corte.localeCompare(b.corte));
   const aFavor = cero();
-  for (const moneda of MONEDAS) {
-    for (const corte of cortes) corte.pendiente[moneda] = corte.compras[moneda] + corte.cuotas[moneda];
-    const { aplicado, sobrante } = aplicarPago(cortes, pagos[moneda], moneda);
+  const aplicar = (suyos, total, moneda) => {
+    const { aplicado, sobrante } = aplicarPago(suyos, total, moneda);
     for (const { corte, monto } of aplicado) {
       porCorte.get(corte).pagado[moneda] += monto;
       porCorte.get(corte).pendiente[moneda] -= monto;
     }
-    aFavor[moneda] = sobrante;
-  }
+    aFavor[moneda] += sobrante;
+  };
+  for (const moneda of MONEDAS) for (const corte of cortes) corte.pendiente[moneda] = corte.compras[moneda] + corte.cuotas[moneda];
+  for (const { desde, monto, moneda } of devoluciones) aplicar(cortes.filter(({ corte }) => corte >= desde), monto, moneda);
+  for (const moneda of MONEDAS) aplicar(cortes, pagos[moneda], moneda);
 
   return { cortes, planes: saldosDePlanes(propios, cortes), cupo: cupoDe(cuenta.limite, cortes, tasa), aFavor };
 }

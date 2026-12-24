@@ -2,9 +2,8 @@ import { activarAvisos } from '../avisos.js';
 import { guardarConexion, leerConexion, llamar, validarConexion } from '../datos.js';
 import { aCopia, cambiosDeCopia, deCopia, entregar, resumenTexto } from '../exportar.js';
 import { tasaDeFlex } from '../movimientos.js';
-import { categoriaDesde, categoriasDe, cuentaDesde, leerMonto, planDesde } from '../registro.js';
+import { cuentaDesde, leerMonto, planDesde } from '../registro.js';
 import { accion, cabeceraHoja, campo, comoTexto, dinero, entrada, fecha, formulario, grupo, h, monto, plegable, renglon, selector, subtitulo } from '../ui.js';
-import { iconoDeCategoria } from './comunes.js';
 
 const MONEDAS = [['CRC', 'Colones'], ['USD', 'Dólares']];
 const agregar = (titulo) => ({ icono: 'plus', color: 'menta', titulo, nuevo: true });
@@ -65,13 +64,8 @@ export function ajustes(ctx) {
       ? renglon({ icono: 'currency-dollar', color: 'verde', titulo: 'Dólar', detalle: 'De tu último cambio en Flex', valor: dinero(Math.round(config.tasaRef * 100)) })
       : campo('Dólar en colones', monto('tasa', { value: config.tasaRef && comoTexto(Math.round(config.tasaRef * 100)), placeholder: '0' }), { icono: 'currency-dollar', color: 'verde' }),
     campo('Feriados sin pago (mes-día)', h('textarea', { name: 'feriados', rows: 3, value: config.feriados.join(' ') }), { alto: true }))),
-    subtitulo('Categorías'),
-    grupo(
-      categoriasDe(estado.categorias).map((c) => {
-        const [icono, color] = iconoDeCategoria(c.id);
-        return plegable({ icono, color, titulo: c.nombre, detalle: c.subtipos.map((s) => s.nombre).join(', ') }, formCategoria(ctx, c));
-      }),
-      plegable(agregar('Agregar categoría'), formCategoria(ctx))),
+    subtitulo('Categorías y presupuesto'),
+    grupo(renglon({ icono: 'tag', color: 'morado', titulo: 'Categorías', detalle: 'Íconos, colores, tipos y topes por quincena', href: '#categorias' })),
     subtitulo('Conexión'),
     grupo(renglon(leerConexion()
       ? { icono: 'cloud', color: 'menta', titulo: 'Conectada con tu hoja', detalle: 'La clave está guardada en este teléfono' }
@@ -182,16 +176,4 @@ function formCuenta({ estado, momento, guardar, pintar }, c) {
     await guardar({ cuentas: [{ ...c, borrado: true }] });
     pintar();
   }, 'peligro')];
-}
-
-function formCategoria({ estado, guardar, pintar }, c) {
-  return formulario('Guardar', async (datos) => {
-    const nueva = categoriaDesde(c, datos.nombre, datos.tipos);
-    const todas = categoriasDe(estado.categorias).map((otra) => (otra.id === nueva.id ? nueva : otra));
-    if (!c) todas.push(nueva);
-    await guardar({ categorias: estado.categorias.length ? [nueva] : todas });
-    pintar();
-  }, grupo(
-  campo('Nombre', entrada('nombre', { value: c?.nombre ?? '', required: true, placeholder: 'Mascotas' })),
-  campo('Tipos, separados por coma', h('textarea', { name: 'tipos', rows: 2, value: c?.subtipos.map((s) => s.nombre).join(', ') ?? '' }), { alto: true })));
 }

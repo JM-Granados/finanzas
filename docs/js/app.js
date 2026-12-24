@@ -3,6 +3,7 @@ import { cargar, completar, guardarLocal, leerConexion, llamar, sincronizar } fr
 import { ahora } from './fechas.js';
 import { ajustes } from './pantallas/ajustes.js';
 import { analisis } from './pantallas/analisis.js';
+import { categoria, categorias } from './pantallas/categorias.js';
 import { cuadre } from './pantallas/cuadre.js';
 import { deudas } from './pantallas/deudas.js';
 import { inicio } from './pantallas/inicio.js';
@@ -19,7 +20,7 @@ let tocado = false;
 let anterior;
 
 const PESTANA = { tarjeta: 'deudas', analisis: 'inicio' };
-const HOJAS = ['nuevo', 'editar', 'pagar', 'prestamo', 'fijo'];
+const HOJAS = ['nuevo', 'editar', 'pagar', 'prestamo', 'fijo', 'categoria'];
 
 function entrar() {
   const quieto = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -35,6 +36,8 @@ const PANTALLAS = {
   cuadre,
   ajustes,
   analisis,
+  categorias,
+  categoria,
   revisar,
   nuevo: (ctx) => editor(ctx, {}),
   editar: (ctx, id) => editor(ctx, { id }),

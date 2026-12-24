@@ -17,6 +17,27 @@ test('lo guardado vuelve igual, con sus tipos', () => {
   assert.deepEqual(s.pedir({}).cambios.movimientos, [completo]);
 });
 
+test('guarda topes, partes, ahorros y pagos automáticos', () => {
+  const s = servidor();
+  const sello = '2026-12-24T10:00:00.000Z';
+  const cambios = {
+    categorias: [{
+      id: 'transporte', actualizado: sello, nombre: 'Transporte', icono: 'car', color: 'azul', presupuesto: { monto: 500000 },
+      subtipos: [{ id: 'bus', nombre: 'Bus', presupuesto: { monto: 52000, dias: [2, 4] } }],
+    }],
+    movimientos: [mov({ partes: [{ monto: 100000, tipo: 'de_paso_salida' }, { monto: 50000, tipo: 'gasto', categoriaId: 'casa' }] }), mov({ id: 'm2', tipo: 'ingreso', devuelveId: 'm1' })],
+    cuentas: [{ id: 'multi', actualizado: sello, nombre: 'Ahorro', clase: 'ahorro', moneda: 'CRC', saldoInicial: 0, fechaInicial: '2026-12-24', meta: { monto: 100000, fecha: '2027-12-24' } }],
+    fijos: [{
+      id: 'f1', actualizado: sello, nombre: 'Ahorro', monto: 1000, moneda: 'CRC', dia: 15, cadaMeses: 1, proximo: '2026-12-31', quincenal: true, automatico: true,
+      destinoId: 'multi', cuentaId: 'bac', categoriaId: 'casa', subtipoId: 'x', comercio: 'EJEMPLO',
+    }],
+  };
+  assert.deepEqual(s.pedir({ cambios }), { ok: true, revision: 1, cambios });
+  assert.deepEqual(s.pedir({}).cambios, cambios);
+  const mala = { ...cambios.categorias[0], subtipos: [{ id: 'bus', nombre: 'Bus', presupuesto: { monto: 520.5 } }] };
+  assert.deepEqual(s.pedir({ cambios: { categorias: [mala] } }), { ok: false, error: 'datos', detalle: 'categorias.subtipos' });
+});
+
 test('cada dato queda en su columna, como texto', () => {
   const s = servidor();
   enviar(s, mov({ concepto: '=1+1' }));

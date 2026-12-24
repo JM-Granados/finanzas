@@ -23,7 +23,7 @@ function preparar(correos, cuentas = CUENTAS) {
 }
 
 test('lee los correos nuevos una sola vez', () => {
-  const s = preparar([compra({ comercio: 'DIDI' }), sinpeRechazado(), compra({ tipo: 'DEVOLUCION' }, { asunto: 'Notificación DIDI' })]);
+  const s = preparar([compra({ comercio: 'DIDI' }), sinpeRechazado(), compra({ tipo: 'ANULACION' }, { asunto: 'Notificación DIDI' })]);
   assert.deepEqual(s.revisar(), { nuevos: 3, quedan: false });
   const [m, ...otros] = s.movimientos();
   assert.equal(otros.length, 0);

@@ -5,7 +5,7 @@ const LECTORES = new Map(Object.entries({
   'noreply@uber.com': leerUber,
 }));
 
-const TIPOS_DE_COMPRA = ['COMPRA', 'CARGO AUTOMATICO'];
+const TIPOS_DE_AVISO = new Map([['COMPRA', 'gasto'], ['CARGO AUTOMATICO', 'gasto'], ['DEVOLUCION', 'ingreso']]);
 const MONEDAS = { CRC: 'CRC', USD: 'USD', COLONES: 'CRC', DOLARES: 'USD', DÓLARES: 'USD' };
 const MESES = {
   ene: 1, jan: 1, feb: 2, mar: 3, abr: 4, apr: 4, may: 5, jun: 6, jul: 7,
@@ -57,10 +57,11 @@ function leerCompra({ texto }) {
   const importe = leerImporte(valorDe(lineas, 'Monto:'));
   const fecha = fechaConMes(valorDe(lineas, 'Fecha:'));
   const tarjeta = /^\*{4,} ?(\d{4})$/m.exec(texto);
-  if (!importe || !fecha || !tarjeta || !TIPOS_DE_COMPRA.includes(valorDe(lineas, 'Tipo de Transacción:'))) return null;
+  const tipo = TIPOS_DE_AVISO.get(valorDe(lineas, 'Tipo de Transacción:'));
+  if (!importe || !fecha || !tarjeta || !tipo) return null;
   return {
-    id: `bac-${valorDe(lineas, 'Autorización:').replace(/\W/g, '')}-${compacta(fecha)}-${importe.monto}`,
-    fecha, tipo: 'gasto', ...importe, comercio, ultimos4: tarjeta[1], origen: 'bac',
+    id: `${tipo === 'gasto' ? 'bac' : 'devolucion'}-${valorDe(lineas, 'Autorización:').replace(/\W/g, '')}-${compacta(fecha)}-${importe.monto}`,
+    fecha, tipo, ...importe, comercio, ultimos4: tarjeta[1], origen: 'bac',
   };
 }
 

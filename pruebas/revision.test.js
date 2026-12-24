@@ -4,6 +4,7 @@ import { resumen } from '../docs/js/motor.js';
 import { tasaDeFlex } from '../docs/js/movimientos.js';
 import {
   asignarDigitos, clasificar, correoAtrasado, descartarDigitos, digitosSinCuenta, faltanPorRevisar, pendientes, personaDe, responderDePaso, responderPrestamo, responderRepetido,
+  sePuedeRecordar,
 } from '../docs/js/revision.js';
 
 const HOY = '2026-03-12';
@@ -137,6 +138,13 @@ test('"siempre" guarda la regla y resuelve de una vez las otras del mismo comerc
   assert.deepEqual(r.config[0].reglasCategoria, { OTRA: { categoriaId: 'casa' }, 'SODA EJEMPLO': { categoriaId: 'comida', subtipoId: 'restaurante' } });
   assert.equal(r.config[0].id, 'config');
   assert.deepEqual(r.movimientos.map(({ id }) => id), ['bac-1', 'bac-2']);
+});
+
+test('una devolución no enseña una regla para las compras de ese comercio', () => {
+  const devuelto = compra({ id: 'devolucion-1', tipo: 'ingreso' });
+  assert.equal(sePuedeRecordar(devuelto), false);
+  assert.equal(sePuedeRecordar(compra()), true);
+  assert.equal(clasificar(hacer([devuelto]), devuelto, { categoriaId: 'ingresos', siempre: true }, HOY).config, undefined);
 });
 
 test('en un SINPE enviado "siempre" recuerda la palabra', () => {

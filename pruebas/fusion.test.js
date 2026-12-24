@@ -111,6 +111,32 @@ test('un SINPE al teléfono usa la única cuenta en esa moneda', () => {
   assert.equal(una(m, { cuentas: [...CUENTAS, { id: 'otra', clase: 'debito', moneda: 'CRC' }] }).cuentaId, undefined);
 });
 
+const MULTI = { id: 'multi', nombre: 'Ahorro', clase: 'ahorro', moneda: 'CRC', saldoInicial: 0, fechaInicial: '2026-01-01T00:00' };
+
+test('agregar una cuenta de ahorro no cambia a qué cuenta va un SINPE', () => {
+  const m = entra('almuerzo');
+  delete m.ultimos4;
+  const cuentas = [...CUENTAS, MULTI];
+  assert.equal(una(m, { cuentas }).cuentaId, 'colones');
+  assert.equal(una(sale('bus'), { cuentas }).cuentaId, 'colones');
+  assert.equal(una(sale('bus', { ultimos4: '8888' }), { cuentas: [...CUENTAS, { ...MULTI, ultimos4: ['8888'] }] }).cuentaId, 'multi');
+});
+
+test('una palabra guardada como ahorro es un traslado a esa cuenta, solo al salir y en su moneda', () => {
+  const config = { palabras: { 'para ahorrar': { accion: 'ahorro', destinoId: 'multi' } } };
+  const cuentas = [...CUENTAS, MULTI];
+  assert.deepEqual(ver(una(sale('para ahorrar'), { cuentas, config }), 'tipo', 'cuentaId', 'destinoId', 'estado'), ['traslado', 'colones', 'multi', 'ok']);
+  assert.deepEqual(ver(una(entra('para ahorrar'), { cuentas, config }), 'tipo', 'destinoId', 'estado'), ['ingreso', undefined, 'por_revisar']);
+  assert.deepEqual(ver(una(sale('para ahorrar'), { config }), 'tipo', 'destinoId', 'estado'), ['gasto', undefined, 'por_revisar']);
+  const enDolares = sale('para ahorrar', { moneda: 'USD', ultimos4: '4444' });
+  assert.deepEqual(ver(una(enDolares, { cuentas, config }), 'tipo', 'destinoId', 'estado'), ['gasto', undefined, 'por_revisar']);
+});
+
+test('una devolución siempre pregunta, aunque el comercio tenga regla', () => {
+  const m = una(leer(compra({ tipo: 'DEVOLUCION', tarjeta: '************2222' })));
+  assert.deepEqual(ver(m, 'tipo', 'cuentaId', 'categoriaId', 'estado'), ['ingreso', 'credito', undefined, 'por_revisar']);
+});
+
 const DEUDAS = [
   { id: 'd1', clase: 'me_prestaron', persona: 'Ana Rojas', moneda: 'CRC', saldo: 5000000 },
   { id: 'd2', clase: 'banco', persona: 'Préstamo carro', moneda: 'CRC', saldo: 9000000 },
@@ -244,7 +270,7 @@ test('lo que editaste, borraste o anotaste a mano no se toca', () => {
 });
 
 test('la hoja acepta todo lo que produce el lector', () => {
-  const lista = fusionar([compra(), compra({ tarjeta: '************9999', autorizacion: 'A 1/2' }), uber(), flex(), debitada(), sinpeTiempoReal()].map(leer));
+  const lista = fusionar([compra(), compra({ tarjeta: '************9999', autorizacion: 'A 1/2' }), compra({ tipo: 'DEVOLUCION' }), uber(), flex(), debitada(), sinpeTiempoReal()].map(leer));
   assert.doesNotThrow(() => s.validar('movimientos', lista.map((m) => ({ ...m, actualizado: '2026-03-10T20:00:00.000Z' }))));
 });
 

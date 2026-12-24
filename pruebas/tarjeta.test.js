@@ -120,6 +120,19 @@ test('una devolución baja la deuda', () => {
   assert.equal(corteDic(ver([compra(1000), compra(400, { tipo: 'ingreso' })])).pendiente.CRC, 600);
 });
 
+test('una devolución no baja lo que ya cerró, solo su corte y los siguientes', () => {
+  const vieja = compra(1000, { fecha: '2026-11-10T10:00' });
+  const devuelto = (monto) => compra(monto, { tipo: 'ingreso', fecha: '2026-12-20T10:00' });
+  const pendientes = ({ cortes }) => cortes.map(({ pendiente }) => pendiente.CRC);
+  assert.deepEqual(pendientes(ver([vieja, compra(300), devuelto(200)])), [1000, 100]);
+  const deMas = ver([vieja, compra(300), devuelto(400)]);
+  assert.deepEqual([pendientes(deMas), deMas.aFavor.CRC], [[1000, 0], 100]);
+  const sinCompras = ver([vieja, devuelto(400), pago(900)]);
+  assert.deepEqual([pendientes(sinCompras), sinCompras.aFavor.CRC], [[100], 400]);
+  const conCuotas = ver([vieja, devuelto(6000000)], [planCRC]);
+  assert.deepEqual(pendientes(conCuotas), [1000, 0, 4000000, 5000000, 5000000, 5000000, 5000000]);
+});
+
 test('la deuda que ya existía entra en su corte', () => {
   const { cortes } = ver([], [], { deudaInicial: [{ monto: 7000, moneda: 'CRC', corte: '2026-11-28' }] });
   assert.equal(cortes[0].vence, '2026-12-11');

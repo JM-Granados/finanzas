@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { deudaEnElTiempo, gastosDe, porCategoria, porQuincena, rangosDe } from '../docs/js/analisis.js';
+import { deudaEnElTiempo, gastosDe, porCategoria, porQuincena } from '../docs/js/analisis.js';
 import { totales } from '../docs/js/deudas.js';
 import { resumenTexto } from '../docs/js/exportar.js';
 
@@ -101,19 +101,10 @@ test('la deuda en el tiempo termina en lo que dice Deudas y no salta por lo que 
   assert.equal(deudaEnElTiempo(estado, '2027-01-01', HOY).at(-1).monto, totales(estado, HOY).debo);
 });
 
-test('el mes en curso se compara hasta el mismo día, y solo si el anterior está completo', () => {
-  const estado = hacer([]);
-  assert.deepEqual(rangosDe(estado, '2027-02', HOY), {
-    meses: ['2026-12', '2027-01', '2027-02'], mes: ['2027-02-01', '2027-02-20'], anterior: ['2027-01-01', '2027-01-20'],
-  });
-  assert.deepEqual(rangosDe(estado, '2027-01', HOY).anterior, ['2026-12-01', '2026-12-31']);
-  assert.equal(rangosDe(estado, '2026-12', HOY).anterior, null);
-  assert.equal(rangosDe({ ...estado, cuentas: [{ ...bac, fechaInicial: '2026-12-22T08:00' }] }, '2027-01', HOY).anterior, null);
-  assert.deepEqual(rangosDe(estado, '2030-01', HOY).mes, ['2027-02-01', '2027-02-20']);
-  assert.deepEqual(rangosDe(estado, '2027-03', '2027-03-31').anterior, ['2027-02-01', '2027-02-28']);
-});
-
-test('el archivo para tu IA trae el gasto del mes por categoría', () => {
-  const texto = resumenTexto(hacer([mov('gasto', 200000, '2027-02-02', en('transporte', 'uber'))]), HOY);
-  assert.ok(texto.includes('Gasto de este mes por categoría\n- Transporte: ₡2.000,00 (Uber ₡2.000,00)'), texto);
+test('el archivo para tu IA trae el gasto de la quincena, con su tope', () => {
+  const movimientos = [mov('gasto', 200000, '2027-02-16', en('transporte', 'uber')), mov('gasto', 100, '2027-02-02', en('comida'))];
+  const texto = resumenTexto(hacer(movimientos), HOY);
+  assert.ok(texto.includes('Gasto de esta quincena por categoría (del 2027-02-15 al 2027-02-25)\n- Transporte: ₡2.000,00 (Uber ₡2.000,00)\n\n'), texto);
+  const conTope = resumenTexto(hacer(movimientos, { categorias: [{ id: 'transporte', nombre: 'Transporte', subtipos: [{ id: 'uber', nombre: 'Uber', presupuesto: { monto: 500000 } }] }] }), HOY);
+  assert.ok(conTope.includes('- Transporte: ₡2.000,00 de un tope de ₡5.000,00 (Uber ₡2.000,00)'), conTope);
 });

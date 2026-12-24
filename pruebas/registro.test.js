@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { ahora } from '../docs/js/fechas.js';
 import {
-  borrarMovimiento, categoriasDe, categoriaDesde, cuentaDesde, leerMonto, movimientoDesde, planDesde, quincenaConfirmada,
+  borrarCategoria, borrarMovimiento, categoriasDe, categoriaDesde, cuentaDesde, guardarCategoria, leerMonto, movimientoDesde, planDesde, quincenaConfirmada,
 } from '../docs/js/registro.js';
 
 const HOY = '2026-12-10';
@@ -125,16 +125,62 @@ test('las categorías iniciales aparecen hasta que guardas las tuyas', () => {
   assert.equal(categoriasDe([{ id: 'x', nombre: 'X', subtipos: [] }]).length, 1);
 });
 
-test('renombrar un tipo conserva su identificador', () => {
-  const previa = { id: 'transporte', nombre: 'Transporte', subtipos: [{ id: 'uber', nombre: 'Uber' }, { id: 'bus', nombre: 'Bus' }] };
-  const c = categoriaDesde(previa, 'Movilidad', 'Uber, Autobús, Taxi');
-  assert.equal(c.nombre, 'Movilidad');
-  assert.deepEqual(c.subtipos.slice(0, 2), [{ id: 'uber', nombre: 'Uber' }, { id: 'bus', nombre: 'Autobús' }]);
-  assert.equal(c.subtipos[2].nombre, 'Taxi');
+const TRANSPORTE = { id: 'transporte', nombre: 'Transporte', subtipos: [{ id: 'uber', nombre: 'Uber' }, { id: 'bus', nombre: 'Bus' }] };
+
+test('una categoría guarda su aspecto y sus tipos, y renombrar un tipo conserva su identificador', () => {
+  const c = categoriaDesde(TRANSPORTE, {
+    nombre: ' Movilidad ', icono: 'bus', color: 'verde',
+    tipos: [{ id: 'uber', nombre: 'Uber', monto: '10.000' }, { id: 'bus', nombre: 'Autobús', monto: '520', dias: [2, 4] }, { nombre: 'Taxi' }, { nombre: ' ' }],
+  });
+  const [, , taxi, ...resto] = c.subtipos;
+  assert.equal(resto.length, 0);
+  assert.ok(taxi.id);
+  assert.deepEqual(c, {
+    id: 'transporte', nombre: 'Movilidad', icono: 'bus', color: 'verde',
+    subtipos: [{ id: 'uber', nombre: 'Uber', presupuesto: { monto: 1000000 } }, { id: 'bus', nombre: 'Autobús', presupuesto: { monto: 52000, dias: [2, 4] } }, { id: taxi.id, nombre: 'Taxi' }],
+  });
 });
 
-test('los tipos de una categoría se separan por coma o por línea', () => {
-  assert.deepEqual(categoriaDesde(undefined, 'Mascotas', 'Comida, Veterinario\nJuguetes').subtipos.map((s) => s.nombre), ['Comida', 'Veterinario', 'Juguetes']);
+test('el tope de toda la categoría se guarda solo si ningún tipo tiene uno', () => {
+  const con = (tipos) => categoriaDesde(undefined, { nombre: 'Mascotas', monto: '5000', tipos }).presupuesto;
+  assert.deepEqual(con([{ nombre: 'Comida' }]), { monto: 500000 });
+  assert.equal(con([{ nombre: 'Comida', monto: '100' }]), undefined);
+});
+
+test('una categoría incompleta dice qué falta', () => {
+  const crear = (extra) => () => categoriaDesde(undefined, { nombre: 'Mascotas', tipos: [], ...extra });
+  assert.throws(crear({ nombre: ' ' }), /nombre de la categoría/);
+  assert.throws(crear({ tipos: [{ nombre: '', monto: '500' }] }), /nombre del tipo/);
+  assert.throws(crear({ tipos: [{ id: 'x', nombre: '' }] }), /nombre del tipo/);
+  assert.throws(crear({ tipos: [{ nombre: 'Bus', monto: '520', dias: [] }] }), /días de Bus/);
+  assert.throws(crear({ tipos: [{ nombre: 'Bus', monto: '0' }] }), /tope de Bus/);
+  assert.throws(crear({ tipos: [{ nombre: 'Bus', monto: '' }] }), /tope de Bus/);
+});
+
+test('borrar una categoría pasa sus movimientos y reglas a otra', () => {
+  const mascotas = { id: 'mascotas', nombre: 'Mascotas', subtipos: [{ id: 'comida-perro', nombre: 'Comida' }] };
+  const movimientos = [
+    { id: 'a', tipo: 'gasto', categoriaId: 'mascotas', subtipoId: 'comida-perro' }, { id: 'b', tipo: 'gasto', categoriaId: 'transporte', subtipoId: 'uber' },
+  ];
+  const config = { id: 'config', reglasCategoria: { VETE: { categoriaId: 'mascotas', subtipoId: 'comida-perro' }, DIDI: { categoriaId: 'transporte' } }, palabras: { perro: { accion: 'gasto', categoriaId: 'mascotas' } } };
+  const conUso = { ...estado({ movimientos }), categorias: [TRANSPORTE, mascotas], config };
+  assert.throws(() => borrarCategoria(conUso, 'mascotas'), /A cuál categoría/);
+  assert.deepEqual(borrarCategoria(conUso, 'mascotas', 'transporte'), {
+    categorias: [{ ...mascotas, borrado: true }],
+    movimientos: [{ id: 'a', tipo: 'gasto', categoriaId: 'transporte' }],
+    config: [{ id: 'config', reglasCategoria: { VETE: { categoriaId: 'transporte' }, DIDI: { categoriaId: 'transporte' } }, palabras: { perro: { accion: 'gasto', categoriaId: 'transporte' } } }],
+  });
+  assert.throws(() => borrarCategoria(conUso, 'transporte', 'mascotas'), /lector de correos/);
+});
+
+test('borrar o cambiar una categoría de fábrica guarda también las demás', () => {
+  const vacio = { ...estado(), categorias: [] };
+  const { categorias, movimientos } = borrarCategoria(vacio, 'salud');
+  assert.equal(categorias.length, categoriasDe([]).length);
+  assert.deepEqual(categorias.filter(({ borrado }) => borrado).map(({ id }) => id), ['salud']);
+  assert.equal(movimientos, undefined);
+  assert.equal(guardarCategoria(vacio, { id: 'nueva', nombre: 'Nueva', subtipos: [] }).categorias.length, categoriasDe([]).length + 1);
+  assert.deepEqual(guardarCategoria({ ...vacio, categorias: [TRANSPORTE] }, TRANSPORTE), { categorias: [TRANSPORTE] });
 });
 
 test('los últimos 4 dígitos se escriben seguidos o separados', () => {

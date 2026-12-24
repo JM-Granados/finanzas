@@ -106,6 +106,9 @@ export const fichas = (name, lista, elegido) => opciones('fichas', name, lista, 
 export const rueda = (name, lista, elegido) => opciones('rueda', name, lista, elegido,
   ([, texto, nombre, color]) => [insignia(nombre, color), texto]);
 
+export const muestrario = (name, lista, elegido, contenido) => h('div', { class: `muestrario ${name}`, role: 'radiogroup' }, lista.map((opcion) => h('label', null,
+  h('input', { type: 'radio', name, value: opcion[0], checked: opcion[0] === elegido, 'aria-label': opcion[1] }), contenido(opcion))));
+
 export function formulario(boton, alEnviar, ...hijos) {
   const aviso = h('p', { class: 'aviso', role: 'status' });
   const enviar = h('button', { type: 'submit' }, boton);

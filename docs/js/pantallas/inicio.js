@@ -3,9 +3,13 @@ import { leerConexion } from '../datos.js';
 import { aCRC } from '../dinero.js';
 import { icono } from '../iconos.js';
 import { puedoPagar, resumen } from '../motor.js';
-import { leerMonto } from '../registro.js';
+import { elegirPeriodo } from '../periodos.js';
+import { presupuestos } from '../presupuesto.js';
+import { categoriasDe, leerMonto } from '../registro.js';
 import { cabecera, campo, cifra, dinero, fecha, ficha, formulario, grupo, h, insignia, monto, renglon, selector, subtitulo } from '../ui.js';
-import { avisosDeFijos, avisosDeQuincena, filaDeMovimiento, resumenDeCorreos } from './comunes.js';
+import {
+  avisosDeFijos, avisosDeQuincena, conBarra, contraTope, filaDeMovimiento, iconoDeCategoria, modoDePeriodo, rangoDe, resumenDeCorreos,
+} from './comunes.js';
 
 const SVG = 'http://www.w3.org/2000/svg';
 
@@ -17,6 +21,30 @@ function arco(parte) {
   svg.innerHTML = `<defs><linearGradient id="tono"><stop offset="0" stop-color="#2dd4bf"/><stop offset="1" stop-color="#60a5fa"/></linearGradient></defs>
     <path d="M20 148a130 130 0 0 1 260 0"/>${parte > 0 ? `<path d="M20 148a130 130 0 0 1 260 0" pathLength="100" stroke="url(#tono)" stroke-dasharray="${parte * 100} 200"/>` : ''}`;
   return svg;
+}
+
+function gastosDelPeriodo({ estado, hoy }) {
+  const modo = modoDePeriodo();
+  const { periodo } = elegirPeriodo(estado, modo, undefined, hoy);
+  const { categorias, queda } = presupuestos(estado, periodo, hoy);
+  const sobra = queda < 0 ? `Te pasaste por ${dinero(-queda)}` : `Quedan ${dinero(queda)}`;
+  return [
+    subtitulo(modo === 'mes' ? 'Este mes' : 'Esta quincena', h('span', null, rangoDe(periodo))),
+    grupo(
+      renglon({
+        icono: 'chart-bar', color: 'morado', titulo: 'Gastos', href: '#analisis', valor: dinero(porCategoria(estado, periodo.desde, hoy).total),
+        detalle: categorias.length ? `${sobra} en lo que tiene tope` : 'Ver en qué se va',
+      }),
+      categorias.map((suyo) => {
+        const categoria = categoriasDe(estado.categorias).find(({ id }) => id === suyo.id);
+        const [nombre, color] = iconoDeCategoria(categoria);
+        const { parte, color: colorDeBarra, detalle, clase } = contraTope(suyo);
+        return conBarra(renglon({
+          icono: nombre, color, titulo: categoria.nombre, detalle, clase, valor: dinero(suyo.gastado), href: `#analisis/${periodo.id}/${suyo.id}`,
+        }), parte, colorDeBarra);
+      }),
+      !categorias.length && renglon({ icono: 'plus', color: 'menta', titulo: 'Poner un presupuesto', detalle: 'Cuánto quieres gastar por quincena en cada cosa', href: '#categorias' })),
+  ];
 }
 
 export function inicio(ctx) {
@@ -54,12 +82,8 @@ export function inicio(ctx) {
       : 'Sin riesgo: lo que puedes gastar contando las quincenas que faltan y lo que vence antes.'),
     avisosDeQuincena(ctx),
     avisosDeFijos(ctx),
-    grupo(
-      renglon(resumenDeCorreos(estado, conectada)),
-      renglon({
-        icono: 'chart-bar', color: 'morado', titulo: 'Gastos del mes', detalle: 'Ver en qué se va', href: '#analisis',
-        valor: dinero(porCategoria(estado, `${hoy.slice(0, 8)}01`, hoy).total),
-      })),
+    grupo(renglon(resumenDeCorreos(estado, conectada))),
+    gastosDelPeriodo(ctx),
     ultimos.length > 0 && [
       subtitulo('Últimos movimientos', h('a', { href: '#movimientos' }, 'Ver todos')),
       grupo(ultimos.map((m) => filaDeMovimiento(estado, m))),

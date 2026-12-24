@@ -115,7 +115,7 @@ export function responderPrestamo(estado, m, respuesta) {
   return prestamoDesde(estado, { ...m, estado: 'ok', editado: true }, respuesta);
 }
 
-export const sePuedeRecordar = (m) => Boolean(m.comercio || (esSinpe(m) && !entra(m) && m.concepto));
+export const sePuedeRecordar = (m) => Boolean(!entra(m) && (m.comercio || (esSinpe(m) && m.concepto)));
 
 export function clasificar(estado, m, { tipo = m.tipo, categoriaId, subtipoId, cuotas, siempre }, hoy) {
   const conCategoria = ['gasto', 'ingreso'].includes(tipo);

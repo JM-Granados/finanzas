@@ -248,12 +248,53 @@ export function planDesde(datos, tarjeta, hoy) {
   };
 }
 
-export function categoriaDesde(previa, nombre, texto) {
+function presupuestoDesde({ monto, dias }, nombre) {
+  if (monto === undefined) return undefined;
+  const valor = opcional(monto);
+  exigir(valor > 0, `Escribe el tope de ${nombre}.`);
+  exigir(!dias || dias.length, `Elige los días de ${nombre}.`);
+  return { monto: valor, ...(dias && { dias }) };
+}
+
+export function categoriaDesde(previa, { nombre, icono, color, monto, tipos }) {
   exigir(nombre.trim(), 'Escribe el nombre de la categoría.');
-  const nombres = texto.split(/[,\n]/).map((parte) => parte.trim()).filter(Boolean);
-  const antes = previa?.subtipos ?? [];
-  const libres = antes.filter((subtipo) => !nombres.includes(subtipo.nombre));
-  const subtipos = nombres.map((actual, i) => antes.find((subtipo) => subtipo.nombre === actual)
-    ?? (libres.includes(antes[i]) ? { id: antes[i].id, nombre: actual } : { id: crypto.randomUUID(), nombre: actual }));
-  return { id: previa?.id ?? crypto.randomUUID(), nombre: nombre.trim(), subtipos };
+  const subtipos = tipos.map((tipo) => ({ ...tipo, nombre: tipo.nombre.trim() }))
+    .filter((tipo) => tipo.id || tipo.nombre || tipo.monto !== undefined)
+    .map((tipo) => {
+      exigir(tipo.nombre, 'Escribe el nombre del tipo, o quítalo.');
+      return sinVacios({ id: tipo.id ?? crypto.randomUUID(), nombre: tipo.nombre, presupuesto: presupuestoDesde(tipo, tipo.nombre) });
+    });
+  const general = subtipos.some(({ presupuesto }) => presupuesto) ? 0 : opcional(monto);
+  return sinVacios({
+    id: previa?.id ?? crypto.randomUUID(), nombre: nombre.trim(), icono, color, subtipos, presupuesto: general ? { monto: general } : undefined,
+  });
+}
+
+export function guardarCategoria({ categorias }, nueva) {
+  if (categorias.length) return { categorias: [nueva] };
+  const lugar = INICIALES.findIndex(({ id }) => id === nueva.id);
+  return { categorias: lugar < 0 ? [...INICIALES, nueva] : INICIALES.with(lugar, nueva) };
+}
+
+export const seUsaAlLeerCorreos = (id) => ['transporte', 'comida', 'finanzas', 'ingresos'].includes(id);
+
+const reglasDe = ({ config }) => ['reglasCategoria', 'palabras'].filter((tabla) => config[tabla]).map((tabla) => [tabla, Object.entries(config[tabla])]);
+
+export const usosDeCategoria = (estado, id) => [...estado.movimientos, ...reglasDe(estado).flatMap(([, reglas]) => reglas.map(([, regla]) => regla))]
+  .filter(({ categoriaId }) => categoriaId === id).length;
+
+export function borrarCategoria(estado, id, destinoId) {
+  exigir(!seUsaAlLeerCorreos(id), 'Esta categoría la usa el lector de correos. Puedes cambiarle el nombre.');
+  const categoria = categoriasDe(estado.categorias).find((c) => c.id === id);
+  const cambios = guardarCategoria(estado, { ...categoria, borrado: true });
+  if (!usosDeCategoria(estado, id)) return cambios;
+  exigir(destinoId && destinoId !== id, '¿A cuál categoría pasamos lo que tiene?');
+  const pasar = (objeto) => {
+    if (objeto.categoriaId !== id) return objeto;
+    const { subtipoId, ...resto } = objeto;
+    return { ...resto, categoriaId: destinoId };
+  };
+  const movimientos = estado.movimientos.filter(({ categoriaId }) => categoriaId === id).map(pasar);
+  const reglas = reglasDe(estado).map(([tabla, lista]) => [tabla, Object.fromEntries(lista.map(([nombre, regla]) => [nombre, pasar(regla)]))]);
+  return { ...cambios, ...(movimientos.length && { movimientos }), ...(reglas.length && { config: [{ ...estado.config, id: 'config', ...Object.fromEntries(reglas) }] }) };
 }
