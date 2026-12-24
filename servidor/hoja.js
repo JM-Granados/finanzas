@@ -177,14 +177,15 @@ function escribirTexto(hoja, valores) {
   const ancho = valores[0].length;
   if (hoja.getMaxRows() < alto) hoja.insertRowsAfter(hoja.getMaxRows(), alto - hoja.getMaxRows());
   if (hoja.getMaxColumns() < ancho) hoja.insertColumnsAfter(hoja.getMaxColumns(), ancho - hoja.getMaxColumns());
-  return hoja.getRange(1, 1, alto, ancho).setNumberFormat('@').setValues(valores);
+  const literales = valores.map((fila) => fila.map((valor) => (/^['=+-]/.test(valor) ? `'${valor}` : valor)));
+  return hoja.getRange(1, 1, alto, ancho).setNumberFormat('@').setValues(literales);
 }
 
 function probarHoja() {
   const libro = SpreadsheetApp.getActive();
   const hoja = libro.insertSheet('prueba');
   try {
-    const textos = ['=1+1', '2026-12-24', '00123', '+506', 'true'];
+    const textos = ['=1+1', '+1+1', '-1+1', "'hola", '2026-12-24', '00123', '+506', 'true'];
     const rango = escribirTexto(hoja, [textos]);
     SpreadsheetApp.flush();
     const [formulas] = rango.getFormulas();

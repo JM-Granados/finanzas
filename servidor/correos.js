@@ -112,5 +112,5 @@ function muestrear() {
   const hoja = libro.getSheetByName('muestras') || libro.insertSheet('muestras');
   hoja.clear();
   const datos = [['tipo', 'de', 'asunto', 'fecha', 'autenticacion', 'texto'], ...filas];
-  hoja.getRange(1, 1, datos.length, 6).setNumberFormat('@').setValues(datos);
+  escribirTexto(hoja, datos);
 }

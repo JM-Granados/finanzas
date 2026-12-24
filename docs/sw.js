@@ -1,5 +1,8 @@
 const CACHE = 'finanzas';
-const ARCHIVOS = ['./', 'estilos.css', 'manifest.webmanifest', 'iconos/180.png', 'js/almacen.js', 'js/datos.js', 'js/prueba.js'];
+const ARCHIVOS = ['./', 'estilos.css', 'manifest.webmanifest', 'iconos/180.png',
+  ...['app', 'ui', 'almacen', 'datos', 'fechas', 'dinero', 'movimientos', 'tarjeta', 'motor', 'cuadre', 'registro',
+    'pantallas/comunes', 'pantallas/inicio', 'pantallas/movimientos', 'pantallas/tarjeta', 'pantallas/cuadre', 'pantallas/ajustes',
+  ].map((nombre) => `js/${nombre}.js`)];
 
 async function actualizar(peticion) {
   const respuesta = await fetch(peticion, { cache: 'no-cache' });

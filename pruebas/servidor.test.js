@@ -6,6 +6,11 @@ import { cargarServidor } from './cargar.js';
 
 const CLAVE = 'a'.repeat(64);
 
+const comoGoogle = (valor) => {
+  if (valor.startsWith("'")) return valor.slice(1);
+  return /^[=+-]/.test(valor) && /\d[+*\/-]\d/.test(valor.slice(1)) ? '#formula' : valor;
+};
+
 function hojaFalsa(registro) {
   let filas = 1000;
   let columnas = 26;
@@ -29,7 +34,7 @@ function hojaFalsa(registro) {
           valores.forEach((valoresFila, i) => {
             assert.equal(valoresFila.length, ancho);
             assert.ok(valoresFila.every((v) => typeof v === 'string'));
-            celdas[fila - 1 + i] = [...valoresFila];
+            celdas[fila - 1 + i] = valoresFila.map(comoGoogle);
           });
           return this;
         },
@@ -241,4 +246,12 @@ test('la app y la hoja se entienden: dos teléfonos terminan iguales', async () 
   assert.deepEqual(final.movimientos.map(({ monto }) => monto).sort(), [1, 2]);
   assert.equal(final.config.tasaRef, 442.75);
   assert.equal(final.pendientes, 0);
+});
+
+test('un texto que parece fórmula se guarda como texto', () => {
+  const s = servidor();
+  const textos = ['=1+1', '+1+1', '-1+1', '=IMPORTXML("x")', "'hola", '+506', '00123'];
+  const movimientos = textos.map((concepto, i) => mov({ id: `m${i}`, concepto }));
+  s.pedir({ cambios: { movimientos } });
+  assert.deepEqual(s.pedir({}).cambios.movimientos.map(({ concepto }) => concepto), textos);
 });

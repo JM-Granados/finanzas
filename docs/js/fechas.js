@@ -44,3 +44,8 @@ export function venceDe(corte, diaPago) {
   const vence = sumarMeses(corte, 0, diaPago);
   return vence > corte ? vence : sumarMeses(corte, 1, diaPago);
 }
+
+export function ahora(momento = new Date()) {
+  return new Intl.DateTimeFormat('sv-SE', { timeZone: 'America/Costa_Rica', dateStyle: 'short', timeStyle: 'short' })
+    .format(momento).replace(' ', 'T');
+}
