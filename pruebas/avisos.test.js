@@ -26,9 +26,9 @@ test('sin nada que atender no hay aviso', () => {
   assert.equal(avisoDe(vacio, HOY), null);
 });
 
-test('un solo asunto: el asunto arriba y qué hacer abajo', () => {
+test('un solo asunto va en una sola línea, porque el iPhone ya agrega el nombre de la app', () => {
   assert.deepEqual(avisoDe(con({ movimientos: [suelto('a'), suelto('b'), suelto('c')] }), HOY), {
-    titulo: '3 movimientos por revisar', cuerpo: 'Toca para clasificarlos.', destino: 'revisar',
+    titulo: '3 movimientos por revisar', destino: 'revisar',
   });
   assert.equal(avisoDe(con({ movimientos: [suelto('a')] }), HOY).titulo, '1 movimiento por revisar');
 });
@@ -54,7 +54,7 @@ test('avisa desde 2 días antes hasta 3 después, y deja de avisar al pagar', ()
 test('pregunta por la quincena con las mismas palabras que Inicio', () => {
   const estado = con({ config: { feriados: [], quincena: { monto: 100, moneda: 'CRC', cuentaId: 'bac' } }, cuentas: [{ ...banco, fechaInicial: '2027-01-10T08:00' }] });
   assert.equal(avisoDe(estado, '2027-01-14'), null);
-  assert.deepEqual(avisoDe(estado, '2027-01-15'), { titulo: '¿Ya entró tu quincena?', cuerpo: 'Toca para confirmarla.', destino: 'inicio' });
+  assert.deepEqual(avisoDe(estado, '2027-01-15'), { titulo: '¿Ya entró tu quincena?', destino: 'inicio' });
   const entro = { id: 'q', fecha: '2027-01-15T09:00', tipo: 'ingreso', monto: 100, moneda: 'CRC', cuentaId: 'bac', estado: 'ok', quincena: '2027-01-15' };
   assert.equal(avisoDe({ ...estado, movimientos: [entro] }, '2027-01-15'), null);
 });
@@ -67,6 +67,7 @@ test('dice si los correos dejaron de leerse', () => {
 test('nunca escribe montos', () => {
   const estado = con({ cuentas: [banco, visa], fijos: [internet], deudas: [banca], movimientos: [suelto('a')] });
   const { titulo, cuerpo } = avisoDe(estado, HOY);
+  assert.ok(cuerpo);
   assert.doesNotMatch(titulo + cuerpo, /[₡$]|\d{3}/);
 });
 
@@ -150,7 +151,7 @@ test('al llegar el aviso trae lo nuevo, lo muestra y quita el de anoche', async 
   const { almacen, enviar, envios } = await conMovimientoNuevo();
   const { registro, visto } = telefono({ viejos: 2 });
   await avisar(registro, { almacen, enviar });
-  assert.deepEqual(visto, { cerrados: 2, avisos: [{ titulo: '1 movimiento por revisar', body: 'Toca para clasificarlo.', data: 'revisar' }] });
+  assert.deepEqual(visto, { cerrados: 2, avisos: [{ titulo: '1 movimiento por revisar', body: undefined, data: 'revisar' }] });
   assert.deepEqual([envios[0][0], envios[0][2]], ['sincronizar', CONEXION]);
 });
 
@@ -182,5 +183,5 @@ test('si ya no queda nada, lo dice', async () => {
   const { almacen } = await conMovimientoNuevo();
   const { registro, visto } = telefono();
   await avisar(registro, { almacen, enviar: async () => ({ revision: 2, cambios: {} }) });
-  assert.deepEqual(visto.avisos, [{ titulo: 'Todo al día', body: 'Te aviso de noche solo si hace falta.', data: 'inicio' }]);
+  assert.deepEqual(visto.avisos, [{ titulo: 'Te aviso de noche solo si hace falta', body: undefined, data: 'inicio' }]);
 });

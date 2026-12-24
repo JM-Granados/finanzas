@@ -10,8 +10,8 @@ const ANTES = 2;
 const DESPUES = 3;
 const HORIZONTE = 40;
 const CUANDO = { [-1]: 'venció ayer', 0: 'vence hoy', 1: 'vence mañana' };
-const SIN_DETALLES = { titulo: 'Tienes algo por ver', cuerpo: 'Toca para abrir la app.', destino: 'inicio' };
-const TODO_AL_DIA = { titulo: 'Todo al día', cuerpo: 'Te aviso de noche solo si hace falta.', destino: 'inicio' };
+const SIN_DETALLES = { titulo: 'Tienes algo por ver', destino: 'inicio' };
+const TODO_AL_DIA = { titulo: 'Te aviso de noche solo si hace falta', destino: 'inicio' };
 
 const diasHasta = (hoy, dia) => (Date.parse(dia) - Date.parse(hoy)) / 86400000;
 
@@ -22,31 +22,28 @@ function asuntosConFecha(estado, hoy) {
   const tarjetas = cuentas.filter(({ clase }) => clase === 'credito').flatMap((cuenta) => resumenTarjeta({
     cuenta, movimientos, planes, hoy, tasa: config.tasaRef,
   }).cortes.filter(({ pendiente }) => pendiente.CRC > 0 || pendiente.USD > 0)
-    .map(({ vence }) => ({ nombre: `Pago de ${cuenta.nombre}`, vence, detalle: 'Toca para ver cuánto falta.' })));
+    .map(({ vence }) => ({ nombre: `Pago de ${cuenta.nombre}`, vence })));
   const cuotas = deudas.filter(({ clase }) => clase !== 'preste').flatMap((deuda) => verDeuda(deuda, movimientos, hoy, sumarDias(hoy, ANTES))
-    .cuotas.map(({ vence }) => ({ nombre: `Cuota de ${deuda.persona}`, vence, detalle: 'Toca para anotar el pago.' })));
-  const pagos = [...tarjetas, ...cuotas, ...fijos.map(({ nombre, proximo }) => ({ nombre, vence: proximo, detalle: 'Toca para anotar el pago.' }))]
+    .cuotas.map(({ vence }) => ({ nombre: `Cuota de ${deuda.persona}`, vence })));
+  const pagos = [...tarjetas, ...cuotas, ...fijos.map(({ nombre, proximo }) => ({ nombre, vence: proximo }))]
     .map((pago) => ({ ...pago, dias: diasHasta(hoy, pago.vence) }))
     .filter(({ dias }) => dias <= ANTES && dias >= -DESPUES)
     .sort((a, b) => a.dias - b.dias)
-    .map(({ nombre, dias, detalle }) => ({ texto: `${nombre} ${cuando(dias)}`, detalle, destino: 'deudas' }));
+    .map(({ nombre, dias }) => ({ texto: `${nombre} ${cuando(dias)}`, destino: 'deudas' }));
   const quincena = quincenasPendientes(estado, hoy).some((dia) => diasHasta(hoy, dia) >= -DESPUES);
-  return [...pagos, ...(quincena ? [{ texto: '¿Ya entró tu quincena?', detalle: 'Toca para confirmarla.', destino: 'inicio' }] : [])];
+  return [...pagos, ...(quincena ? [{ texto: '¿Ya entró tu quincena?', destino: 'inicio' }] : [])];
 }
 
 export function avisoDe(estado, hoy) {
   const faltan = faltanPorRevisar(estado);
   const [primero, ...resto] = [
     ...asuntosConFecha(estado, hoy),
-    correoAtrasado(estado) && { texto: 'No se están leyendo tus correos', detalle: 'Toca para leerlos ahora.', destino: 'revisar' },
-    faltan > 0 && {
-      texto: faltan === 1 ? '1 movimiento por revisar' : `${faltan} movimientos por revisar`,
-      detalle: faltan === 1 ? 'Toca para clasificarlo.' : 'Toca para clasificarlos.', destino: 'revisar',
-    },
+    correoAtrasado(estado) && { texto: 'No se están leyendo tus correos', destino: 'revisar' },
+    faltan > 0 && { texto: faltan === 1 ? '1 movimiento por revisar' : `${faltan} movimientos por revisar`, destino: 'revisar' },
   ].filter(Boolean);
   if (!primero) return null;
   const cuerpo = resto.map(({ texto }) => (texto.endsWith('?') ? texto : `${texto}.`)).join(' ');
-  return { titulo: primero.texto, cuerpo: cuerpo || primero.detalle, destino: primero.destino };
+  return { titulo: primero.texto, ...(cuerpo && { cuerpo }), destino: primero.destino };
 }
 
 export const fechasDeAviso = (estado, hoy) => Array.from({ length: HORIZONTE }, (_, i) => sumarDias(hoy, i))
