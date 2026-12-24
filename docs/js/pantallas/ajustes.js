@@ -1,37 +1,48 @@
 import { guardarConexion, leerConexion, llamar, validarConexion } from '../datos.js';
 import { categoriaDesde, categoriasDe, cuentaDesde, leerMonto, planDesde } from '../registro.js';
-import { accion, campo, comoTexto, dinero, entrada, fila, formulario, h, monto, selector } from '../ui.js';
+import { accion, cabeceraHoja, campo, comoTexto, dinero, entrada, formulario, grupo, h, monto, plegable, renglon, selector, subtitulo } from '../ui.js';
+import { iconoDeCategoria } from './comunes.js';
 
 const MONEDAS = [['CRC', 'Colones'], ['USD', 'Dólares']];
-const plegable = (titulo, ...hijos) => h('details', { class: 'tarjeta' }, h('summary', null, titulo), hijos);
+const agregar = (titulo) => ({ icono: 'plus', color: 'menta', titulo, nuevo: true });
 
 export function ajustes(ctx) {
-  const { estado, hoy, momento, guardar, sincronizarAhora, pintar } = ctx;
+  const { estado, hoy, guardar, sincronizarAhora, pintar, volver } = ctx;
   const tarjetas = estado.cuentas.filter(({ clase }) => clase === 'credito');
   const { config } = estado;
 
   return [
-    h('h1', null, 'Ajustes'),
-    h('h2', null, 'Cuentas y tarjetas'),
-    estado.cuentas.map((c) => plegable(c.nombre, formCuenta(ctx, c))),
-    plegable('+ Cuenta o tarjeta', formCuenta(ctx)),
-    h('h2', null, 'Compras a tasa cero'),
-    estado.planes.map((p) => h('div', { class: 'tarjeta' },
-      fila(p.comercio || 'Compra a cuotas', dinero(p.total, p.moneda)),
-      h('p', { class: 'suave' }, `${p.plazo} cuotas, ${p.cuotasPagadas} pagadas antes de usar la app`),
-      !estado.movimientos.some(({ planId }) => planId === p.id) && accion('Eliminar', () => guardar({ planes: [{ ...p, borrado: true }] }), 'peligro'))),
-    tarjetas.length > 0 && plegable('+ Compra que ya estaba a cuotas', formulario('Agregar', async (datos) => {
+    cabeceraHoja('Ajustes', volver, { icono: 'caret-left', texto: 'Volver' }),
+    subtitulo('Cuentas y tarjetas'),
+    grupo(
+      estado.cuentas.map((c) => plegable({
+        icono: c.clase === 'credito' ? 'credit-card' : 'bank', color: c.clase === 'credito' ? 'azul' : 'menta',
+        titulo: c.nombre, detalle: c.clase === 'credito' ? 'Tarjeta de crédito' : 'Cuenta de débito',
+      }, formCuenta(ctx, c))),
+      plegable(agregar('Agregar cuenta o tarjeta'), formCuenta(ctx))),
+    (tarjetas.length > 0 || estado.planes.length > 0) && subtitulo('Compras a tasa cero'),
+    (tarjetas.length > 0 || estado.planes.length > 0) && grupo(
+      estado.planes.map((p) => plegable({
+        icono: 'coins', color: 'amarillo', titulo: p.comercio || 'Compra a cuotas', valor: dinero(p.total, p.moneda),
+        detalle: `${p.plazo} cuotas, ${p.cuotasPagadas} pagadas antes de usar la app`,
+      }, estado.movimientos.some(({ planId }) => planId === p.id)
+        ? h('p', { class: 'nota' }, 'Tiene movimientos anotados: cámbiala desde Movimientos.')
+        : accion('Eliminar', async () => {
+          await guardar({ planes: [{ ...p, borrado: true }] });
+          pintar();
+        }, 'peligro'))),
+    tarjetas.length > 0 && plegable(agregar('Agregar compra a cuotas'), formulario('Agregar', async (datos) => {
       await guardar({ planes: [planDesde(datos, tarjetas.find(({ id }) => id === datos.cuentaId), hoy)] });
       pintar();
-    },
+    }, grupo(
     campo('Tarjeta', selector('cuentaId', tarjetas.map((t) => [t.id, t.nombre]))),
-    campo('Comercio', entrada('comercio')),
-    campo('Total de la compra', monto('total', { required: true })),
+    campo('Comercio', entrada('comercio', { placeholder: 'Opcional' })),
+    campo('Total de la compra', monto('total', { required: true, placeholder: '0' })),
     campo('Moneda', selector('moneda', MONEDAS)),
-    campo('Número de cuotas', entrada('plazo', { inputmode: 'numeric', required: true })),
+    campo('Número de cuotas', entrada('plazo', { inputmode: 'numeric', required: true, placeholder: '0' })),
     campo('Cuotas que ya pagaste', entrada('pagadas', { inputmode: 'numeric', value: '0' })),
-    campo('La próxima cuota se cobra en', selector('proximo', [['abierto', 'El corte abierto'], ['cerrado', 'El corte que ya cerró']])))),
-    h('h2', null, 'Quincena y dólar'),
+    campo('Próxima cuota', selector('proximo', [['abierto', 'Corte abierto'], ['cerrado', 'Corte ya cerrado']])))))),
+    subtitulo('Quincena y dólar'),
     formulario('Guardar', async (datos) => {
       const feriados = datos.feriados.split(/[\s,]+/).filter(Boolean);
       if (feriados.some((d) => !/^(\d{4}-)?\d{2}-\d{2}$/.test(d))) throw new Error('Los feriados van como 12-25 o 2027-03-25.');
@@ -44,26 +55,32 @@ export function ajustes(ctx) {
       if (datos.tasa.trim()) nuevo.tasaRef = leerMonto(datos.tasa) / 100;
       await guardar({ config: [nuevo] });
       return 'Guardado.';
-    },
-    campo('Monto de la quincena', monto('quincena', { value: comoTexto(config.quincena?.monto) })),
-    campo('Entra a la cuenta', selector('cuentaId', estado.cuentas.filter(({ clase }) => clase === 'debito').map((c) => [c.id, c.nombre]), config.quincena?.cuentaId)),
-    campo('Tipo de cambio del dólar', monto('tasa', { value: config.tasaRef ?? '' })),
-    campo('Feriados sin pago (mes-día)', h('textarea', { name: 'feriados', rows: 3, value: config.feriados.join(' ') }))),
-    h('h2', null, 'Categorías'),
-    categoriasDe(estado.categorias).map((c) => plegable(c.nombre, formCategoria(ctx, c))),
-    plegable('+ Categoría', formCategoria(ctx)),
-    h('h2', null, 'Conexión'),
-    h('p', { class: 'suave' }, leerConexion() ? '✓ Conexión guardada en este teléfono' : 'Sin conexión: los datos quedan solo en este teléfono.'),
-    leerConexion() && accion('Sincronizar ahora', sincronizarAhora),
-    plegable(leerConexion() ? 'Cambiar dirección y clave' : 'Conectar con tu hoja', formulario('Guardar y probar', async (datos) => {
+    }, grupo(
+    campo('Quincena', monto('quincena', { value: comoTexto(config.quincena?.monto), placeholder: '0' }), { icono: 'arrow-down-left', color: 'menta' }),
+    campo('Entra a la cuenta', selector('cuentaId', estado.cuentas.filter(({ clase }) => clase === 'debito').map((c) => [c.id, c.nombre]), config.quincena?.cuentaId), { icono: 'bank', color: 'azul' }),
+    campo('Dólar en colones', monto('tasa', { value: config.tasaRef && comoTexto(Math.round(config.tasaRef * 100)), placeholder: '0' }), { icono: 'currency-dollar', color: 'verde' }),
+    campo('Feriados sin pago (mes-día)', h('textarea', { name: 'feriados', rows: 3, value: config.feriados.join(' ') }), { alto: true }))),
+    subtitulo('Categorías'),
+    grupo(
+      categoriasDe(estado.categorias).map((c) => {
+        const [icono, color] = iconoDeCategoria(c.id);
+        return plegable({ icono, color, titulo: c.nombre, detalle: c.subtipos.map((s) => s.nombre).join(', ') }, formCategoria(ctx, c));
+      }),
+      plegable(agregar('Agregar categoría'), formCategoria(ctx))),
+    subtitulo('Conexión'),
+    grupo(renglon(leerConexion()
+      ? { icono: 'cloud', color: 'menta', titulo: 'Conectada con tu hoja', detalle: 'La clave está guardada en este teléfono' }
+      : { icono: 'cloud', color: 'gris', titulo: 'Sin conexión', detalle: 'Los datos quedan solo en este teléfono' }),
+    plegable({ icono: 'link', color: 'azul', titulo: leerConexion() ? 'Cambiar dirección y clave' : 'Conectar con tu hoja' }, formulario('Guardar y probar', async (datos) => {
       const conexion = validarConexion(datos.direccion, datos.clave);
       await llamar('ping', {}, conexion);
       guardarConexion(conexion);
       await sincronizarAhora();
       pintar();
-    },
+    }, grupo(
     campo('Dirección', entrada('direccion', { type: 'url', autocapitalize: 'off', spellcheck: 'false', required: true })),
-    campo('Clave', entrada('clave', { type: 'password', autocapitalize: 'off', spellcheck: 'false', required: true })))),
+    campo('Clave', entrada('clave', { type: 'password', autocapitalize: 'off', spellcheck: 'false', required: true })))))),
+    leerConexion() && accion('Sincronizar ahora', sincronizarAhora),
   ];
 }
 
@@ -73,19 +90,19 @@ function formCuenta({ estado, momento, guardar, pintar }, c) {
     const delCorte = c?.deudaInicial?.filter((d) => d.moneda === moneda && d.corte === (cual === 'cerrado' ? corte[0] : corte.at(-1)));
     return comoTexto(delCorte?.[0]?.monto);
   };
-  const credito = h('div', null,
+  const credito = h('div', { class: 'juntos' },
     campo('Día de corte', entrada('diaCorte', { inputmode: 'numeric', value: c?.diaCorte ?? '28' })),
     campo('Día de pago', entrada('diaPago', { inputmode: 'numeric', value: c?.diaPago ?? '11' })),
-    campo('Límite (opcional)', monto('limite', { value: comoTexto(c?.limite?.monto) })),
+    campo('Límite', monto('limite', { value: comoTexto(c?.limite?.monto), placeholder: 'Opcional' })),
     campo('Moneda del límite', selector('limiteMoneda', MONEDAS, c?.limite?.moneda)),
-    h('p', { class: 'suave' }, 'Lo que debes hoy, sin contar cuotas de tasa cero:'),
-    campo('Corte que ya cerró, colones', monto('cerradoCRC', { value: deuda('cerrado', 'CRC') })),
-    campo('Corte que ya cerró, dólares', monto('cerradoUSD', { value: deuda('cerrado', 'USD') })),
-    campo('Corte abierto, colones', monto('abiertoCRC', { value: deuda('abierto', 'CRC') })),
-    campo('Corte abierto, dólares', monto('abiertoUSD', { value: deuda('abierto', 'USD') })));
-  const debito = h('div', null,
+    h('p', { class: 'nota renglon' }, 'Lo que debes hoy, sin contar cuotas de tasa cero:'),
+    campo('Corte ya cerrado, ₡', monto('cerradoCRC', { value: deuda('cerrado', 'CRC'), placeholder: '0' })),
+    campo('Corte ya cerrado, $', monto('cerradoUSD', { value: deuda('cerrado', 'USD'), placeholder: '0' })),
+    campo('Corte abierto, ₡', monto('abiertoCRC', { value: deuda('abierto', 'CRC'), placeholder: '0' })),
+    campo('Corte abierto, $', monto('abiertoUSD', { value: deuda('abierto', 'USD'), placeholder: '0' })));
+  const debito = h('div', { class: 'juntos' },
     campo('Moneda', selector('moneda', MONEDAS, c?.moneda)),
-    campo('Saldo en el banco hoy', monto('saldo', { value: comoTexto(c?.saldoInicial) })));
+    campo(c ? 'Saldo inicial' : 'Saldo en el banco hoy', monto('saldo', { value: comoTexto(c?.saldoInicial), placeholder: '0' })));
   const clase = selector('clase', [['debito', 'Cuenta de débito'], ['credito', 'Tarjeta de crédito']], c?.clase, {
     disabled: Boolean(c),
     onchange: () => ver(),
@@ -97,9 +114,9 @@ function formCuenta({ estado, momento, guardar, pintar }, c) {
   return [formulario('Guardar', async (datos) => {
     await guardar({ cuentas: [cuentaDesde({ ...datos, clase: clase.value }, c, momento())] });
     pintar();
-  },
-  campo('Nombre', entrada('nombre', { value: c?.nombre ?? '', required: true })),
-  campo('Clase', clase), debito, credito),
+  }, grupo(
+  campo('Nombre', entrada('nombre', { value: c?.nombre ?? '', required: true, placeholder: 'BAC' })),
+  campo('Clase', clase), debito, credito)),
   c && !usada && accion('Eliminar cuenta', async () => {
     await guardar({ cuentas: [{ ...c, borrado: true }] });
     pintar();
@@ -113,7 +130,7 @@ function formCategoria({ estado, guardar, pintar }, c) {
     if (!c) todas.push(nueva);
     await guardar({ categorias: estado.categorias.length ? [nueva] : todas });
     pintar();
-  },
-  campo('Nombre', entrada('nombre', { value: c?.nombre ?? '', required: true })),
-  campo('Tipos, separados por coma', entrada('tipos', { value: c?.subtipos.map((s) => s.nombre).join(', ') ?? '' })));
+  }, grupo(
+  campo('Nombre', entrada('nombre', { value: c?.nombre ?? '', required: true, placeholder: 'Mascotas' })),
+  campo('Tipos, separados por coma', h('textarea', { name: 'tipos', rows: 2, value: c?.subtipos.map((s) => s.nombre).join(', ') ?? '' }), { alto: true })));
 }

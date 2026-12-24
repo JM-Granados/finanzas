@@ -132,3 +132,7 @@ test('renombrar un tipo conserva su identificador', () => {
   assert.deepEqual(c.subtipos.slice(0, 2), [{ id: 'uber', nombre: 'Uber' }, { id: 'bus', nombre: 'Autobús' }]);
   assert.equal(c.subtipos[2].nombre, 'Taxi');
 });
+
+test('los tipos de una categoría se separan por coma o por línea', () => {
+  assert.deepEqual(categoriaDesde(undefined, 'Mascotas', 'Comida, Veterinario\nJuguetes').subtipos.map((s) => s.nombre), ['Comida', 'Veterinario', 'Juguetes']);
+});

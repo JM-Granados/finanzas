@@ -1,4 +1,7 @@
 import { formato } from './dinero.js';
+import { sumarDias } from './fechas.js';
+import { icono } from './iconos.js';
+import { leerMonto } from './registro.js';
 
 export function h(etiqueta, props, ...hijos) {
   const nodo = document.createElement(etiqueta);
@@ -12,27 +15,84 @@ export function h(etiqueta, props, ...hijos) {
   return nodo;
 }
 
-export const dinero = (monto, moneda = 'CRC') => formato(monto, moneda);
+export const dinero = (monto, moneda = 'CRC') => formato(monto, moneda).replace(/,00$/, '');
 
-export const campo = (etiqueta, control) => h('label', { class: 'campo' }, h('span', null, etiqueta), control);
+export const comoTexto = (centimos) => (centimos === undefined ? '' : dinero(centimos).slice(1));
+
+export function cifra(monto, moneda = 'CRC') {
+  const [, signo, simbolo, enteros, centimos] = /^(-?)(\D)([\d.]+)(,\d+)$/.exec(formato(monto, moneda));
+  return h('p', { class: `cifra ${enteros.length > 7 ? 'larga' : ''} ${monto < 0 ? 'mal' : ''}` },
+    signo, h('small', null, simbolo), enteros, h('small', { class: 'centimos' }, centimos));
+}
+
+export const fecha = (texto) => new Intl.DateTimeFormat('es-CR', { day: 'numeric', month: 'short', timeZone: 'UTC' })
+  .format(new Date(`${texto.slice(0, 10)}T00:00Z`));
+
+export const diaCercano = (dia, hoy) => ({ [hoy]: 'Hoy', [sumarDias(hoy, -1)]: 'Ayer' })[dia] ?? fecha(dia);
+
+export const insignia = (nombre, color = 'gris') => h('span', { class: `insignia ${color}` }, icono(nombre));
+
+const contenidoDe = ({ icono: nombre, color, titulo, detalle, valor, clase = '' }) => [
+  nombre && insignia(nombre, color),
+  h('span', { class: 'texto' }, h('span', { class: 'titulo' }, titulo), detalle && h('small', null, detalle)),
+  valor && h('strong', { class: clase }, valor),
+];
+
+export const renglon = (datos) => h(datos.href ? 'a' : 'div', { class: 'renglon', href: datos.href }, contenidoDe(datos));
+
+export const plegable = (datos, ...hijos) => h('details', null,
+  h('summary', { class: `renglon ${datos.nuevo ? 'nuevo-renglon' : ''}` }, contenidoDe(datos), h('span', { class: 'flecha' }, icono('caret-right'))),
+  h('div', { class: 'dentro' }, hijos));
+
+export const grupo = (...hijos) => h('div', { class: 'grupo' }, hijos);
+
+export const subtitulo = (texto, extra) => h('h2', null, texto, extra);
+
+export const cabecera = (titulo) => h('header', null, h('h1', null, titulo),
+  h('a', { class: 'redondo', href: '#ajustes', 'aria-label': 'Ajustes' }, icono('gear-six')));
+
+export const cabeceraHoja = (titulo, volver, { icono: nombre, texto }) => h('header', { class: 'hoja' },
+  h('button', { type: 'button', class: 'redondo', 'aria-label': texto, onclick: volver }, icono(nombre)), h('h1', null, titulo));
 
 export const entrada = (name, props) => h('input', { name, autocomplete: 'off', ...props });
 
-export const monto = (name, props) => entrada(name, { inputmode: 'decimal', ...props });
-
-export const comoTexto = (centimos) => (centimos === undefined ? '' : (centimos / 100).toFixed(2));
+export const monto = (name, props) => entrada(name, {
+  inputmode: 'decimal',
+  onchange: ({ target }) => {
+    try {
+      target.value = comoTexto(leerMonto(target.value));
+    } catch {
+      return;
+    }
+  },
+  ...props,
+});
 
 export const selector = (name, opciones, value, props) => h('select', { name, value: value ?? opciones[0]?.[0], ...props },
   opciones.map(([valor, texto]) => h('option', { value: valor }, texto)));
 
-export const fichas = (name, opciones, elegido, props) => h('div', { class: 'fichas', ...props },
-  opciones.map(([valor, texto]) => h('label', null,
-    h('input', { type: 'radio', name, value: valor, checked: valor === elegido }), h('span', null, texto))));
+const visible = (control, hoy) => (control.tagName === 'SELECT'
+  ? control.selectedOptions[0]?.textContent ?? 'Ninguna'
+  : control.value && `${diaCercano(control.value.slice(0, 10), hoy)}, ${control.value.slice(11, 16)}`);
 
-export const fila = (texto, valor, clase) => h('div', { class: `fila ${clase ?? ''}` }, h('span', null, texto), h('strong', null, valor));
+export function campo(etiqueta, control, { icono: nombre, color, alto, hoy } = {}) {
+  const cubierto = control.matches('select, [type=datetime-local]');
+  const valor = cubierto && h('span', { class: 'valor', 'aria-hidden': 'true' }, visible(control, hoy));
+  if (cubierto) control.addEventListener('change', () => { valor.textContent = visible(control, hoy); });
+  return h('label', { class: `renglon campo ${cubierto ? 'cubierto' : ''} ${alto ? 'alto' : ''}` },
+    nombre && insignia(nombre, color), h('span', { class: 'etiqueta' }, etiqueta), valor,
+    cubierto && h('span', { class: 'flecha' }, icono('caret-up-down')), control);
+}
 
-export const fecha = (texto) => new Intl.DateTimeFormat('es-CR', { day: 'numeric', month: 'short', timeZone: 'UTC' })
-  .format(new Date(`${texto.slice(0, 10)}T00:00Z`));
+const opciones = (clase, name, lista, elegido, contenido) => h('div', { class: clase, role: 'radiogroup' }, lista.map((opcion) => h('label', null,
+  h('input', { type: 'radio', name, value: opcion[0], checked: opcion[0] === elegido }), h('span', null, contenido(opcion)))));
+
+export const segmentos = (name, lista, elegido, clase = '') => opciones(`segmentos ${clase}`, name, lista, elegido, ([, texto]) => texto);
+
+export const fichas = (name, lista, elegido) => opciones('fichas', name, lista, elegido, ([, texto]) => texto);
+
+export const rueda = (name, lista, elegido) => opciones('rueda', name, lista, elegido,
+  ([, texto, nombre, color]) => [insignia(nombre, color), texto]);
 
 export function formulario(boton, alEnviar, ...hijos) {
   const aviso = h('p', { class: 'aviso', role: 'status' });
@@ -45,8 +105,10 @@ export function formulario(boton, alEnviar, ...hijos) {
       try {
         const texto = await alEnviar(Object.fromEntries(new FormData(evento.target)));
         if (texto) aviso.textContent = texto;
+        aviso.classList.toggle('bien', Boolean(texto));
       } catch (error) {
         aviso.textContent = error.message;
+        aviso.classList.remove('bien');
       } finally {
         enviar.disabled = false;
       }
@@ -57,13 +119,13 @@ export function formulario(boton, alEnviar, ...hijos) {
 export const accion = (texto, alTocar, clase = 'secundario') => h('button', {
   type: 'button',
   class: clase,
-  onclick: async (evento) => {
-    evento.target.disabled = true;
+  onclick: async ({ currentTarget: boton }) => {
+    boton.disabled = true;
     try {
       await alTocar();
     } catch (error) {
       alert(error.message);
-      evento.target.disabled = false;
+      boton.disabled = false;
     }
   },
 }, texto);

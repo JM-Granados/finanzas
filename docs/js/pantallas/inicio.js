@@ -1,51 +1,85 @@
 import { aCRC } from '../dinero.js';
+import { icono } from '../iconos.js';
 import { puedoPagar, resumen } from '../motor.js';
 import { leerMonto } from '../registro.js';
-import { campo, dinero, fecha, fila, formulario, h, monto, selector } from '../ui.js';
-import { avisosDeQuincena } from './comunes.js';
+import { cabecera, campo, cifra, dinero, fecha, formulario, grupo, h, insignia, monto, renglon, selector, subtitulo } from '../ui.js';
+import { avisosDeQuincena, filaDeMovimiento } from './comunes.js';
+
+const SVG = 'http://www.w3.org/2000/svg';
+
+function arco(parte) {
+  const svg = document.createElementNS(SVG, 'svg');
+  svg.setAttribute('viewBox', '0 0 300 158');
+  svg.setAttribute('class', 'arco');
+  svg.setAttribute('aria-hidden', 'true');
+  svg.innerHTML = `<defs><linearGradient id="tono"><stop offset="0" stop-color="#2dd4bf"/><stop offset="1" stop-color="#60a5fa"/></linearGradient></defs>
+    <path d="M20 148a130 130 0 0 1 260 0"/>${parte > 0 ? `<path d="M20 148a130 130 0 0 1 260 0" pathLength="100" stroke="url(#tono)" stroke-dasharray="${parte * 100} 200"/>` : ''}`;
+  return svg;
+}
+
+const ficha = (nombre, color, texto, valor, clase = '') => h('div', { class: 'tarjeta' },
+  insignia(nombre, color), h('small', null, texto), h('strong', { class: clase }, valor));
 
 export function inicio(ctx) {
   const { estado, hoy } = ctx;
   if (!estado.cuentas.some(({ clase }) => clase === 'debito')) {
-    return [h('h1', null, 'Finanzas'), h('p', null, 'Para empezar, agrega tu cuenta, tu tarjeta y tu quincena.'),
-      h('a', { class: 'boton', href: '#ajustes' }, 'Ir a Ajustes')];
+    return [cabecera('Inicio'), h('div', { class: 'vacio' }, insignia('wallet', 'menta'),
+      h('p', null, 'Para empezar, agrega tu cuenta, tu tarjeta y tu quincena.'),
+      h('a', { class: 'boton', href: '#ajustes' }, 'Ir a Ajustes'))];
   }
   const r = resumen(estado, hoy);
   const porRevisar = estado.movimientos.filter(({ estado: e }) => e === 'por_revisar').length;
   const cuadrados = estado.cuentas.filter(({ clase }) => clase === 'debito').map(({ cuadrado }) => cuadrado);
   const cuadrado = cuadrados.every(Boolean) && cuadrados.sort()[0];
+  const ultimos = estado.movimientos.toSorted((a, b) => b.fecha.localeCompare(a.fecha)).slice(0, 3);
   const resultado = h('div', { role: 'status' });
 
   return [
-    h('p', { class: 'suave' }, 'Disponible'),
-    h('p', { class: `grande ${r.disponible < 0 ? 'mal' : ''}` }, dinero(r.disponible)),
-    h('div', { class: 'tarjeta' },
-      fila('En el banco', dinero(r.banco)),
-      fila('Ya comprometido', dinero(r.comprometido)),
-      r.apartado > 0 && fila('Apartado', dinero(r.apartado))),
-    h('div', { class: 'tarjeta' },
+    cabecera('Inicio'),
+    h('div', { class: 'medidor' },
+      arco(r.banco > 0 ? Math.min(1, Math.max(0, r.disponible / r.banco)) : 0),
+      h('div', null,
+        h('small', null, 'Disponible'),
+        cifra(r.disponible),
+        h('small', null, `de ${dinero(r.banco)} en el banco`),
+        h('a', { class: `sello ${cuadrado ? 'entra' : ''}`, href: '#cuadre' },
+          cuadrado && icono('check-circle'), cuadrado ? `Cuadrado hasta el ${fecha(cuadrado)}` : 'Sin cuadrar con el banco'))),
+    h('div', { class: 'fichero' },
+      ficha('credit-card', 'azul', 'Comprometido', dinero(r.comprometido)),
+      r.apartado > 0 && ficha('wallet', 'amarillo', 'Apartado', dinero(r.apartado)),
       r.margen < 0
-        ? fila('Te faltan para pagar a tiempo', dinero(-r.margen), 'mal')
-        : fila('Puedes gastar sin riesgo', dinero(r.margen)),
-      h('p', { class: 'suave' }, 'Cuenta las quincenas que faltan y lo que vence antes.')),
+        ? ficha('x-circle', 'rojo', 'Te faltan', dinero(-r.margen), 'mal')
+        : ficha('shield-check', 'menta', 'Sin riesgo', dinero(r.margen))),
+    h('p', { class: 'nota' }, r.margen < 0
+      ? 'Es lo que falta para pagar a tiempo, contando las quincenas que vienen.'
+      : 'Sin riesgo: lo que puedes gastar contando las quincenas que faltan y lo que vence antes.'),
     avisosDeQuincena(ctx),
-    porRevisar > 0 && h('a', { class: 'tarjeta', href: '#movimientos' }, `${porRevisar} por revisar`),
-    h('p', { class: 'suave' }, cuadrado ? `Cuadrado hasta el ${fecha(cuadrado)}` : 'Todavía no has cuadrado con el banco.'),
-    h('h2', null, 'Próximas quincenas'),
-    r.quincenas.map((q) => h('div', { class: 'tarjeta' },
-      fila(fecha(q.fecha), dinero(q.queda), q.queda < 0 ? 'mal' : ''),
-      h('p', { class: 'suave' }, `Entra ${dinero(q.entra)} · comprometido ${dinero(q.comprometido)}`))),
-    h('h2', null, '¿Puedo pagar esto?'),
+    porRevisar > 0 && grupo(renglon({ icono: 'tag', color: 'naranja', titulo: `${porRevisar} por revisar`, href: '#movimientos' })),
+    ultimos.length > 0 && [
+      subtitulo('Últimos movimientos', h('a', { href: '#movimientos' }, 'Ver todos')),
+      grupo(ultimos.map((m) => filaDeMovimiento(estado, m))),
+    ],
+    r.quincenas.length > 0 && [
+      subtitulo('Próximas quincenas'),
+      grupo(r.quincenas.map((q) => renglon({
+        icono: 'calendar-blank', color: 'menta', titulo: fecha(q.fecha), valor: dinero(q.queda), clase: q.queda < 0 ? 'mal' : '',
+        detalle: `Entra ${dinero(q.entra)} · sale ${dinero(q.comprometido)}`,
+      }))),
+    ],
+    subtitulo('¿Puedo pagar esto?'),
     formulario('Calcular', (datos) => {
       const cuenta = estado.cuentas.find(({ id }) => id === datos.cuentaId);
       const gasto = { monto: leerMonto(datos.monto), moneda: datos.moneda, cuentaId: cuenta.id };
       aCRC(gasto.monto, gasto.moneda, estado.config.tasaRef);
       const { alcanza, margenDespues } = puedoPagar(estado, hoy, gasto);
-      resultado.replaceChildren(fila(alcanza ? 'Sí alcanza. Te quedaría' : 'No alcanza. Te faltarían', dinero(Math.abs(margenDespues)), alcanza ? '' : 'mal'));
-    },
-    campo('Monto', monto('monto', { required: true })),
-    campo('Moneda', selector('moneda', [['CRC', 'Colones'], ['USD', 'Dólares']])),
-    campo('Con', selector('cuentaId', estado.cuentas.map((c) => [c.id, c.nombre])))),
+      resultado.replaceChildren(grupo(renglon({
+        icono: alcanza ? 'check-circle' : 'x-circle', color: alcanza ? 'menta' : 'rojo', titulo: alcanza ? 'Sí alcanza' : 'No alcanza',
+        detalle: alcanza ? 'Te quedaría' : 'Te faltarían', valor: dinero(Math.abs(margenDespues)), clase: alcanza ? '' : 'mal',
+      })));
+    }, grupo(
+      campo('Monto', monto('monto', { required: true, placeholder: '0' })),
+      campo('Moneda', selector('moneda', [['CRC', 'Colones'], ['USD', 'Dólares']])),
+      campo('Con', selector('cuentaId', estado.cuentas.map((c) => [c.id, c.nombre]))))),
     resultado,
   ];
 }

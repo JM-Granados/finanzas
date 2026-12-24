@@ -1,6 +1,6 @@
-const CACHE = 'finanzas';
+const CACHE = 'finanzas-3';
 const ARCHIVOS = ['./', 'estilos.css', 'manifest.webmanifest', 'iconos/180.png',
-  ...['app', 'ui', 'almacen', 'datos', 'fechas', 'dinero', 'movimientos', 'tarjeta', 'motor', 'cuadre', 'registro',
+  ...['app', 'ui', 'iconos', 'almacen', 'datos', 'fechas', 'dinero', 'movimientos', 'tarjeta', 'motor', 'cuadre', 'registro',
     'pantallas/comunes', 'pantallas/inicio', 'pantallas/movimientos', 'pantallas/tarjeta', 'pantallas/cuadre', 'pantallas/ajustes',
   ].map((nombre) => `js/${nombre}.js`)];
 
@@ -17,7 +17,9 @@ self.addEventListener('install', (evento) => {
   evento.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(ARCHIVOS)).then(() => self.skipWaiting()));
 });
 
-self.addEventListener('activate', (evento) => evento.waitUntil(self.clients.claim()));
+self.addEventListener('activate', (evento) => evento.waitUntil(caches.keys()
+  .then((nombres) => Promise.all(nombres.filter((nombre) => nombre !== CACHE).map((nombre) => caches.delete(nombre))))
+  .then(() => self.clients.claim())));
 
 self.addEventListener('fetch', (evento) => {
   const { request } = evento;

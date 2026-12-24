@@ -160,7 +160,7 @@ export function planDesde(datos, tarjeta, hoy) {
 
 export function categoriaDesde(previa, nombre, texto) {
   exigir(nombre.trim(), 'Escribe el nombre de la categoría.');
-  const nombres = texto.split(',').map((parte) => parte.trim()).filter(Boolean);
+  const nombres = texto.split(/[,\n]/).map((parte) => parte.trim()).filter(Boolean);
   const antes = previa?.subtipos ?? [];
   const libres = antes.filter((subtipo) => !nombres.includes(subtipo.nombre));
   const subtipos = nombres.map((actual, i) => antes.find((subtipo) => subtipo.nombre === actual)
