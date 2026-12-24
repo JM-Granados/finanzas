@@ -1,10 +1,10 @@
+import { leerConexion } from '../datos.js';
 import { aCRC } from '../dinero.js';
 import { icono } from '../iconos.js';
 import { puedoPagar, resumen } from '../motor.js';
 import { leerMonto } from '../registro.js';
-import { correoAtrasado, faltanPorRevisar } from '../revision.js';
-import { cabecera, campo, cifra, dinero, fecha, ficha, formulario, grupo, h, insignia, momentoLocal, monto, renglon, selector, subtitulo } from '../ui.js';
-import { avisosDeFijos, avisosDeQuincena, filaDeMovimiento } from './comunes.js';
+import { cabecera, campo, cifra, dinero, fecha, ficha, formulario, grupo, h, insignia, monto, renglon, selector, subtitulo } from '../ui.js';
+import { avisosDeFijos, avisosDeQuincena, filaDeMovimiento, resumenDeCorreos } from './comunes.js';
 
 const SVG = 'http://www.w3.org/2000/svg';
 
@@ -20,14 +20,13 @@ function arco(parte) {
 
 export function inicio(ctx) {
   const { estado, hoy } = ctx;
+  const conectada = Boolean(leerConexion());
   if (!estado.cuentas.some(({ clase }) => clase === 'debito')) {
     return [cabecera('Inicio'), h('div', { class: 'vacio' }, insignia('wallet', 'menta'),
-      h('p', null, 'Para empezar, agrega tu cuenta, tu tarjeta y tu quincena.'),
+      h('p', null, `Para empezar, ${conectada ? '' : 'conecta tu hoja y luego '}agrega tu cuenta, tu tarjeta y tu quincena.`),
       h('a', { class: 'boton', href: '#ajustes' }, 'Ir a Ajustes'))];
   }
   const r = resumen(estado, hoy);
-  const porRevisar = faltanPorRevisar(estado);
-  const atrasado = correoAtrasado(estado);
   const cuadrados = estado.cuentas.filter(({ clase }) => clase === 'debito').map(({ cuadrado }) => cuadrado);
   const cuadrado = cuadrados.every(Boolean) && cuadrados.sort()[0];
   const ultimos = estado.movimientos.filter((m) => m.estado !== 'ignorado').sort((a, b) => b.fecha.localeCompare(a.fecha)).slice(0, 3);
@@ -54,11 +53,7 @@ export function inicio(ctx) {
       : 'Sin riesgo: lo que puedes gastar contando las quincenas que faltan y lo que vence antes.'),
     avisosDeQuincena(ctx),
     avisosDeFijos(ctx),
-    (porRevisar > 0 || estado.correo) && grupo(renglon({
-      ...(porRevisar || atrasado ? { icono: 'tag', color: 'naranja' } : { icono: 'check-circle', color: 'menta' }),
-      titulo: porRevisar ? `${porRevisar} por revisar` : 'Nada por revisar', href: '#revisar',
-      detalle: estado.correo && `${atrasado ? 'Los correos no se leen desde el' : 'Correos leídos:'} ${momentoLocal(estado.correo)}`,
-    })),
+    grupo(renglon(resumenDeCorreos(estado, conectada))),
     ultimos.length > 0 && [
       subtitulo('Últimos movimientos', h('a', { href: '#movimientos' }, 'Ver todos')),
       grupo(ultimos.map((m) => filaDeMovimiento(estado, m))),

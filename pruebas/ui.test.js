@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { gastoDelDia, rotulo } from '../docs/js/pantallas/comunes.js';
+import { gastoDelDia, resumenDeCorreos, rotulo } from '../docs/js/pantallas/comunes.js';
 import { leerMonto } from '../docs/js/registro.js';
 import { comoTexto, dinero, momentoLocal } from '../docs/js/ui.js';
 
@@ -74,4 +74,21 @@ test('un préstamo muestra a la persona, y sus intereses cuentan como gasto del 
   assert.equal(rotulo(conDeudas, { ...abono, tipo: 'gasto', cuentaId: undefined, categoriaId: 'finanzas', descripcion: 'Préstamo perdido' }).titulo, 'Ana');
   assert.equal(gastoDelDia(conDeudas, [abono], new Map([['a', 300]])), 300);
   assert.equal(gastoDelDia(conDeudas, [{ ...abono, estado: 'ignorado' }], new Map([['a', 300]])), 0);
+});
+
+test('Inicio siempre dice cómo va la lectura de correos', () => {
+  const ver = (extra, conectada = true) => {
+    const { titulo, detalle, href, color } = resumenDeCorreos({ movimientos: [], correos: [], cuentas: [], deudas: [], config: {}, ...extra }, conectada);
+    return [titulo, detalle, href, color];
+  };
+  const correo = '2026-12-24T17:15:00.000Z';
+  assert.deepEqual(ver({}, false), ['Sin conexión con tu hoja', 'No se leen correos ni se guarda copia', '#ajustes', 'naranja']);
+  assert.deepEqual(ver({}), ['Correos sin leer todavía', 'Toca para leerlos ahora', '#revisar', 'naranja']);
+  const [titulo, detalle, , color] = ver({ correo, sincronizado: correo });
+  assert.deepEqual([titulo, color], ['Nada por revisar', 'menta']);
+  assert.match(detalle, /^Correos leídos: 24 dic/);
+  assert.match(ver({ correo, sincronizado: '2026-12-24T20:15:00.000Z' })[1], /^Los correos no se leen desde/);
+  const raro = [{ id: 'c', resultado: 'no_entendido' }];
+  assert.deepEqual(ver({ correos: raro, correo, sincronizado: correo }).slice(0, 1), ['1 por revisar']);
+  assert.deepEqual(ver({ correos: raro }).slice(0, 2), ['1 por revisar', 'Correos sin leer todavía']);
 });

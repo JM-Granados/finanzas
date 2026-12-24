@@ -3,8 +3,8 @@ import { fijosPendientes, saltar, usarApartado } from '../deudas.js';
 import { aCRC } from '../dinero.js';
 import { entra } from '../movimientos.js';
 import { categoriasDe, pagarFijo, quincenaConfirmada } from '../registro.js';
-import { esSinpe } from '../revision.js';
-import { accion, dinero, enlace, fecha, fichas, grupo, h, plegable, renglon, rueda } from '../ui.js';
+import { correoAtrasado, esSinpe, faltanPorRevisar } from '../revision.js';
+import { accion, dinero, enlace, fecha, fichas, grupo, h, momentoLocal, plegable, renglon, rueda } from '../ui.js';
 
 const SIN_ICONO = ['tag', 'gris'];
 const POR_CATEGORIA = {
@@ -76,6 +76,23 @@ export function gastoDelDia({ cuentas, config }, movimientos, intereses = new Ma
     total += aCRC(interes || (cobrado ? m.montoCuenta : m.monto), moneda, config.tasaRef);
   }
   return total;
+}
+
+export function resumenDeCorreos(estado, conectada) {
+  if (!conectada) {
+    return { icono: 'cloud', color: 'naranja', titulo: 'Sin conexión con tu hoja', detalle: 'No se leen correos ni se guarda copia', href: '#ajustes' };
+  }
+  const faltan = faltanPorRevisar(estado);
+  const alDia = estado.correo && !correoAtrasado(estado);
+  const aspecto = faltan || !alDia ? { icono: 'tag', color: 'naranja' } : { icono: 'check-circle', color: 'menta' };
+  const porRevisar = faltan > 0 && `${faltan} por revisar`;
+  if (!estado.correo) {
+    return { ...aspecto, titulo: porRevisar || 'Correos sin leer todavía', detalle: porRevisar ? 'Correos sin leer todavía' : 'Toca para leerlos ahora', href: '#revisar' };
+  }
+  return {
+    ...aspecto, titulo: porRevisar || 'Nada por revisar', href: '#revisar',
+    detalle: `${alDia ? 'Correos leídos:' : 'Los correos no se leen desde el'} ${momentoLocal(estado.correo)}`,
+  };
 }
 
 export const filaDeMovimiento = (estado, m) => renglon({
