@@ -90,6 +90,7 @@ h2 { display: flex; align-items: baseline; justify-content: space-between; gap: 
 h2 > :is(a, span) { color: var(--suave); font-size: .9rem; font-weight: 500; letter-spacing: 0; white-space: nowrap; }
 h2 > a { margin: -12px 0; padding: 12px 0; }
 .nota { margin: 10px 4px; color: var(--suave); font-size: .85rem; line-height: 1.4; }
+.nota.mal { color: var(--mal); }
 .aviso { margin: 12px 4px 0; font-size: .92rem; }
 .aviso:empty, #red:empty { display: none; }
 #red { margin-top: 24px; color: var(--suave); font-size: .8rem; text-align: center; }
@@ -108,7 +109,7 @@ h2 > a { margin: -12px 0; padding: 12px 0; }
 
 .grupo, .tarjeta { border-radius: var(--radio); background: var(--tarjeta); box-shadow: var(--borde); }
 .grupo { overflow: hidden; }
-.grupo + .grupo, .fichero + .grupo, .nota + .grupo, form + .grupo { margin-top: 12px; }
+.grupo + .grupo, .fichero + .grupo, .nota + .grupo, form + .grupo, [type=search] + .grupo { margin-top: 12px; }
 [role=status] > .grupo { margin-top: 16px; }
 .grupo > :is(button, .boton) { width: calc(100% - 32px); margin: 4px 16px 16px; }
 
@@ -155,6 +156,9 @@ details[open] > summary .flecha { rotate: 90deg; }
 .campo:focus-within { background: var(--control); }
 .campo.alto { flex-direction: column; align-items: stretch; gap: 8px; padding-block: 14px 16px; }
 .campo.alto .etiqueta { max-width: none; }
+.campo.alto.cubierto { display: grid; grid-template-columns: 1fr auto; }
+.campo.alto.cubierto .etiqueta { grid-column: 1 / -1; }
+.campo.alto.cubierto .valor { color: var(--suave); text-align: left; white-space: normal; }
 
 input, select, textarea, button, .boton { font: inherit; font-size: max(1rem, 16px); touch-action: manipulation; }
 input, select, textarea { width: 100%; color: var(--texto); -webkit-appearance: none; appearance: none; outline: none; }

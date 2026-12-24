@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { contraTope, gastoDelDia, iconoDeCategoria, rangoDe, resumenDeCorreos, rotulo } from '../docs/js/pantallas/comunes.js';
+import { contraTope, gastoDelDia, ingresoDe, iconoDeCategoria, rangoDe, resumenDeCorreos, rotulo } from '../docs/js/pantallas/comunes.js';
 import { leerMonto } from '../docs/js/registro.js';
 import { comoTexto, dinero, momentoLocal } from '../docs/js/ui.js';
 
@@ -121,4 +121,33 @@ test('Inicio siempre dice cómo va la lectura de correos', () => {
   const raro = [{ id: 'c', resultado: 'no_entendido' }];
   assert.deepEqual(ver({ correos: raro, correo, sincronizado: correo }).slice(0, 1), ['1 por revisar']);
   assert.deepEqual(ver({ correos: raro }).slice(0, 2), ['1 por revisar', 'Correos sin leer todavía']);
+});
+
+test('un movimiento dividido dice en cuántas partes y cuánto es tuyo', () => {
+  const partes = [{ tipo: 'de_paso_salida', monto: 1300000 }, { tipo: 'gasto', monto: 300000, categoriaId: 'comida' }];
+  const m = { id: 'sinpe-1', tipo: 'gasto', monto: 1600000, moneda: 'CRC', cuentaId: 'bac', partes };
+  assert.deepEqual([rotulo(estado, m).titulo, rotulo(estado, m).detalle], ['SINPE enviado', 'Dividido en 2, ₡3.000 tuyos · BAC']);
+  assert.equal(rotulo(estado, m).icono, 'scissors');
+  const propias = [{ ...partes[1], monto: 1300000 }, partes[1]];
+  assert.equal(rotulo(estado, { ...m, partes: propias }).detalle, 'Dividido en 2 · BAC');
+  assert.equal(gastoDelDia(estado, [m]), 300000);
+  assert.equal(gastoDelDia(estado, [{ ...m, partes: [{ ...partes[1], monto: 1300000, categoriaId: 'casa' }, partes[1]] }], undefined, 'comida'), 300000);
+});
+
+test('una devolución dice de cuál gasto es, y el día de ese gasto baja', () => {
+  const gasto = { id: 'cena', tipo: 'gasto', monto: 2000000, moneda: 'CRC', cuentaId: 'visa', comercio: 'SODA EJEMPLO', categoriaId: 'comida', fecha: '2026-12-12T20:00' };
+  const vuelve = { id: 'sinpe-1', tipo: 'ingreso', monto: 500000, moneda: 'CRC', cuentaId: 'bac', devuelveId: 'cena', fecha: '2026-12-20T09:00' };
+  const con = { ...estado, movimientos: [gasto, vuelve] };
+  assert.equal(rotulo(con, vuelve).titulo, 'Devolución de SODA EJEMPLO');
+  assert.equal(rotulo(con, { ...vuelve, descripcion: 'Ana' }).detalle, 'Devolución de SODA EJEMPLO · BAC');
+  assert.equal(rotulo({ ...con, movimientos: [vuelve] }, vuelve).titulo, 'SINPE recibido');
+  assert.equal(gastoDelDia(con, [gasto]), 1500000);
+  assert.deepEqual([ingresoDe(con, [vuelve]), ingresoDe({ ...con, movimientos: [vuelve] }, [vuelve])], [0, 500000]);
+});
+
+test('sin tipo de cambio, un total con dólares no se inventa', () => {
+  const m = { id: 'a', tipo: 'ingreso', monto: 100, moneda: 'USD', cuentaId: 'bac', categoriaId: 'ingresos', fecha: '2026-12-20T09:00' };
+  assert.equal(ingresoDe({ ...estado, config: {} }, [m]), null);
+  assert.equal(ingresoDe(estado, [m]), 50000);
+  assert.equal(ingresoDe(estado, [m], 'comida'), 0);
 });

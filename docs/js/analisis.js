@@ -1,23 +1,41 @@
 import { interesesDe, totales } from './deudas.js';
 import { aCRC } from './dinero.js';
 import { diasDePago, sumarDias, sumarMeses } from './fechas.js';
-import { costoDe } from './movimientos.js';
+import { costoDe, gastoDevuelto, partesDe } from './movimientos.js';
 import { cuotasDe } from './tarjeta.js';
 
 const dia = (fecha) => fecha.slice(0, 10);
 const cuenta = ({ estado }) => estado !== 'ignorado';
 const sumar = (lista) => lista.reduce((total, { monto }) => total + monto, 0);
 
+export function gastosEn({ cuentas, movimientos = [], config: { tasaRef: tasa } }, lista, intereses) {
+  const enColones = (m) => {
+    const { monto, moneda } = costoDe(cuentas, m);
+    return aCRC(monto, moneda, tasa);
+  };
+  const porDevolver = new Map();
+  for (const m of movimientos.filter((otro) => otro.devuelveId && cuenta(otro))) {
+    const gasto = gastoDevuelto(movimientos, m);
+    if (gasto) porDevolver.set(gasto.id, (porDevolver.get(gasto.id) ?? 0) + enColones(m));
+  }
+  return lista.filter(cuenta).flatMap((m) => {
+    const interes = intereses.get(m.id);
+    if (interes > 0) return [{ m, monto: aCRC(interes, m.moneda, tasa), categoriaId: 'finanzas', subtipoId: 'intereses' }];
+    let resta = porDevolver.get(m.id) ?? 0;
+    return partesDe(m).filter(({ tipo }) => tipo === 'gasto').map((parte) => {
+      const monto = enColones(parte);
+      const devuelto = Math.min(resta, monto);
+      resta -= devuelto;
+      return { m: parte, monto: monto - devuelto, categoriaId: parte.categoriaId, subtipoId: parte.subtipoId, ...(devuelto && { devuelto }) };
+    });
+  });
+}
+
 export function gastosDe(estado, desde, hasta) {
-  const { cuentas, movimientos, planes, config: { tasaRef: tasa } } = estado;
+  const { movimientos, planes, config: { tasaRef: tasa } } = estado;
   const intereses = interesesDe(estado, hasta);
   const compras = new Map(movimientos.filter((m) => m.tipo === 'gasto' && m.planId && cuenta(m)).map((m) => [m.planId, m]));
-  const gastos = movimientos.filter((m) => cuenta(m) && !m.planId && (m.tipo === 'gasto' || intereses.get(m.id) > 0)).map((m) => {
-    const interes = intereses.get(m.id);
-    const { monto, moneda } = costoDe(cuentas, m, interes);
-    const { categoriaId, subtipoId } = interes ? { categoriaId: 'finanzas', subtipoId: 'intereses' } : m;
-    return { m, fecha: dia(m.fecha), monto: aCRC(monto, moneda, tasa), categoriaId, subtipoId };
-  });
+  const gastos = gastosEn(estado, movimientos.filter(({ planId }) => !planId), intereses).map((gasto) => ({ ...gasto, fecha: dia(gasto.m.fecha) }));
   const cuotas = planes.flatMap((plan) => {
     const m = compras.get(plan.id);
     return cuotasDe(plan, 0).map(({ corte, monto }, i) => ({
@@ -41,13 +59,16 @@ export function porCategoria(estado, desde, hasta) {
   };
 }
 
-export function ingresosDe({ cuentas, movimientos, config: { tasaRef: tasa } }, desde, hasta) {
+export function ingresosEn({ cuentas, movimientos = [], config: { tasaRef: tasa } }, lista) {
   const tarjetas = cuentas.filter(({ clase }) => clase === 'credito').map(({ id }) => id);
-  return movimientos.filter((m) => m.tipo === 'ingreso' && cuenta(m) && !tarjetas.includes(m.cuentaId)).map((m) => {
-    const { monto, moneda } = costoDe(cuentas, m);
-    return { m, fecha: m.quincena ?? dia(m.fecha), monto: aCRC(monto, moneda, tasa) };
-  }).filter(({ fecha }) => fecha >= desde && fecha <= hasta);
+  return lista.filter((m) => cuenta(m) && !tarjetas.includes(m.cuentaId) && !gastoDevuelto(movimientos, m))
+    .flatMap(partesDe).filter(({ tipo }) => tipo === 'ingreso').map((m) => {
+      const { monto, moneda } = costoDe(cuentas, m);
+      return { m, fecha: m.quincena ?? dia(m.fecha), monto: aCRC(monto, moneda, tasa) };
+    });
 }
+
+export const ingresosDe = (estado, desde, hasta) => ingresosEn(estado, estado.movimientos).filter(({ fecha }) => fecha >= desde && fecha <= hasta);
 
 export function porQuincena(estado, desde, hasta) {
   const dias = diasDePago(desde, hasta, estado.config.feriados);

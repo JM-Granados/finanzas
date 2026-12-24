@@ -2,7 +2,7 @@ import { activarAvisos } from '../avisos.js';
 import { guardarConexion, leerConexion, llamar, validarConexion } from '../datos.js';
 import { aCopia, cambiosDeCopia, deCopia, entregar, resumenTexto } from '../exportar.js';
 import { tasaDeFlex } from '../movimientos.js';
-import { cuentaDesde, leerMonto, planDesde } from '../registro.js';
+import { cuentaDesde, leerMonto, planDesde, reglasDe } from '../registro.js';
 import { accion, cabeceraHoja, campo, comoTexto, dinero, entrada, fecha, formulario, grupo, h, monto, plegable, renglon, selector, subtitulo } from '../ui.js';
 
 const MONEDAS = [['CRC', 'Colones'], ['USD', 'Dólares']];
@@ -12,6 +12,7 @@ export function ajustes(ctx) {
   const { estado, hoy, guardar, sincronizarAhora, pintar, volver } = ctx;
   const tarjetas = estado.cuentas.filter(({ clase }) => clase === 'credito');
   const { config } = estado;
+  const cuantasReglas = reglasDe(estado).reduce((total, [, lista]) => total + lista.length, 0);
 
   return [
     cabeceraHoja('Ajustes', volver, { icono: 'caret-left', texto: 'Volver' }),
@@ -65,7 +66,9 @@ export function ajustes(ctx) {
       : campo('Dólar en colones', monto('tasa', { value: config.tasaRef && comoTexto(Math.round(config.tasaRef * 100)), placeholder: '0' }), { icono: 'currency-dollar', color: 'verde' }),
     campo('Feriados sin pago (mes-día)', h('textarea', { name: 'feriados', rows: 3, value: config.feriados.join(' ') }), { alto: true }))),
     subtitulo('Categorías y presupuesto'),
-    grupo(renglon({ icono: 'tag', color: 'morado', titulo: 'Categorías', detalle: 'Lo que esperas que entre y salga, por quincena o mes', href: '#categorias' })),
+    grupo(
+      renglon({ icono: 'tag', color: 'morado', titulo: 'Categorías', detalle: 'Lo que esperas que entre y salga, por quincena o mes', href: '#categorias' }),
+      renglon({ icono: 'list-bullets', color: 'azul', titulo: 'Reglas', detalle: 'Tus “Siempre igual”', valor: String(cuantasReglas), href: '#reglas' })),
     subtitulo('Conexión'),
     grupo(renglon(leerConexion()
       ? { icono: 'cloud', color: 'menta', titulo: 'Conectada con tu hoja', detalle: 'La clave está guardada en este teléfono' }

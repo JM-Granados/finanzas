@@ -2,16 +2,16 @@ import { leerConexion } from '../datos.js';
 import { deudasPara, verDeuda } from '../deudas.js';
 import { entra } from '../movimientos.js';
 import {
-  asignarDigitos, clasificar, correoAtrasado, correosRaros, descartarDigitos, digitosSinCuenta, esSinpe, pendientes, personaDe, responderDePaso, responderPrestamo, responderRepetido,
-  sePuedeRecordar,
+  asignarDigitos, clasificar, correoAtrasado, correosRaros, descartarDigitos, digitosSinCuenta, esSinpe, gastosParaDevolver, pendientes, personaDe, responderDePaso, responderPrestamo, responderRepetido,
+  sePuedeDividir, sePuedeRecordar, sugerirDivision,
 } from '../revision.js';
 import {
-  accion, cabecera, campo, diaCercano, dinero, enlace, entrada, formulario, grupo, h, insignia, interruptor, momentoLocal, plegable, renglon, segmentos, subtitulo,
+  accion, cabecera, campo, diaCercano, dinero, enlace, entrada, fichas, formulario, grupo, h, insignia, interruptor, momentoLocal, plegable, renglon, segmentos, subtitulo,
 } from '../ui.js';
-import { eleccionDeCategoria, rotulo, signo } from './comunes.js';
+import { eleccionDeCategoria, eleccionDeGasto, rotulo, signo } from './comunes.js';
 
-const SALE = [['gasto', 'Gasto'], ['de_paso_salida', 'De paso'], ['presto', 'Presté'], ['abono_mio', 'Aboné']];
-const ENTRA = [['ingreso', 'Ingreso'], ['de_paso_entrada', 'De paso'], ['me_prestan', 'Préstamo'], ['abono_recibido', 'Me abonan']];
+export const SALE = [['gasto', 'Gasto'], ['de_paso_salida', 'De paso'], ['presto', 'Presté'], ['abono_mio', 'Aboné']];
+const ENTRA = [['ingreso', 'Ingreso'], ['me_devuelven', 'Me devuelven'], ['de_paso_entrada', 'De paso'], ['me_prestan', 'Préstamo'], ['abono_recibido', 'Me abonan']];
 const PLAZOS = [['', 'No'], ['3', '3'], ['6', '6'], ['12', '12'], ['24', '24']];
 const DE_QUIEN = { presto: '¿A quién le prestaste?', me_prestan: '¿Quién te prestó?', abono_mio: '¿Cuál préstamo pagaste?', abono_recibido: '¿Quién te abonó?' };
 
@@ -74,6 +74,10 @@ function preguntarCuenta({ estado }, { digitos, movimientos }, responder) {
 function preguntar(ctx, { m, pregunta, otro, cuotas }, { fila, responder }) {
   const { estado, hoy } = ctx;
   const masOpciones = enlace('Más opciones', `#editar/${m.id}`);
+  const entro = sugerirDivision(estado, m);
+  const aviso = entro && h('p', { class: 'nota' }, `Antes entraron ${dinero(entro.monto, entro.moneda)} (${diaCercano(entro.fecha.slice(0, 10), hoy)}, ${entro.fecha.slice(11, 16)}) y no han salido.`);
+  const partir = sePuedeDividir(estado, m)
+    && enlace(entro ? `Solo ${dinero(m.monto - entro.monto, m.moneda)} son míos` : pregunta === 'de_paso' ? 'Solo una parte' : 'Dividir en partes', `#dividir/${m.id}`);
   if (pregunta === 'repetido') {
     return [
       subtitulo('¿Es el mismo que anotaste?'),
@@ -95,26 +99,40 @@ function preguntar(ctx, { m, pregunta, otro, cuotas }, { fila, responder }) {
       subtitulo('¿Fue plata de paso?'),
       grupo(fila(m), otro && fila(otro)),
       h('p', { class: 'nota' }, 'De paso: entra y sale por tu cuenta, pero no es ingreso ni gasto tuyo.'),
+      aviso,
       accion('Sí, de paso', () => responder(responderDePaso(m, otro, true)), 'principal'),
+      partir,
       accion('No', () => responder(responderDePaso(m, otro, false))),
     ];
   }
   if (pregunta === 'prestamo') return [subtitulo(DE_QUIEN[m.tipo]), grupo(fila(m)), preguntarPersona(ctx, m, responder), masOpciones];
 
   const categoria = eleccionDeCategoria(estado, m);
+  const gasto = entra(m) && eleccionDeGasto(estado, m, esSinpe(m) ? 'Elige' : 'No está aquí', gastoParecido(estado, m));
+  const tipoDe = ({ tipo = m.tipo, devuelveId }) => (!esSinpe(m) && devuelveId ? 'me_devuelven' : tipo);
   const form = formulario('Guardar', (datos) => responder(clasificar(estado, m, {
-    ...datos, cuotas: Number(datos.cuotas || 0), siempre: datos.siempre === 'on',
+    ...datos, tipo: tipoDe(datos), cuotas: Number(datos.cuotas || 0), siempre: datos.siempre === 'on',
   }, hoy)),
-  esSinpe(m) && segmentos('tipo', entra(m) ? ENTRA : SALE, m.tipo),
+  esSinpe(m) && fichas('tipo', entra(m) ? ENTRA : SALE, m.tipo),
+  gasto && gasto.nodo,
   categoria.nodo,
   cuotas && [h('p', { class: 'nota' }, '¿La pasaste a tasa cero? ¿A cuántas cuotas?'), segmentos('cuotas', PLAZOS, '')],
   sePuedeRecordar(m) && grupo(interruptor(`Siempre igual para ${m.comercio ?? `“${m.concepto}”`}`, 'siempre', Boolean(m.comercio))));
-  form.addEventListener('change', ({ target }) => {
-    if (target.name === 'tipo') categoria.ajustar({ ...m, tipo: target.value });
-  });
-  categoria.ajustar(m);
+  const ajustar = () => {
+    const tipo = tipoDe(Object.fromEntries(new FormData(form)));
+    if (gasto) gasto.nodo.hidden = esSinpe(m) ? tipo !== 'me_devuelven' : !gasto.gastos.length;
+    categoria.ajustar({ ...m, tipo });
+  };
+  form.addEventListener('change', ajustar);
+  ajustar();
   form.classList.add('pregunta');
-  return [subtitulo('¿Qué fue?'), grupo(fila(m)), form, masOpciones];
+  return [subtitulo('¿Qué fue?'), grupo(fila(m)), aviso, entro && partir, form, !entro && partir, masOpciones];
+}
+
+function gastoParecido(estado, m) {
+  if (m.devuelveId || !m.comercio) return m.devuelveId;
+  const [primero] = gastosParaDevolver(estado, m);
+  return primero?.m.comercio === m.comercio ? primero.m.id : undefined;
 }
 
 function preguntarPersona({ estado, hoy }, m, responder) {

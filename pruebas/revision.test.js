@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import { resumen } from '../docs/js/motor.js';
 import { tasaDeFlex } from '../docs/js/movimientos.js';
 import {
-  asignarDigitos, clasificar, correoAtrasado, descartarDigitos, digitosSinCuenta, faltanPorRevisar, pendientes, personaDe, responderDePaso, responderPrestamo, responderRepetido,
-  sePuedeRecordar,
+  asignarDigitos, borrarRegla, clasificar, correoAtrasado, descartarDigitos, digitosSinCuenta, faltanPorRevisar, guardarRegla, pendientes, personaDe, responderDePaso, responderPrestamo, responderRepetido,
+  sePuedeRecordar, tipoDeRegla,
 } from '../docs/js/revision.js';
 
 const HOY = '2026-03-12';
@@ -215,4 +215,22 @@ test('sugiere el nombre que escribiste en el SINPE', () => {
 test('un préstamo perdido no se confunde con un correo del mismo monto', () => {
   const perdido = aMano({ cuentaId: undefined, deudaId: 'ana', fecha: '2026-03-10T08:00' });
   assert.deepEqual(preguntas(hacer([compra({ estado: 'ok' }), perdido])), []);
+});
+
+test('una regla se puede cambiar o borrar sin tocar las demás ni el resto de la configuración', () => {
+  const config = {
+    tasaRef: 500, feriados: [], reglasCategoria: { 'SODA EJEMPLO': { categoriaId: 'comida', subtipoId: 'antojos' }, SUPER: { categoriaId: 'comida' } },
+    palabras: { cesped: { accion: 'gasto', categoriaId: 'casa' } },
+  };
+  const estado = hacer([compra()], { config });
+  const cambiada = guardarRegla(estado, 'reglasCategoria', 'SODA EJEMPLO', { categoriaId: 'salud' });
+  assert.deepEqual(cambiada, { config: [{ ...config, id: 'config', reglasCategoria: { 'SODA EJEMPLO': { categoriaId: 'salud' }, SUPER: { categoriaId: 'comida' } } }] });
+  assert.deepEqual(guardarRegla(estado, 'palabras', 'cesped', { tipo: 'de_paso_salida', categoriaId: 'casa' }).config[0].palabras, { cesped: { accion: 'de_paso' } });
+  assert.throws(() => guardarRegla(estado, 'palabras', 'cesped', { tipo: 'gasto' }), /categoría/);
+  assert.deepEqual(borrarRegla(estado, 'reglasCategoria', 'SODA EJEMPLO'), { config: [{ ...config, id: 'config', reglasCategoria: { SUPER: { categoriaId: 'comida' } } }] });
+});
+
+test('una regla se lee como el tipo de movimiento que produce', () => {
+  assert.deepEqual([{ accion: 'gasto' }, { accion: 'de_paso' }, { accion: 'prestamo' }, { accion: 'pago_prestamo' }, { categoriaId: 'comida' }].map(tipoDeRegla),
+    ['gasto', 'de_paso_salida', 'presto', 'abono_mio', 'gasto']);
 });

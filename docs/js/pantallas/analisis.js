@@ -129,9 +129,9 @@ function detalle({ estado, hoy, volver }, { modo, periodo, hasta }, categoriaId,
     topes && filasDeTipos(estado, periodo, topes, periodo.hasta < hoy),
     topes && suyos.length > 0 && subtitulo('Movimientos'),
     suyos.length > 0
-      ? grupo(suyos.map(({ m, plan, fecha: dia, monto }) => renglon({
+      ? grupo(suyos.map(({ m, plan, fecha: dia, monto, devuelto }) => renglon({
         ...(m ? { ...rotulo(estado, m), href: `#editar/${m.id}` } : { icono: 'coins', color: 'amarillo', titulo: plan.comercio || 'Compra a cuotas' }),
-        detalle: [fecha(dia), plan && `cuota de ${dinero(plan.total, plan.moneda)}`, m?.fijoId && 'pago fijo', m?.estado === 'por_revisar' && 'por revisar'].filter(Boolean).join(' · '),
+        detalle: [fecha(dia), plan && `cuota de ${dinero(plan.total, plan.moneda)}`, m?.fijoId && 'pago fijo', devuelto && `te devolvieron ${dinero(devuelto)}`, m?.estado === 'por_revisar' && 'por revisar'].filter(Boolean).join(' · '),
         valor: dinero(monto),
       })))
       : h('p', { class: 'nota' }, 'No hay gastos aquí.'),

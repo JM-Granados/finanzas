@@ -1,6 +1,9 @@
+import { gastosDe } from './analisis.js';
 import { esPrestamo } from './deudas.js';
-import { entra } from './movimientos.js';
-import { movimientoDesde, prestamoDesde } from './registro.js';
+import { aCRC, formato } from './dinero.js';
+import { sumarDias } from './fechas.js';
+import { costoDe, entra, partesDe } from './movimientos.js';
+import { movimientoDesde, prestamoDesde, tiposDeParte } from './registro.js';
 
 const DIA = 24 * 60 * 60 * 1000;
 const DOS_HORAS = 2 * 60 * 60 * 1000;
@@ -108,6 +111,61 @@ export function responderDePaso(m, otro, si) {
   };
 }
 
+export function sePuedeDividir(estado, m) {
+  const cuenta = cuentaDe(estado, m.cuentaId);
+  return Boolean(cuenta) && !m.planId && ['gasto', 'ingreso', 'de_paso_salida', 'de_paso_entrada'].includes(m.tipo) && (cuenta.clase === 'debito' || !entra(m));
+}
+
+export function sugerirDivision({ movimientos }, m) {
+  if (entra(m) || !esSinpe(m)) return undefined;
+  const pasaron = (antes, despues) => instante(despues) - instante(antes);
+  const yaSalio = (otro) => movimientos.some((salida) => salida !== m && salida.estado !== 'ignorado' && !entra(salida)
+    && pasaron(otro, salida) >= 0 && pasaron(otro, salida) <= DIA && partesDe(salida).some((parte) => mismoMonto(parte, otro)));
+  return movimientos
+    .filter((otro) => otro.cuentaId && (otro.tipo === 'de_paso_entrada' || (otro.tipo === 'ingreso' && otro.estado === 'por_revisar')) && otro.estado !== 'ignorado'
+      && otro.moneda === m.moneda && otro.monto < m.monto && pasaron(otro, m) >= 0 && pasaron(otro, m) <= DIA && !yaSalio(otro))
+    .sort((a, b) => b.fecha.localeCompare(a.fecha))[0];
+}
+
+export function dividir(estado, m, partes, hoy) {
+  const exigir = (condicion, mensaje) => { if (!condicion) throw new Error(mensaje); };
+  const tipo = entra(m) ? 'ingreso' : 'gasto';
+  const resta = m.monto - partes.reduce((total, { monto }) => total + monto, 0);
+  exigir(sePuedeDividir(estado, m), 'Este movimiento no se puede dividir. Las compras a cuotas y las devoluciones de la tarjeta van enteras.');
+  exigir(partes.length > 1, 'Hacen falta al menos dos partes.');
+  exigir(partes.every(({ monto }) => monto > 0), 'Cada parte lleva un monto mayor que cero.');
+  exigir(partes.every((parte) => tiposDeParte(tipo).includes(parte.tipo)), `Cada parte es ${tipo} o De paso.`);
+  exigir(partes.every((parte) => parte.tipo !== tipo || parte.categoriaId), 'Elige la categoría de cada parte.');
+  exigir(!resta, `${resta > 0 ? 'Faltan' : 'Sobran'} ${formato(Math.abs(resta), m.moneda)} por repartir.`);
+  const cambios = movimientoDesde(estado, { ...m, tipo, categoriaId: undefined, subtipoId: undefined, devuelveId: undefined, partes }, hoy);
+  const entro = sugerirDivision(estado, m);
+  if (entro && partes.some((parte) => esDePaso(parte) && parte.monto === entro.monto)) {
+    const { categoriaId, subtipoId, ...resto } = entro;
+    cambios.movimientos.push({ ...resto, tipo: 'de_paso_entrada', estado: 'ok', editado: true });
+  }
+  return cambios;
+}
+
+export function quitarDivision({ partes, ...m }) {
+  return { movimientos: [{ ...m, estado: 'por_revisar', editado: true }] };
+}
+
+export function gastosParaDevolver(estado, m) {
+  const { cuentas, config: { tasaRef } } = estado;
+  if (m.moneda !== 'CRC' && !tasaRef) return [];
+  const enColones = (otro) => tasaRef || costoDe(cuentas, otro).moneda === 'CRC';
+  const hasta = m.fecha.slice(0, 10);
+  const movimientos = estado.movimientos.filter((otro) => otro.id !== m.id && enColones(otro));
+  const gastos = gastosDe({ ...estado, movimientos, planes: [] }, sumarDias(hasta, -90), hasta).filter((gasto) => gasto.m.tipo === 'gasto' && !gasto.m.deudaId);
+  const porMovimiento = Map.groupBy(gastos, (gasto) => gasto.m.id);
+  const minimo = aCRC(m.monto, m.moneda, tasaRef);
+  const mismoComercio = (gasto) => Number(Boolean(m.comercio) && gasto.m.comercio === m.comercio);
+  return movimientos
+    .map((otro) => ({ m: otro, queda: (porMovimiento.get(otro.id) ?? []).reduce((total, { monto }) => total + monto, 0) }))
+    .filter(({ m: { id }, queda }) => porMovimiento.has(id) && (queda >= minimo || id === m.devuelveId))
+    .sort((a, b) => mismoComercio(b) - mismoComercio(a) || b.m.fecha.localeCompare(a.m.fecha));
+}
+
 export const personaDe = ({ concepto = '' }) => concepto.split(/\s+/)
   .filter((palabra) => !/^(pago|abono|pr[eé]stamo|de|del|a|para)$/i.test(palabra)).join(' ');
 
@@ -117,25 +175,36 @@ export function responderPrestamo(estado, m, respuesta) {
 
 export const sePuedeRecordar = (m) => Boolean(!entra(m) && (m.comercio || (esSinpe(m) && m.concepto)));
 
-export function clasificar(estado, m, { tipo = m.tipo, categoriaId, subtipoId, cuotas, siempre }, hoy) {
-  const conCategoria = ['gasto', 'ingreso'].includes(tipo);
+export function clasificar(estado, m, { tipo: elegido = m.tipo, categoriaId, subtipoId, devuelveId, cuotas, siempre }, hoy) {
+  const devuelve = elegido === 'me_devuelven';
+  if (devuelve && !devuelveId) throw new Error('Elige el gasto que te devuelven.');
+  const tipo = devuelve ? 'ingreso' : elegido;
+  const conCategoria = !devuelve && ['gasto', 'ingreso'].includes(tipo);
   if (conCategoria && !categoriaId) throw new Error('Elige una categoría.');
   const categoria = conCategoria ? { categoriaId, ...(subtipoId && { subtipoId }) } : {};
   const resolver = (movimiento, extra) => movimientoDesde(estado, {
-    ...movimiento, categoriaId: undefined, subtipoId: undefined, tipo, ...categoria, ...extra,
+    ...movimiento, categoriaId: undefined, subtipoId: undefined, devuelveId: devuelve ? devuelveId : undefined, tipo, ...categoria, ...extra,
   }, hoy);
   const cambios = resolver(m, { cuotas });
   if (!siempre || !sePuedeRecordar(m)) return cambios;
+  Object.assign(cambios, guardarRegla(estado, m.comercio ? 'reglasCategoria' : 'palabras', m.comercio ?? m.concepto, { tipo, ...categoria }));
   if (m.comercio) {
-    cambios.config = [conRegla(estado, 'reglasCategoria', m.comercio, categoria)];
     const iguales = pendientes(estado).filter((p) => p.m !== m && p.pregunta === 'clasificar' && !p.cuotas && p.m.comercio === m.comercio);
     cambios.movimientos.push(...iguales.flatMap((p) => resolver(p.m).movimientos));
-  } else {
-    cambios.config = [conRegla(estado, 'palabras', m.concepto, { accion: ACCIONES[tipo], ...categoria })];
   }
   return cambios;
 }
 
-function conRegla({ config }, tabla, nombre, regla) {
-  return { ...config, id: 'config', [tabla]: { ...config[tabla], [nombre]: regla } };
+export const tipoDeRegla = ({ accion = 'gasto' }) => Object.keys(ACCIONES).find((tipo) => ACCIONES[tipo] === accion);
+
+export function guardarRegla({ config }, tabla, nombre, { tipo = 'gasto', categoriaId, subtipoId }) {
+  if (tipo === 'gasto' && !categoriaId) throw new Error('Elige una categoría.');
+  const categoria = tipo === 'gasto' ? { categoriaId, ...(subtipoId && { subtipoId }) } : {};
+  const regla = tabla === 'palabras' ? { accion: ACCIONES[tipo], ...categoria } : categoria;
+  return { config: [{ ...config, id: 'config', [tabla]: { ...config[tabla], [nombre]: regla } }] };
+}
+
+export function borrarRegla({ config }, tabla, nombre) {
+  const { [nombre]: borrada, ...resto } = config[tabla];
+  return { config: [{ ...config, id: 'config', [tabla]: resto }] };
 }

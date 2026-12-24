@@ -4,7 +4,7 @@ import { enOrden, totales, verDeuda } from './deudas.js';
 import { formato } from './dinero.js';
 import { sumarMeses } from './fechas.js';
 import { resumen, saldoBanco } from './motor.js';
-import { entra } from './movimientos.js';
+import { entra, gastoDevuelto, partesDe } from './movimientos.js';
 import { nombreDeTipo } from './pantallas/comunes.js';
 import { elegirPeriodo } from './periodos.js';
 import { presupuestos } from './presupuesto.js';
@@ -21,6 +21,7 @@ const GUIA = [
   'En el gasto por categoría, una compra a tasa cero cuenta solo por la cuota de ese mes.',
   'El tope es mi presupuesto de esta quincena, de un día de pago al siguiente. Las deudas y los pagos fijos no lo gastan, salvo los de una vez al mes.',
   'De paso es dinero que entra y sale sin ser mío: no es gasto ni ingreso.',
+  'Una devolución baja el gasto que me devolvieron: no es ingreso. Un movimiento dividido sale en una fila por cada parte.',
   'Comprometido es lo que ya debo separar para la tarjeta y para los pagos que vencen antes de la próxima quincena.',
   'Sin riesgo es lo que puedo gastar contando las quincenas que faltan y lo que vence antes.',
   'En la lista, "sin cuenta" no mueve ningún saldo y "por revisar" todavía no está confirmado.',
@@ -39,10 +40,11 @@ export function aCSV({ cuentas, movimientos, categorias, deudas }) {
   const filas = movimientos
     .filter(({ estado }) => estado !== 'ignorado')
     .sort((a, b) => a.fecha.localeCompare(b.fecha))
+    .flatMap(partesDe)
     .map((m) => {
       const categoria = buscar(categoriasDe(categorias), m.categoriaId);
       return [
-        m.fecha.replace('T', ' '), nombreDeTipo(m.tipo), m.cuentaId ? (entra(m) ? 'entra' : 'sale') : 'sin cuenta',
+        m.fecha.replace('T', ' '), gastoDevuelto(movimientos, m) ? 'Devolución' : nombreDeTipo(m.tipo), m.cuentaId ? (entra(m) ? 'entra' : 'sale') : 'sin cuenta',
         enCSV(m.monto), m.moneda, enCSV(m.montoCuenta), libre(buscar(cuentas, m.cuentaId)?.nombre), libre(buscar(cuentas, m.destinoId)?.nombre),
         enCSV(m.montoDestino), m.monedaDestino, libre(categoria?.nombre), libre(categoria && buscar(categoria.subtipos, m.subtipoId)?.nombre),
         libre(m.comercio), libre(m.descripcion || m.concepto), libre(buscar(deudas, m.deudaId)?.persona),

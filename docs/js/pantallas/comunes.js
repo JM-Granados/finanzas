@@ -1,13 +1,14 @@
+import { gastosEn, ingresosEn } from '../analisis.js';
 import { quincenasPendientes } from '../cuadre.js';
 import { fijosPendientes, saltar, usarApartado } from '../deudas.js';
-import { aCRC } from '../dinero.js';
-import { costoDe, entra } from '../movimientos.js';
+import { costoDe, entra, gastoDevuelto } from '../movimientos.js';
 import { INGRESOS } from '../presupuesto.js';
 import { categoriasDe, pagarFijo, quincenaConfirmada } from '../registro.js';
-import { correoAtrasado, esSinpe, faltanPorRevisar } from '../revision.js';
-import { accion, dinero, enlace, fecha, fichas, grupo, h, momentoLocal, plegable, renglon, rueda, segmentos } from '../ui.js';
+import { correoAtrasado, esSinpe, faltanPorRevisar, gastosParaDevolver } from '../revision.js';
+import { accion, campo, dinero, enlace, fecha, fichas, grupo, h, momentoLocal, plegable, renglon, rueda, segmentos, selector } from '../ui.js';
 
 const SIN_ICONO = ['tag', 'gris'];
+const DIVIDIDO = ['scissors', 'morado'];
 const POR_CATEGORIA = {
   transporte: ['car', 'azul'],
   comida: ['fork-knife', 'naranja'],
@@ -112,29 +113,50 @@ export function eleccionDeCategoria({ cuentas, categorias }, { categoriaId, subt
   };
 }
 
-export function rotulo({ cuentas, categorias, deudas = [] }, m) {
+export function eleccionDeGasto(estado, m, vacio, elegido = m.devuelveId) {
+  const gastos = gastosParaDevolver(estado, m);
+  const opciones = gastos.map(({ m: gasto }) => [gasto.id, `${rotulo(estado, gasto).titulo} · ${dinero(gasto.monto, gasto.moneda)} · ${fecha(gasto.fecha)}`]);
+  return {
+    gastos,
+    nodo: gastos.length ? grupo(campo('¿Cuál gasto te devuelven?', selector('devuelveId', [['', vacio], ...opciones], elegido), { alto: true }))
+      : h('p', { class: 'nota' }, 'No hay un gasto de los últimos tres meses donde quepa ese monto.'),
+  };
+}
+
+function divisionDe({ tipo, monto, moneda, partes }) {
+  const tuyo = partes.reduce((total, parte) => total + (parte.tipo === tipo ? parte.monto : 0), 0);
+  return `Dividido en ${partes.length}${tuyo < monto ? `, ${dinero(tuyo, moneda)} tuyos` : ''}`;
+}
+
+export function rotulo(estado, m) {
+  const { cuentas, categorias, deudas = [], movimientos = [] } = estado;
   const cuenta = cuentas.find(({ id }) => id === m.cuentaId);
   const destino = m.tipo === 'traslado' && cuentas.find(({ id }) => id === m.destinoId);
   const categoria = categoriasDe(categorias).find(({ id }) => id === m.categoriaId);
   const subtipo = categoria?.subtipos.find(({ id }) => id === m.subtipoId);
-  const tipo = destino ? `${destino.clase === 'credito' ? 'Pago de' : 'Traslado a'} ${destino.nombre}` : nombreDe(m);
+  const devuelto = gastoDevuelto(movimientos, m);
+  const tipo = devuelto ? `Devolución de ${rotulo(estado, devuelto).titulo}`
+    : destino ? `${destino.clase === 'credito' ? 'Pago de' : 'Traslado a'} ${destino.nombre}` : nombreDe(m);
   const persona = deudas.find(({ id }) => id === m.deudaId)?.persona;
   const [titulo, ...resto] = new Set([persona, m.comercio, m.descripcion, subtipo?.nombre, categoria?.nombre ?? tipo].filter(Boolean));
-  const [icono, color] = categoria ? iconoDeCategoria(categoria) : POR_TIPO[m.tipo]?.slice(1) ?? SIN_ICONO;
-  const detalle = [...resto.reverse(), cuenta?.nombre, m.estado === 'por_revisar' && 'por revisar', m.estado === 'ignorado' && 'ignorado'];
+  const [icono, color] = m.partes ? DIVIDIDO : categoria ? iconoDeCategoria(categoria) : POR_TIPO[m.tipo]?.slice(1) ?? SIN_ICONO;
+  const detalle = [m.partes && divisionDe(m), ...resto.reverse(), cuenta?.nombre, m.estado === 'por_revisar' && 'por revisar', m.estado === 'ignorado' && 'ignorado'];
   return { titulo, detalle: detalle.filter(Boolean).join(' · '), icono, color };
 }
 
-export function gastoDelDia({ cuentas, config }, movimientos, intereses = new Map()) {
-  let total = 0;
-  for (const m of movimientos) {
-    const interes = intereses.get(m.id);
-    if ((m.tipo !== 'gasto' && !interes) || m.estado === 'ignorado') continue;
-    const { monto, moneda } = costoDe(cuentas, m, interes);
-    if (moneda !== 'CRC' && !config.tasaRef) return null;
-    total += aCRC(monto, moneda, config.tasaRef);
-  }
-  return total;
+const sumaDe = (lista, categoria) => lista.reduce((total, { m, monto, categoriaId = m.categoriaId }) => total + (!categoria || categoriaId === categoria ? monto : 0), 0);
+
+export function gastoDelDia(estado, movimientos, intereses = new Map(), categoria) {
+  const gastos = movimientos.filter((m) => m.estado !== 'ignorado' && (m.tipo === 'gasto' || intereses.get(m.id) > 0));
+  const moneda = (m) => (intereses.get(m.id) > 0 ? m : costoDe(estado.cuentas, m)).moneda;
+  if (!estado.config.tasaRef && gastos.some((m) => moneda(m) !== 'CRC')) return null;
+  return sumaDe(gastosEn(estado, gastos, intereses), categoria);
+}
+
+export function ingresoDe(estado, movimientos, categoria) {
+  const ingresos = movimientos.filter(({ tipo, estado: cual }) => tipo === 'ingreso' && cual !== 'ignorado');
+  if (!estado.config.tasaRef && ingresos.some((m) => costoDe(estado.cuentas, m).moneda !== 'CRC')) return null;
+  return sumaDe(ingresosEn(estado, ingresos), categoria);
 }
 
 export function resumenDeCorreos(estado, conectada) {
@@ -154,12 +176,17 @@ export function resumenDeCorreos(estado, conectada) {
   };
 }
 
-export const filaDeMovimiento = (estado, m) => renglon({
-  ...rotulo(estado, m),
-  href: `#editar/${m.id}`,
-  valor: `${signo(m)}${dinero(m.monto, m.moneda)}`,
-  clase: entra(m) ? 'entra' : '',
-});
+export function filaDeMovimiento(estado, m) {
+  const { detalle, ...resto } = rotulo(estado, m);
+  const conDevolucion = m.tipo === 'gasto' && estado.movimientos.some((otro) => otro.devuelveId === m.id && gastoDevuelto([m], otro));
+  return renglon({
+    ...resto,
+    detalle: conDevolucion ? `${detalle} · con devolución` : detalle,
+    href: `#editar/${m.id}`,
+    valor: `${signo(m)}${dinero(m.monto, m.moneda)}`,
+    clase: entra(m) ? 'entra' : '',
+  });
+}
 
 export const avisosDeQuincena = ({ estado, hoy, momento, guardar }) => quincenasPendientes(estado, hoy).map((dia) => grupo(
   renglon({

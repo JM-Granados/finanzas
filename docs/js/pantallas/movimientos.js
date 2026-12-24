@@ -1,37 +1,105 @@
 import { deudasPara, esPrestamo, interesesDe, verDeuda } from '../deudas.js';
-import { borrarMovimiento, leerMonto, movimientoDesde, pagarFijo, prestamoDesde } from '../registro.js';
-import { personaDe } from '../revision.js';
+import { partesDe } from '../movimientos.js';
+import { periodosDe } from '../periodos.js';
+import { borrarMovimiento, categoriasDe, leerMonto, movimientoDesde, pagarFijo, prestamoDesde } from '../registro.js';
+import { personaDe, sePuedeDividir } from '../revision.js';
 import {
-  accion, cabecera, cabeceraHoja, campo, comoTexto, diaCercano, dinero, entrada, formulario, grupo, h, interruptor, monto, renglon, segmentos, selector, subtitulo,
+  accion, cabecera, cabeceraHoja, campo, comoTexto, diaCercano, dinero, enlace, entrada, formulario, grupo, h, interruptor, monto, plegable, renglon, segmentos, selector, subtitulo,
 } from '../ui.js';
-import { eleccionDeCategoria, filaDeMovimiento, gastoDelDia, nombreDeTipo, rotulo } from './comunes.js';
+import {
+  eleccionDeCategoria, eleccionDeGasto, filaDeMovimiento, gastoDelDia, ingresoDe, modoDePeriodo, nombreDePeriodo, nombreDeTipo, rotulo,
+} from './comunes.js';
 
 const TIPOS = [['gasto', 'Gasto'], ['ingreso', 'Ingreso'], ['traslado', 'Traslado'], ['de_paso', 'De paso']];
 const SENTIDOS = [['de_paso_entrada', 'Entra'], ['de_paso_salida', 'Sale']];
 
-export function movimientos({ estado, hoy }) {
+const PAGINA = 100;
+const SIN_FILTROS = { buscar: '', periodo: '', categoria: '', cuenta: '', limite: PAGINA };
+let vista = SIN_FILTROS;
+
+export function movimientos({ estado, hoy, pintar: repintar }) {
   const lista = h('div', null);
   const intereses = interesesDe(estado, hoy);
-  const pintar = (buscado) => {
-    const texto = buscado.trim().toLowerCase();
+  const modo = modoDePeriodo();
+  const periodos = periodosDe(estado, modo, hoy).reverse();
+  const opciones = {
+    periodo: periodos.map((periodo) => [periodo.id, nombreDePeriodo(modo, periodo)]),
+    categoria: categoriasDe(estado.categorias).map(({ id, nombre }) => [id, nombre]),
+    cuenta: estado.cuentas.map(({ id, nombre }) => [id, nombre]),
+  };
+  const elegida = (cual) => opciones[cual].find(([id]) => id === vista[cual]);
+
+  const enCategoria = (m, categoria) => {
+    const interes = intereses.get(m.id);
+    if (interes > 0) return categoria === 'finanzas' ? [{ ...m, monto: interes, descripcion: 'Intereses' }] : [];
+    return partesDe(m).filter(({ categoriaId }) => categoriaId === categoria);
+  };
+
+  const pintar = () => {
+    const texto = vista.buscar.trim().toLowerCase();
+    const periodo = elegida('periodo') && periodos.find(({ id }) => id === vista.periodo);
+    const [categoria] = elegida('categoria') ?? [];
+    const [cuenta] = elegida('cuenta') ?? [];
+    const filtrado = [periodo, categoria, cuenta].some(Boolean);
     const encontrados = estado.movimientos
       .filter((m) => {
         if (!texto && m.estado === 'ignorado') return false;
-        const { titulo, detalle } = rotulo(estado, m);
-        return `${titulo} ${detalle}`.toLowerCase().includes(texto);
+        const dia = m.quincena ?? m.fecha.slice(0, 10);
+        if (periodo && (dia < periodo.desde || dia > periodo.hasta)) return false;
+        if (cuenta && m.cuentaId !== cuenta && m.destinoId !== cuenta) return false;
+        if (categoria && !enCategoria(m, categoria).length) return false;
+        return !texto || (m.partes ? [m, ...partesDe(m)] : [m]).some((parte) => {
+          const { titulo, detalle } = rotulo(estado, parte);
+          return `${titulo} ${detalle}`.toLowerCase().includes(texto);
+        });
       })
       .sort((a, b) => b.fecha.localeCompare(a.fecha));
-    const dias = Map.groupBy(encontrados.slice(0, 100), (m) => m.fecha.slice(0, 10));
-    lista.replaceChildren(...[...dias].flatMap(([dia, delDia]) => {
-      const gastado = gastoDelDia(estado, encontrados.filter((m) => m.fecha.startsWith(dia)), intereses);
-      return [subtitulo(diaCercano(dia, hoy), gastado > 0 && h('span', null, dinero(gastado))), grupo(delDia.map((m) => filaDeMovimiento(estado, m)))];
-    }));
-    if (!encontrados.length) {
-      lista.append(h('p', { class: 'nota' }, texto ? 'Nada coincide con esa búsqueda.' : 'Todavía no hay movimientos. Toca + para anotar el primero.'));
-    }
+    const dias = Map.groupBy(encontrados.slice(0, vista.limite), (m) => m.fecha.slice(0, 10));
+    const faltan = encontrados.length - vista.limite;
+    const totales = [['Gastos', gastoDelDia(estado, encontrados, intereses, categoria), ''], ['Ingresos', ingresoDe(estado, encontrados, categoria), 'entra']].filter(([, total]) => total > 0);
+    filtros.querySelector('summary small').textContent = ['periodo', 'categoria', 'cuenta'].map((cual) => elegida(cual)?.[1]).filter(Boolean).join(' · ') || 'Por fechas, categoría o cuenta';
+    quitar.hidden = !filtrado;
+    lista.replaceChildren(...[
+      (filtrado || texto) && encontrados.length > 0 && [
+        subtitulo(encontrados.length === 1 ? '1 movimiento' : `${encontrados.length} movimientos`),
+        totales.length > 0 && grupo(totales.map(([titulo, total, clase]) => renglon({ titulo, valor: dinero(total), clase }))),
+      ],
+      [...dias].map(([dia, delDia]) => {
+        const gastado = gastoDelDia(estado, encontrados.filter((m) => m.fecha.startsWith(dia)), intereses, categoria);
+        return [
+          subtitulo(diaCercano(dia, hoy), gastado > 0 && h('span', null, dinero(gastado))),
+          grupo(delDia.flatMap((m) => (categoria ? enCategoria(m, categoria) : [m])).map((m) => filaDeMovimiento(estado, m))),
+        ];
+      }),
+      faltan > 0 && accion(`Mostrar más (quedan ${faltan})`, () => cambiar({ limite: vista.limite + PAGINA })),
+      !encontrados.length && h('p', { class: 'nota' }, filtrado || texto ? 'Nada coincide con lo que buscas.' : 'Todavía no hay movimientos. Toca + para anotar el primero.'),
+    ].flat(Infinity).filter(Boolean));
   };
-  pintar('');
-  return [cabecera('Movimientos'), entrada('buscar', { type: 'search', placeholder: 'Buscar', 'aria-label': 'Buscar', oninput: (e) => pintar(e.target.value) }), lista];
+  const cambiar = (cambios) => {
+    vista = { ...vista, limite: PAGINA, ...cambios };
+    pintar();
+  };
+
+  const elegir = (etiqueta, cual, todo, aspecto) => campo(etiqueta, selector(cual, [['', todo], ...opciones[cual]], elegida(cual)?.[0], {
+    onchange: ({ target }) => cambiar({ [cual]: target.value }),
+  }), aspecto);
+  const quitar = accion('Quitar filtros', () => {
+    vista = { ...SIN_FILTROS, buscar: vista.buscar };
+    repintar();
+  });
+  const filtros = plegable({ icono: 'list-bullets', color: 'azul', titulo: 'Filtrar', detalle: ' ' },
+    grupo(
+      elegir('Fechas', 'periodo', 'Todas', { icono: 'calendar-blank', color: 'menta' }),
+      elegir('Categoría', 'categoria', 'Todas', { icono: 'tag', color: 'morado' }),
+      elegir('Cuenta', 'cuenta', 'Todas', { icono: 'credit-card', color: 'azul' })),
+    quitar);
+  pintar();
+  return [
+    cabecera('Movimientos'),
+    entrada('buscar', { type: 'search', placeholder: 'Buscar', 'aria-label': 'Buscar', value: vista.buscar, oninput: ({ target }) => cambiar({ buscar: target.value }) }),
+    grupo(filtros),
+    lista,
+  ];
 }
 
 function valoresDe(estado, m) {
@@ -78,6 +146,8 @@ function camposDePrestamo(estado, m) {
   };
 }
 
+const loDeCadaParte = (estado, { partes, moneda }) => partes.map((parte) => `${dinero(parte.monto, moneda)} ${rotulo(estado, parte).titulo}`).join(', ');
+
 const tituloNuevo = (tipo, fijo, extra) => {
   if (fijo) return `Pago de ${fijo.nombre}`;
   if (extra) return 'Abono extra';
@@ -108,6 +178,7 @@ export function editor(ctx, { id, destinoId, moneda: monedaInicial, total, tipo,
 
   const sentido = segmentos('sentido', SENTIDOS, dePaso ? m.tipo : 'de_paso_entrada');
   const categoria = eleccionDeCategoria(estado, m);
+  const gasto = previo && eleccionDeGasto(estado, m, 'Ninguno');
   const destino = campo('Hacia', selector('destinoId', cuentas, m.destinoId), { icono: 'arrows-left-right', color: 'azul' });
   const abono = campo('Abono a tasa cero', selector('planId', [['', 'No'],
     ...estado.planes.map((p) => [p.id, p.comercio || 'Compra a cuotas'])], m.planId), { icono: 'coins', color: 'amarillo' });
@@ -115,6 +186,7 @@ export function editor(ctx, { id, destinoId, moneda: monedaInicial, total, tipo,
   const prestamo = esPrestamo(m) && camposDePrestamo(estado, m);
   const cuotas = campo('Cuotas tasa cero', entrada('cuotas', { inputmode: 'numeric', placeholder: 'No' }), { icono: 'coins', color: 'amarillo' });
 
+  const devuelveA = (datos) => (gasto && !gasto.nodo.hidden && datos.devuelveId) || undefined;
   const medir = (form) => form.elements.monto.classList.toggle('larga', form.elements.monto.value.length > 9);
   const ajustar = (form) => {
     medir(form);
@@ -124,7 +196,8 @@ export function editor(ctx, { id, destinoId, moneda: monedaInicial, total, tipo,
     const traslado = datos.tipo === 'traslado';
     sentido.hidden = datos.tipo !== 'de_paso';
     if (prestamo) prestamo.ajustar(esPrestamo(datos));
-    categoria.ajustar(datos);
+    if (gasto) gasto.nodo.hidden = datos.tipo !== 'ingreso' || !gasto.gastos.length || Boolean(m.partes);
+    categoria.ajustar({ ...datos, ...((m.partes || devuelveA(datos)) && { tipo: undefined }) });
     destino.hidden = !traslado;
     abono.hidden = !traslado || hacia?.clase !== 'credito' || !estado.planes.length;
     cuotas.hidden = datos.tipo !== 'gasto' || cuenta?.clase !== 'credito' || (Boolean(previo) && previo.estado !== 'por_revisar');
@@ -140,6 +213,7 @@ export function editor(ctx, { id, destinoId, moneda: monedaInicial, total, tipo,
       tipo: tipoDe(datos),
       id: previo?.id,
       monto: leerMonto(datos.monto),
+      devuelveId: devuelveA(datos),
       montoCuenta: !cobrado.hidden && datos.montoCuenta?.trim() ? leerMonto(datos.montoCuenta) : undefined,
       categoriaId: categoria.nodo.hidden ? undefined : datos.categoriaId,
       subtipoId: categoria.nodo.hidden ? undefined : datos.subtipoId,
@@ -154,11 +228,13 @@ export function editor(ctx, { id, destinoId, moneda: monedaInicial, total, tipo,
     await guardar(cambios);
     volver();
   },
-  !previo && (prestamo || fijo) ? h('input', { type: 'hidden', name: 'tipo', value: m.tipo }) : segmentos('tipo', tipos, dePaso ? 'de_paso' : m.tipo),
+  m.partes || (!previo && (prestamo || fijo)) ? h('input', { type: 'hidden', name: 'tipo', value: m.tipo }) : segmentos('tipo', tipos, dePaso ? 'de_paso' : m.tipo),
   sentido,
   monto('monto', { class: 'gigante', value: comoTexto(m.monto), required: true, autofocus: !previo, placeholder: '0', 'aria-label': 'Monto' }),
   segmentos('moneda', [['CRC', '₡'], ['USD', '$']], m.moneda, 'monedas'),
   categoria.nodo,
+  gasto && gasto.nodo,
+  m.partes && grupo(renglon({ icono: 'scissors', color: 'morado', titulo: `Dividido en ${m.partes.length} partes`, detalle: loDeCadaParte(estado, m), href: `#dividir/${m.id}` })),
   grupo(
     campo('Cuenta', selector('cuentaId', cuentas, m.cuentaId), { icono: 'credit-card', color: 'azul' }),
     destino, abono, prestamo && prestamo.nodo, cobrado, cuotas,
@@ -172,6 +248,7 @@ export function editor(ctx, { id, destinoId, moneda: monedaInicial, total, tipo,
   return [
     cabeza,
     form,
+    previo && !m.partes && sePuedeDividir(estado, previo) && enlace('Dividir en partes', `#dividir/${m.id}`),
     previo && botonDeEliminar(ctx, previo),
   ];
 }

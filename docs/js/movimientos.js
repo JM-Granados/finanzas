@@ -7,8 +7,25 @@ const SIGNO = {
 
 export const entra = ({ tipo }) => SIGNO[tipo] > 0;
 
-export function costoDe(cuentas, m, interes) {
-  if (interes) return { monto: interes, moneda: m.moneda };
+export function partesDe(m) {
+  if (!m.partes) return [m];
+  const { partes, categoriaId, subtipoId, montoCuenta, ...resto } = m;
+  const cobrado = (repartido) => Math.round((montoCuenta * repartido) / m.monto);
+  let repartido = 0;
+  return partes.map((parte) => {
+    const previo = repartido;
+    repartido += parte.monto;
+    return { ...resto, ...parte, ...(montoCuenta && { montoCuenta: cobrado(repartido) - cobrado(previo) }) };
+  });
+}
+
+export function gastoDevuelto(movimientos, { tipo, devuelveId }) {
+  if (tipo !== 'ingreso' || !devuelveId) return undefined;
+  return movimientos.find((otro) => otro.id === devuelveId && otro.tipo === 'gasto' && otro.estado !== 'ignorado' && !otro.planId
+    && partesDe(otro).some((parte) => parte.tipo === 'gasto'));
+}
+
+export function costoDe(cuentas, m) {
   if (m.montoCuenta) return { monto: m.montoCuenta, moneda: cuentas.find(({ id }) => id === m.cuentaId).moneda };
   return { monto: m.monto, moneda: m.moneda };
 }

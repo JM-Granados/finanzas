@@ -32,6 +32,9 @@ function exigir(condicion, mensaje) {
 
 const sinVacios = (objeto) => Object.fromEntries(Object.entries(objeto).filter(([, valor]) => valor !== undefined && valor !== ''));
 
+const DE_PASO = { gasto: 'de_paso_salida', ingreso: 'de_paso_entrada' };
+export const tiposDeParte = (tipo) => [tipo, DE_PASO[tipo]];
+
 export function movimientoDesde(estado, datos, hoy) {
   const { tipo, fecha, monto, moneda, cuentaId, destinoId, montoCuenta, categoriaId, subtipoId, descripcion, cuotas, planId } = datos;
   const cuenta = estado.cuentas.find(({ id }) => id === cuentaId);
@@ -39,6 +42,9 @@ export function movimientoDesde(estado, datos, hoy) {
   exigir(monto > 0, 'Escribe un monto mayor que cero.');
   exigir(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(fecha), 'Elige la fecha.');
   const previo = estado.movimientos.find(({ id }) => id === datos.id) ?? {};
+  const { partes, devuelveId } = { ...previo, ...datos };
+  exigir(!partes || (partes.every((parte) => tiposDeParte(tipo).includes(parte.tipo)) && partes.reduce((total, parte) => total + parte.monto, 0) === monto),
+    'Este movimiento está dividido. Quita la división para cambiar el monto o el tipo.');
   const mismaCompra = previo.cuentaId === cuentaId && previo.fecha?.slice(0, 10) === fecha.slice(0, 10);
   const movimiento = {
     id: previo.id ?? crypto.randomUUID(),
@@ -50,6 +56,8 @@ export function movimientoDesde(estado, datos, hoy) {
     interes: esPrestamo({ tipo }) ? previo.interes : undefined,
     extra: esPrestamo({ tipo }) && datos.extra ? true : undefined,
     fijoId: previo.fijoId,
+    partes,
+    devuelveId: tipo === 'ingreso' ? devuelveId : undefined,
     corte: mismaCompra ? previo.corte : undefined,
     fechaCargo: mismaCompra ? previo.fechaCargo : undefined,
     editado: previo.id ? true : undefined,
@@ -278,10 +286,12 @@ export function guardarCategoria({ categorias }, nueva) {
 
 export const seUsaAlLeerCorreos = (id) => ['transporte', 'comida', 'finanzas', 'ingresos'].includes(id);
 
-const reglasDe = ({ config }) => ['reglasCategoria', 'palabras'].filter((tabla) => config[tabla]).map((tabla) => [tabla, Object.entries(config[tabla])]);
+export const reglasDe = ({ config }) => ['reglasCategoria', 'palabras'].filter((tabla) => config[tabla]).map((tabla) => [tabla, Object.entries(config[tabla])]);
+
+const usaCategoria = ({ categoriaId, partes = [] }, id) => categoriaId === id || partes.some((parte) => parte.categoriaId === id);
 
 export const usosDeCategoria = (estado, id) => [...estado.movimientos, ...reglasDe(estado).flatMap(([, reglas]) => reglas.map(([, regla]) => regla))]
-  .filter(({ categoriaId }) => categoriaId === id).length;
+  .filter((objeto) => usaCategoria(objeto, id)).length;
 
 export function borrarCategoria(estado, id, destinoId) {
   exigir(!seUsaAlLeerCorreos(id), 'Esta categoría la usa el lector de correos. Puedes cambiarle el nombre.');
@@ -294,7 +304,7 @@ export function borrarCategoria(estado, id, destinoId) {
     const { subtipoId, ...resto } = objeto;
     return { ...resto, categoriaId: destinoId };
   };
-  const movimientos = estado.movimientos.filter(({ categoriaId }) => categoriaId === id).map(pasar);
+  const movimientos = estado.movimientos.filter((m) => usaCategoria(m, id)).map((m) => ({ ...pasar(m), ...(m.partes && { partes: m.partes.map(pasar) }) }));
   const reglas = reglasDe(estado).map(([tabla, lista]) => [tabla, Object.fromEntries(lista.map(([nombre, regla]) => [nombre, pasar(regla)]))]);
   return { ...cambios, ...(movimientos.length && { movimientos }), ...(reglas.length && { config: [{ ...estado.config, id: 'config', ...Object.fromEntries(reglas) }] }) };
 }

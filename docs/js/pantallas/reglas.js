@@ -1,0 +1,57 @@
+import { categoriasDe, reglasDe } from '../registro.js';
+import { borrarRegla, guardarRegla, tipoDeRegla } from '../revision.js';
+import { accion, cabeceraHoja, fichas, formulario, grupo, h, renglon, subtitulo } from '../ui.js';
+import { eleccionDeCategoria, iconoDeCategoria, nombreDeTipo } from './comunes.js';
+import { SALE } from './revisar.js';
+
+const PARA = { reglasCategoria: ['Por comercio', 'Las compras de este comercio van en:'], palabras: ['Por lo que dice el SINPE', 'Los SINPE que digan esto son:'] };
+
+function aspecto({ categorias }, regla) {
+  const categoria = categoriasDe(categorias).find(({ id }) => id === regla.categoriaId);
+  const [icono, color] = regla.categoriaId ? iconoDeCategoria(categoria) : ['users', 'gris'];
+  const nombres = [categoria?.nombre, categoria?.subtipos.find(({ id }) => id === regla.subtipoId)?.nombre];
+  return { icono, color, detalle: nombres.filter(Boolean).join(' · ') || nombreDeTipo(tipoDeRegla(regla)) };
+}
+
+export function reglas({ estado, volver }) {
+  const tablas = reglasDe(estado).filter(([, lista]) => lista.length);
+  return [
+    cabeceraHoja('Reglas', volver, { icono: 'caret-left', texto: 'Volver' }),
+    h('p', { class: 'nota' }, tablas.length
+      ? 'Lo que aprendí de tus “Siempre igual”. Un cambio vale para los próximos correos; lo ya anotado se queda como está.'
+      : 'Todavía no hay reglas. Se crean cuando activas “Siempre igual” al revisar un movimiento.'),
+    tablas.map(([tabla, lista]) => [
+      subtitulo(PARA[tabla][0]),
+      grupo(lista.toSorted(([a], [b]) => a.localeCompare(b, 'es')).map(([nombre, regla]) => renglon({
+        ...aspecto(estado, regla), titulo: nombre, href: `#regla/${tabla}/${encodeURIComponent(nombre)}`,
+      }))),
+    ]),
+  ];
+}
+
+export function regla({ estado, guardar, volver }, tabla, codificado) {
+  const nombre = decodeURIComponent(codificado);
+  const actual = estado.config[tabla]?.[nombre];
+  const cabeza = cabeceraHoja('Cambiar regla', volver, { icono: 'x', texto: 'Cancelar' });
+  if (!actual) return [cabeza, h('p', { class: 'nota' }, 'Esta regla ya no existe.')];
+  const categoria = eleccionDeCategoria(estado, actual);
+  const form = formulario('Guardar', async (datos) => {
+    await guardar(guardarRegla(estado, tabla, nombre, datos));
+    volver();
+  },
+  tabla === 'palabras' && fichas('tipo', SALE, tipoDeRegla(actual)),
+  categoria.nodo);
+  const ajustar = () => categoria.ajustar({ tipo: new FormData(form).get('tipo') ?? 'gasto' });
+  form.addEventListener('change', ajustar);
+  ajustar();
+  form.classList.add('pregunta');
+  return [
+    cabeza,
+    grupo(renglon({ ...aspecto(estado, actual), titulo: nombre, detalle: PARA[tabla][1] })),
+    form,
+    accion('Borrar regla', async () => {
+      await guardar(borrarRegla(estado, tabla, nombre));
+      volver();
+    }, 'peligro'),
+  ];
+}
