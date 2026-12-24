@@ -1,0 +1,130 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { cargar, guardarLocal, sincronizar } from '../docs/js/datos.js';
+import { aCopia, aCSV, cambiosDeCopia, deCopia, resumenTexto } from '../docs/js/exportar.js';
+import { almacenFalso } from './almacen-falso.js';
+import { servidor } from './servidor-falso.js';
+
+const HOY = '2026-12-24';
+const SELLO = '2026-12-20T10:00:00.000Z';
+const mov = (extra) => ({
+  id: 'sinpe-2026122455501234', actualizado: SELLO, fecha: '2026-12-22T14:10', tipo: 'gasto', monto: 1234567, moneda: 'CRC', cuentaId: 'bac',
+  ultimos4: '3333', origen: 'bac', estado: 'ok', categoriaId: 'comida', subtipoId: 'antojos', ...extra,
+});
+const estado = (extra) => ({
+  cuentas: [
+    { id: 'bac', actualizado: SELLO, nombre: 'BAC 3333', clase: 'debito', moneda: 'CRC', ultimos4: ['3333', '1111'], saldoInicial: 30000000, fechaInicial: '2026-12-01T08:00' },
+    { id: 'usd', actualizado: SELLO, nombre: 'BAC $', clase: 'debito', moneda: 'USD', saldoInicial: 10000, fechaInicial: '2026-12-01T08:00' },
+    { id: 'visa', actualizado: SELLO, nombre: 'Visa', clase: 'credito', ultimos4: ['2222'], diaCorte: 28, diaPago: 11, deudaInicial: [{ monto: 4500000, moneda: 'CRC', corte: '2026-12-28' }], fechaInicial: '2026-12-01T08:00' },
+  ],
+  movimientos: [mov()], planes: [], deudas: [{ id: 'ana', actualizado: SELLO, clase: 'preste', persona: 'Ana', moneda: 'CRC', saldo: 5000000 }],
+  fijos: [{ id: 'f', actualizado: SELLO, nombre: 'Internet', monto: 2500000, moneda: 'CRC', dia: 5, cadaMeses: 1, proximo: '2027-01-05' }],
+  apartados: [], categorias: [], correos: [], config: { feriados: [], tasaRef: 500 }, ...extra,
+});
+const filasDe = (...movimientos) => aCSV(estado({ movimientos })).split('\n');
+
+test('el CSV trae cada movimiento con nombres, no con códigos', () => {
+  assert.deepEqual(filasDe(mov({ comercio: 'SODA EJEMPLO', descripcion: 'Almuerzo' })), [
+    'fecha,movimiento,efecto,monto,moneda,monto_cuenta,cuenta,destino,monto_destino,moneda_destino,categoria,tipo,comercio,descripcion,persona,estado',
+    '2026-12-22 14:10,Gasto,sale,12345.67,CRC,,BAC ····,,,,Comida,Antojos,SODA EJEMPLO,Almuerzo,,listo',
+  ]);
+  const [, flex] = filasDe(mov({ tipo: 'traslado', monto: 1500, moneda: 'USD', cuentaId: 'usd', destinoId: 'bac', montoDestino: 660375, monedaDestino: 'CRC', categoriaId: undefined }));
+  assert.equal(flex, '2026-12-22 14:10,Traslado,sale,15.00,USD,,BAC $,BAC ····,6603.75,CRC,,,,,,listo');
+  const [, perdido] = filasDe(mov({ cuentaId: undefined, deudaId: 'ana', descripcion: 'Préstamo perdido', monto: 5, estado: 'por_revisar' }));
+  assert.equal(perdido, '2026-12-22 14:10,Gasto,sin cuenta,0.05,CRC,,,,,,Comida,Antojos,,Préstamo perdido,Ana,por revisar');
+});
+
+test('el CSV va del más viejo al más nuevo y sin los ignorados', () => {
+  const filas = filasDe(mov({ fecha: '2026-12-23T08:00' }), mov({ fecha: '2026-12-21T08:00' }), mov({ estado: 'ignorado' }));
+  assert.deepEqual(filas.slice(1).map((fila) => fila.slice(0, 10)), ['2026-12-21', '2026-12-23']);
+});
+
+test('un texto con comas, comillas, saltos o que parece fórmula queda como texto', () => {
+  const descripcion = (texto) => filasDe(mov({ descripcion: texto })).slice(1).join('\n').split('Antojos,,')[1].replace(/,,listo$/, '');
+  assert.equal(descripcion('pan, queso'), '"pan, queso"');
+  assert.equal(descripcion('dijo "hola"'), '"dijo ""hola"""');
+  assert.equal(descripcion('uno\ndos'), '"uno\ndos"');
+  for (const peligro of ['=1+1', '+suma', '-resta', '@algo', '\tx']) assert.equal(descripcion(peligro), `'${peligro}`);
+  assert.equal(descripcion('=A(1,2)'), '"\'=A(1,2)"');
+});
+
+test('lo que se comparte no lleva cuentas, tarjetas, teléfonos ni referencias', () => {
+  const secretos = ['3333', '1111', '2222', '88887777', '8888-7777', '8888 7777', '2026122455501234', '05015202001234567890'];
+  const datos = estado({
+    movimientos: secretos.flatMap((secreto, i) => [
+      mov({ id: `sinpe-${secreto}-${i}`, descripcion: `Pago a ${secreto}`, comercio: `TIENDA${secreto}`, concepto: secreto }),
+    ]),
+    deudas: [{ id: 'ana', clase: 'preste', persona: 'Ana 8888-7777', moneda: 'CRC', saldo: 5000000 }],
+    fijos: [{ id: 'f', nombre: 'Internet 88887777', monto: 2500000, moneda: 'CRC', dia: 5, cadaMeses: 1, proximo: '2027-01-05' }],
+    apartados: [{ id: 'a', nombre: 'Internet 88887777', monto: 100, moneda: 'CRC', estado: 'activo' }],
+    planes: [{ id: 'p', cuentaId: 'visa', comercio: 'TV 2222', total: 6000000, moneda: 'CRC', plazo: 6, primerCorte: '2026-12-28', cuotasPagadas: 0 }],
+    categorias: [{ id: 'comida', nombre: 'Comida 88887777', subtipos: [{ id: 'antojos', nombre: 'Antojos 1111' }] }],
+  });
+  for (const [nombre, texto] of [['csv', aCSV(datos)], ['resumen', resumenTexto(datos, HOY)]]) {
+    for (const secreto of secretos) assert.ok(!texto.includes(secreto), `${nombre} trae ${secreto}`);
+  }
+  assert.ok(aCSV(datos).includes('Pago a ····'));
+});
+
+test('el resumen trae los mismos números que Inicio y Deudas', () => {
+  const texto = resumenTexto(estado(), HOY);
+  for (const parte of [
+    '24 de diciembre de 2026', 'Dólar: ₡500,00', 'En el banco: ₡337.654,33', 'Comprometido: ₡45.000,00', 'Disponible: ₡292.654,33',
+    'BAC $: $100,00', 'Visa: ₡45.000,00 vence el 2027-01-11', 'Me deben: ₡50.000,00', 'Ana me debe ₡50.000,00', 'Internet: ₡25.000,00 el 2027-01-05', 'fecha,movimiento,',
+  ]) assert.ok(texto.includes(parte), `falta "${parte}" en\n${texto}`);
+});
+
+test('una copia devuelve exactamente lo mismo', () => {
+  const original = estado();
+  const { fecha, tablas } = deCopia(aCopia(original, HOY));
+  assert.equal(fecha, HOY);
+  const { config, ...listas } = original;
+  assert.deepEqual(tablas, { ...listas, config: [{ ...config, id: 'config' }] });
+});
+
+test('una copia dañada, ajena o de una versión más nueva se rechaza', () => {
+  const copia = aCopia(estado(), HOY);
+  assert.throws(() => deCopia(copia.slice(0, -40)), /dañado/);
+  assert.throws(() => deCopia(copia.replace('1234567', '1234568')), /dañado/);
+  for (const ajeno of ['', 'hola', '[]', 'null', '{"a":1}']) assert.throws(() => deCopia(ajeno), /no es una copia/, ajeno);
+  assert.throws(() => deCopia(copia.replace('"version":1', '"version":2')), /más nueva/);
+});
+
+test('cargar una copia solo toca lo que falta o es distinto, y nunca borra', () => {
+  const copia = deCopia(aCopia(estado(), HOY));
+  assert.deepEqual(cambiosDeCopia(estado(), copia), { cambios: {}, faltan: 0, distintos: 0 });
+  const [m] = estado().movimientos;
+  const reordenado = Object.fromEntries(Object.entries({ ...m, actualizado: '2026-12-25T00:00:00.000Z' }).reverse());
+  assert.equal(cambiosDeCopia(estado({ movimientos: [reordenado] }), copia).distintos, 0);
+  const ahora = estado({ movimientos: [{ ...m, monto: 1 }, mov({ id: 'nuevo' })], deudas: [] });
+  const { cambios, faltan, distintos } = cambiosDeCopia(ahora, copia);
+  assert.deepEqual([faltan, distintos], [1, 1]);
+  assert.deepEqual(cambios, { movimientos: [m], deudas: estado().deudas });
+});
+
+test('lo que recuperas de una copia no vuelve a desaparecer al sincronizar', async () => {
+  const s = servidor();
+  const almacen = almacenFalso();
+  const sincronizarYa = async () => assert.equal((await sincronizar({
+    almacen,
+    enviar: async (datos) => {
+      const respuesta = s.pedir(datos);
+      if (!respuesta.ok) throw new Error(`${respuesta.error} ${respuesta.detalle}`);
+      return respuesta;
+    },
+  })).error, undefined);
+  const { config, ...tablas } = estado();
+  await guardarLocal(tablas, almacen);
+  await sincronizarYa();
+  const copia = aCopia(await cargar(almacen), HOY);
+  const { movimientos: [m], deudas: [deuda] } = await cargar(almacen);
+  await guardarLocal({ movimientos: [{ ...m, borrado: true }], deudas: [{ ...deuda, borrado: true }] }, almacen);
+  await sincronizarYa();
+  assert.deepEqual((await cargar(almacen)).movimientos, []);
+  const { cambios, faltan } = cambiosDeCopia(await cargar(almacen), deCopia(copia));
+  assert.equal(faltan, 2);
+  await guardarLocal(cambios, almacen);
+  await sincronizarYa();
+  const final = await cargar(almacen);
+  assert.deepEqual([final.movimientos.map(({ monto }) => monto), final.deudas.map(({ persona }) => persona)], [[1234567], ['Ana']]);
+});

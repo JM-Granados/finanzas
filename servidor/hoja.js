@@ -122,7 +122,7 @@ function combinar(actuales, cambios) {
   const porId = new Map(actuales.map((objeto) => [objeto.id, objeto]));
   for (const cambio of cambios) {
     const previo = porId.get(cambio.id);
-    const gana = !previo || (tocado(cambio) === tocado(previo) ? cambio.actualizado > previo.actualizado : tocado(cambio));
+    const gana = !previo || cambio.actualizado > previo.actualizado || (tocado(cambio) && !tocado(previo));
     if (gana) porId.set(cambio.id, cambio);
   }
   return [...porId.values()];

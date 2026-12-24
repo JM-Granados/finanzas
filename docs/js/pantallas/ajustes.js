@@ -1,7 +1,8 @@
 import { guardarConexion, leerConexion, llamar, validarConexion } from '../datos.js';
+import { aCopia, cambiosDeCopia, deCopia, entregar, resumenTexto } from '../exportar.js';
 import { tasaDeFlex } from '../movimientos.js';
 import { categoriaDesde, categoriasDe, cuentaDesde, leerMonto, planDesde } from '../registro.js';
-import { accion, cabeceraHoja, campo, comoTexto, dinero, entrada, formulario, grupo, h, monto, plegable, renglon, selector, subtitulo } from '../ui.js';
+import { accion, cabeceraHoja, campo, comoTexto, dinero, entrada, fecha, formulario, grupo, h, monto, plegable, renglon, selector, subtitulo } from '../ui.js';
 import { iconoDeCategoria } from './comunes.js';
 
 const MONEDAS = [['CRC', 'Colones'], ['USD', 'Dólares']];
@@ -84,7 +85,42 @@ export function ajustes(ctx) {
     campo('Dirección', entrada('direccion', { type: 'url', autocapitalize: 'off', spellcheck: 'false', required: true })),
     campo('Clave', entrada('clave', { type: 'password', autocapitalize: 'off', spellcheck: 'false', required: true })))))),
     leerConexion() && accion('Sincronizar ahora', sincronizarAhora),
+    subtitulo('Tus datos'),
+    grupo(
+      plegable({ icono: 'list-bullets', color: 'morado', titulo: 'Compartir con mi IA', detalle: 'Tu resumen y tus movimientos' },
+        h('p', { class: 'nota' }, 'No lleva números de cuenta, tarjeta, teléfono ni referencia. Sí lleva montos, comercios, descripciones y nombres de personas.'),
+        accion('Compartir', () => entregar(`finanzas-para-ia-${hoy}.txt`, resumenTexto(ctx.estado, hoy)), 'principal')),
+      plegable({ icono: 'shield-check', color: 'menta', titulo: 'Guardar copia', detalle: 'Para tenerla en iCloud Drive' },
+        h('p', { class: 'nota' }, 'Elige Guardar en Archivos y luego iCloud Drive. Lleva todos tus datos, así que no la compartas con nadie.'),
+        accion('Guardar copia', () => entregar(`finanzas-copia-${hoy}.txt`, aCopia(ctx.estado, hoy)), 'principal')),
+      plegable({ icono: 'arrow-down-left', color: 'azul', titulo: 'Cargar una copia', detalle: 'Recupera lo que falte aquí' }, cargarCopia(ctx))),
   ];
+}
+
+function cargarCopia(ctx) {
+  const resultado = h('div', { role: 'status' });
+  const mostrar = async ({ target }) => {
+    const [archivo] = target.files;
+    if (!archivo) return;
+    try {
+      const copia = deCopia(await archivo.text());
+      const { cambios, faltan, distintos } = cambiosDeCopia(ctx.estado, copia);
+      const trae = `Copia del ${fecha(copia.fecha)} de ${copia.fecha.slice(0, 4)}. Movimientos: ${copia.tablas.movimientos.length}.`;
+      resultado.replaceChildren(...(faltan || distintos ? [
+        h('p', { class: 'nota' }, `${trae} Datos que no tienes aquí: ${faltan}. Datos distintos, que volverán a como estaban en la copia: ${distintos}. Lo demás no se toca.`),
+        accion('Cargar esta copia', async () => {
+          await ctx.guardar(cambios);
+          location.hash = 'inicio';
+        }, 'principal'),
+      ] : [h('p', { class: 'nota' }, `${trae} Ya tienes todo lo que hay en ella.`)]));
+    } catch (error) {
+      resultado.replaceChildren(h('p', { class: 'aviso' }, error.message));
+    } finally {
+      target.value = '';
+    }
+  };
+  const archivo = h('input', { type: 'file', hidden: true, 'aria-label': 'Archivo de la copia', onchange: mostrar });
+  return [archivo, accion('Elegir archivo', () => archivo.click()), resultado];
 }
 
 function formCuenta({ estado, momento, guardar, pintar }, c) {

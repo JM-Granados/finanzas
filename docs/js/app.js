@@ -49,7 +49,7 @@ async function recargar() {
 function contexto() {
   const momento = () => ahora();
   return {
-    estado,
+    get estado() { return estado; },
     hoy: momento().slice(0, 10),
     momento,
     pintar,

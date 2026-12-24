@@ -1,6 +1,6 @@
-const CACHE = 'finanzas-6';
+const CACHE = 'finanzas-7';
 const ARCHIVOS = ['./', 'estilos.css', 'manifest.webmanifest', 'iconos/180.png',
-  ...['app', 'ui', 'iconos', 'almacen', 'datos', 'fechas', 'dinero', 'movimientos', 'tarjeta', 'deudas', 'motor', 'cuadre', 'registro', 'revision',
+  ...['app', 'ui', 'iconos', 'almacen', 'datos', 'fechas', 'dinero', 'movimientos', 'tarjeta', 'deudas', 'motor', 'cuadre', 'registro', 'revision', 'exportar',
     'pantallas/comunes', 'pantallas/inicio', 'pantallas/movimientos', 'pantallas/tarjeta', 'pantallas/deudas', 'pantallas/cuadre', 'pantallas/ajustes', 'pantallas/revisar',
   ].map((nombre) => `js/${nombre}.js`)];
 

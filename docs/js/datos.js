@@ -2,7 +2,7 @@ import { almacenLocal } from './almacen.js';
 
 const DIRECCION = /^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec$/;
 const CLAVE = /^[0-9a-f]{64}$/;
-const TABLAS = ['cuentas', 'movimientos', 'planes', 'deudas', 'fijos', 'apartados', 'categorias', 'config', 'correos'];
+export const TABLAS = ['cuentas', 'movimientos', 'planes', 'deudas', 'fijos', 'apartados', 'categorias', 'config', 'correos'];
 const ERRORES = {
   clave: 'La clave no es correcta.',
   accion: 'La app y el servidor tienen versiones distintas.',
