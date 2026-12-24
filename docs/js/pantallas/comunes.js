@@ -2,9 +2,10 @@ import { quincenasPendientes } from '../cuadre.js';
 import { fijosPendientes, saltar, usarApartado } from '../deudas.js';
 import { aCRC } from '../dinero.js';
 import { costoDe, entra } from '../movimientos.js';
+import { INGRESOS } from '../presupuesto.js';
 import { categoriasDe, pagarFijo, quincenaConfirmada } from '../registro.js';
 import { correoAtrasado, esSinpe, faltanPorRevisar } from '../revision.js';
-import { accion, dinero, enlace, fecha, fichas, grupo, h, momentoLocal, plegable, renglon, rueda } from '../ui.js';
+import { accion, dinero, enlace, fecha, fichas, grupo, h, momentoLocal, plegable, renglon, rueda, segmentos } from '../ui.js';
 
 const SIN_ICONO = ['tag', 'gris'];
 const POR_CATEGORIA = {
@@ -40,6 +41,21 @@ export const modoDePeriodo = () => (localStorage.getItem('periodo') === 'mes' ? 
 
 export const rangoDe = ({ desde, hasta }) => `${desde.slice(0, 7) === hasta.slice(0, 7) ? Number(desde.slice(8)) : fecha(desde)} al ${fecha(hasta)}`;
 
+export const selectorDePeriodo = (alCambiar) => h('div', {
+  onchange: ({ target }) => {
+    localStorage.setItem('periodo', target.value);
+    alCambiar();
+  },
+}, segmentos('periodo', [['quincena', 'Quincena'], ['mes', 'Mes']], modoDePeriodo()));
+
+export function nombreDePeriodo(modo, periodo) {
+  if (modo === 'quincena') return rangoDe(periodo);
+  const nombre = new Intl.DateTimeFormat('es-CR', { month: 'long', timeZone: 'UTC' }).format(new Date(`${periodo.hasta}T00:00Z`));
+  return `${nombre[0].toUpperCase()}${nombre.slice(1)} ${periodo.hasta.slice(0, 4)}`;
+}
+
+export const tituloDePeriodo = (modo, periodo) => h('strong', null, nombreDePeriodo(modo, periodo), modo === 'mes' && h('small', null, rangoDe(periodo)));
+
 export function conBarra(fila, parte, colorDeTope) {
   const barra = h('span', { class: `medida ${colorDeTope ?? 'menta'}` });
   barra.style.width = `${parte > 0 ? Math.min(100, Math.max(1, parte * 100)) : 0}%`;
@@ -60,14 +76,13 @@ export function contraTope({ gastado, tope, queda, dias, precio }, cerrado) {
   };
 }
 
-
 export const nombreDeTipo = (tipo) => POR_TIPO[tipo]?.[0] ?? tipo;
 
 export const signo = (m) => (entra(m) ? '+' : '');
 
 const nombreDe = (m) => (esSinpe(m) && { gasto: 'SINPE enviado', ingreso: 'SINPE recibido' }[m.tipo]) || nombreDeTipo(m.tipo);
 
-export function eleccionDeCategoria({ categorias }, { categoriaId, subtipoId }) {
+export function eleccionDeCategoria({ cuentas, categorias }, { categoriaId, subtipoId }) {
   const todas = categoriasDe(categorias);
   const subtipos = h('div', null);
   const pintar = (id, elegido) => {
@@ -75,9 +90,26 @@ export function eleccionDeCategoria({ categorias }, { categoriaId, subtipoId }) 
     subtipos.replaceChildren(...(opciones.length ? [fichas('subtipoId', opciones, elegido)] : []));
   };
   pintar(categoriaId, subtipoId);
-  return h('div', {
+  const nodo = h('div', {
     onchange: ({ target }) => { if (target.name === 'categoriaId') pintar(target.value); },
   }, rueda('categoriaId', todas.map((c) => [c.id, c.nombre, ...iconoDeCategoria(c)]), categoriaId), subtipos);
+  let deIngreso;
+  return {
+    nodo,
+    ajustar({ tipo, cuentaId }) {
+      nodo.hidden = !['gasto', 'ingreso'].includes(tipo);
+      const esIngreso = tipo === 'ingreso' && cuentas.find(({ id }) => id === cuentaId)?.clase !== 'credito';
+      if (nodo.hidden || esIngreso === deIngreso) return;
+      const propia = deIngreso === undefined ? categoriaId : undefined;
+      const elegida = propia ?? (esIngreso ? INGRESOS : undefined);
+      deIngreso = esIngreso;
+      for (const opcion of nodo.querySelectorAll('[name=categoriaId]')) {
+        opcion.closest('label').hidden = (opcion.value === INGRESOS) !== esIngreso && opcion.value !== propia;
+        opcion.checked = opcion.value === elegida;
+      }
+      pintar(elegida, propia && subtipoId);
+    },
+  };
 }
 
 export function rotulo({ cuentas, categorias, deudas = [] }, m) {

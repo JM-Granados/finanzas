@@ -248,15 +248,15 @@ export function planDesde(datos, tarjeta, hoy) {
   };
 }
 
-function presupuestoDesde({ monto, dias }, nombre) {
+function presupuestoDesde({ monto, dias, alMes }, nombre) {
   if (monto === undefined) return undefined;
   const valor = opcional(monto);
-  exigir(valor > 0, `Escribe el tope de ${nombre}.`);
+  exigir(valor > 0, `Escribe el monto de ${nombre}.`);
   exigir(!dias || dias.length, `Elige los días de ${nombre}.`);
-  return { monto: valor, ...(dias && { dias }) };
+  return sinVacios({ monto: valor, dias, alMes });
 }
 
-export function categoriaDesde(previa, { nombre, icono, color, monto, tipos }) {
+export function categoriaDesde(previa, { nombre, icono, color, tipos, ...general }) {
   exigir(nombre.trim(), 'Escribe el nombre de la categoría.');
   const subtipos = tipos.map((tipo) => ({ ...tipo, nombre: tipo.nombre.trim() }))
     .filter((tipo) => tipo.id || tipo.nombre || tipo.monto !== undefined)
@@ -264,9 +264,9 @@ export function categoriaDesde(previa, { nombre, icono, color, monto, tipos }) {
       exigir(tipo.nombre, 'Escribe el nombre del tipo, o quítalo.');
       return sinVacios({ id: tipo.id ?? crypto.randomUUID(), nombre: tipo.nombre, presupuesto: presupuestoDesde(tipo, tipo.nombre) });
     });
-  const general = subtipos.some(({ presupuesto }) => presupuesto) ? 0 : opcional(monto);
   return sinVacios({
-    id: previa?.id ?? crypto.randomUUID(), nombre: nombre.trim(), icono, color, subtipos, presupuesto: general ? { monto: general } : undefined,
+    id: previa?.id ?? crypto.randomUUID(), nombre: nombre.trim(), icono, color, subtipos,
+    presupuesto: subtipos.some(({ presupuesto }) => presupuesto) ? undefined : presupuestoDesde(general, nombre.trim()),
   });
 }
 

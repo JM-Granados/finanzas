@@ -4,22 +4,15 @@ import { icono } from '../iconos.js';
 import { elegirPeriodo } from '../periodos.js';
 import { presupuestos } from '../presupuesto.js';
 import { categoriasDe } from '../registro.js';
-import { cabeceraHoja, cifra, dinero, enlace, fecha, grupo, h, plegable, renglon, segmentos, subtitulo } from '../ui.js';
-import { conBarra, contraTope, iconoDeCategoria, modoDePeriodo, rangoDe, rotulo } from './comunes.js';
+import { cabeceraHoja, cifra, dinero, enlace, fecha, grupo, h, plegable, renglon, subtitulo } from '../ui.js';
+import { conBarra, contraTope, iconoDeCategoria, modoDePeriodo, nombreDePeriodo, rotulo, selectorDePeriodo, tituloDePeriodo } from './comunes.js';
 
 const ANCHO = 320;
 const ALTO = 172;
 const PLANO = { derecha: 272, arriba: 10, abajo: 144 };
 const conComa = (numero) => String(Math.round(numero * 100) / 100).replace('.', ',');
 const corto = (colones) => (colones >= 1e6 ? `${conComa(colones / 1e6)} M` : colones >= 1000 ? `${conComa(colones / 1000)} mil` : conComa(colones));
-const MODOS = [['quincena', 'Quincena'], ['mes', 'Mes']];
 const PASADO = { quincena: 'la quincena anterior', mes: 'el mes anterior' };
-
-function nombreDe(modo, periodo) {
-  if (modo === 'quincena') return rangoDe(periodo);
-  const nombre = new Intl.DateTimeFormat('es-CR', { month: 'long', timeZone: 'UTC' }).format(new Date(`${periodo.hasta}T00:00Z`));
-  return `${nombre[0].toUpperCase()}${nombre.slice(1)} ${periodo.hasta.slice(0, 4)}`;
-}
 
 function porciento(parte) {
   const redondo = Math.round(parte * 100);
@@ -47,16 +40,10 @@ export function analisis(ctx, pedido, categoriaId, subtipoId) {
 
   return [
     cabeceraHoja('Análisis', volver, { icono: 'caret-left', texto: 'Volver' }),
-    h('div', {
-      onchange: ({ target }) => {
-        localStorage.setItem('periodo', target.value);
-        if (pedido) location.replace('#analisis');
-        else pintar();
-      },
-    }, segmentos('periodo', MODOS, modo)),
+    selectorDePeriodo(() => (pedido ? location.replace('#analisis') : pintar())),
     h('div', { class: 'mes' },
       irA(previo, 'caret-left', `${modo === 'mes' ? 'Mes' : 'Quincena'} anterior`),
-      h('strong', null, nombreDe(modo, periodo), modo === 'mes' && h('small', null, rangoDe(periodo))),
+      tituloDePeriodo(modo, periodo),
       irA(siguiente, 'caret-right', `${modo === 'mes' ? 'Mes' : 'Quincena'} siguiente`)),
     h('div', { class: 'gastado' },
       h('small', null, 'Gastaste'), cifra(actual.total),
@@ -88,7 +75,7 @@ function nombresDe(estado, categoriaId, subtipoId) {
 }
 
 function seccionDePresupuesto(estado, periodo, hoy) {
-  const { categorias, queda, fijos } = presupuestos(estado, periodo, hoy);
+  const { categorias, queda, fijos, deudas } = presupuestos(estado, periodo, hoy);
   const cerrado = periodo.hasta < hoy;
   if (!categorias.length) return enlace('Poner un presupuesto', '#categorias');
   return [
@@ -101,12 +88,13 @@ function seccionDePresupuesto(estado, periodo, hoy) {
       conBarra(fila.querySelector('summary'), parte, colorDeBarra);
       return fila;
     })),
-    fijos > 0 && h('p', { class: 'nota' }, `Además pagaste ${dinero(fijos)} en pagos fijos. No gastan presupuesto.`),
+    fijos + deudas > 0 && h('p', { class: 'nota' },
+      `Aparte: ${[fijos > 0 && `${dinero(fijos)} en pagos fijos`, deudas > 0 && `${dinero(deudas)} en cuotas, intereses y préstamos`].filter(Boolean).join(' y ')}. No gastan presupuesto.`),
   ];
 }
 
 const filasDeTipos = (estado, periodo, { id, tipos }, cerrado) => tipos.length > 0 && grupo(tipos
-  .filter(({ tope, gastado }) => tope !== undefined || gastado > 0)
+  .filter(({ tope, gastado }) => tope > 0 || gastado > 0)
   .map((tipo) => {
     const { parte, color, detalle, clase } = contraTope(tipo, cerrado);
     const fila = renglon({
@@ -136,7 +124,7 @@ function detalle({ estado, hoy, volver }, { modo, periodo, hasta }, categoriaId,
   return [
     cabeceraHoja(tipo === 'Sin tipo' ? categoria : tipo, volver, { icono: 'caret-left', texto: 'Volver' }),
     h('div', { class: 'gastado' },
-      h('small', null, nombreDe(modo, periodo)), cifra(suyos.reduce((total, { monto }) => total + monto, 0)),
+      h('small', null, nombreDePeriodo(modo, periodo)), cifra(suyos.reduce((total, { monto }) => total + monto, 0)),
       topes && h('small', { class: topes.queda < 0 ? 'mal' : '' }, contraTope(topes, periodo.hasta < hoy).detalle)),
     topes && filasDeTipos(estado, periodo, topes, periodo.hasta < hoy),
     topes && suyos.length > 0 && subtitulo('Movimientos'),

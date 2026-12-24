@@ -22,7 +22,7 @@ test('guarda topes, partes, ahorros y pagos automáticos', () => {
   const sello = '2026-12-24T10:00:00.000Z';
   const cambios = {
     categorias: [{
-      id: 'transporte', actualizado: sello, nombre: 'Transporte', icono: 'car', color: 'azul', presupuesto: { monto: 500000 },
+      id: 'transporte', actualizado: sello, nombre: 'Transporte', icono: 'car', color: 'azul', presupuesto: { monto: 500000, alMes: 15 },
       subtipos: [{ id: 'bus', nombre: 'Bus', presupuesto: { monto: 52000, dias: [2, 4] } }],
     }],
     movimientos: [mov({ partes: [{ monto: 100000, tipo: 'de_paso_salida' }, { monto: 50000, tipo: 'gasto', categoriaId: 'casa' }] }), mov({ id: 'm2', tipo: 'ingreso', devuelveId: 'm1' })],

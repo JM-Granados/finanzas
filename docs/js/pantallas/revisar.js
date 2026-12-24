@@ -106,13 +106,13 @@ function preguntar(ctx, { m, pregunta, otro, cuotas }, { fila, responder }) {
     ...datos, cuotas: Number(datos.cuotas || 0), siempre: datos.siempre === 'on',
   }, hoy)),
   esSinpe(m) && segmentos('tipo', entra(m) ? ENTRA : SALE, m.tipo),
-  categoria,
+  categoria.nodo,
   cuotas && [h('p', { class: 'nota' }, '¿La pasaste a tasa cero? ¿A cuántas cuotas?'), segmentos('cuotas', PLAZOS, '')],
   sePuedeRecordar(m) && grupo(interruptor(`Siempre igual para ${m.comercio ?? `“${m.concepto}”`}`, 'siempre', Boolean(m.comercio))));
   form.addEventListener('change', ({ target }) => {
-    if (target.name === 'tipo') categoria.hidden = !['gasto', 'ingreso'].includes(target.value);
+    if (target.name === 'tipo') categoria.ajustar({ ...m, tipo: target.value });
   });
-  categoria.hidden = !['gasto', 'ingreso'].includes(m.tipo);
+  categoria.ajustar(m);
   form.classList.add('pregunta');
   return [subtitulo('¿Qué fue?'), grupo(fila(m)), form, masOpciones];
 }

@@ -1,56 +1,74 @@
 import { ICONOS } from '../iconos.js';
 import { elegirPeriodo } from '../periodos.js';
-import { topeDe } from '../presupuesto.js';
+import { gastosEsperados, INGRESOS, ingresosEsperados, SALARIO, tiposDeIngreso, topeDe } from '../presupuesto.js';
 import { borrarCategoria, categoriaDesde, categoriasDe, guardarCategoria, leerMonto, seUsaAlLeerCorreos, usosDeCategoria } from '../registro.js';
 import {
-  accion, cabeceraHoja, campo, comoTexto, dinero, entrada, formulario, grupo, h, insignia, monto, muestrario, plegable, renglon, segmentos, selector, subtitulo,
+  accion, cabeceraHoja, campo, comoTexto, dinero, enlace, entrada, formulario, grupo, h, insignia, monto, muestrario, plegable, renglon, selector, subtitulo,
 } from '../ui.js';
-import { iconoDeCategoria, porDias, rangoDe } from './comunes.js';
+import { iconoDeCategoria, modoDePeriodo, porDias, rangoDe, selectorDePeriodo, tituloDePeriodo } from './comunes.js';
 
 const COLORES = [
   ['menta', 'Menta'], ['azul', 'Azul'], ['morado', 'Morado'], ['rosa', 'Rosa'], ['rojo', 'Rojo'], ['naranja', 'Naranja'], ['amarillo', 'Amarillo'], ['verde', 'Verde'], ['gris', 'Gris'],
 ];
-const MODOS = [['no', 'Sin tope'], ['quincena', 'Quincena'], ['dia', 'Por día']];
+const MODOS = {
+  gasto: [['no', 'Sin tope'], ['quincena', 'Cada quincena'], ['dia', 'Por día'], ['mes', 'Una vez al mes']],
+  ingreso: [['no', 'Sin monto'], ['quincena', 'Cada quincena'], ['mes', 'Una vez al mes']],
+};
+const PAGOS = [['30', 'Fin de mes'], ['15', 'Del 15']];
 const DIAS = [[1, 'L', 'Lunes'], [2, 'K', 'Martes'], [3, 'M', 'Miércoles'], [4, 'J', 'Jueves'], [5, 'V', 'Viernes'], [6, 'S', 'Sábado'], [0, 'D', 'Domingo']];
-const SIN_TOPES = 'ingresos';
 
-const sumar = (lista) => lista.reduce((total, tope) => total + tope.monto, 0);
+const suma = (presupuestos, { quincenas }) => presupuestos.reduce((total, presupuesto) => total + topeDe(presupuesto, quincenas).monto, 0);
 
-function topeDeCategoria({ subtipos, presupuesto }, quincenas) {
-  const topes = subtipos.map((tipo) => topeDe(tipo.presupuesto, quincenas)).filter(Boolean);
-  return topes.length ? { monto: sumar(topes) } : topeDe(presupuesto, quincenas);
+function avance(verbo, hecho, tope, vacio) {
+  const lleva = `${verbo} ${dinero(hecho)}`;
+  if (tope) return lleva;
+  const falta = tope === 0 ? 'Va en la otra quincena' : vacio;
+  return hecho ? `${lleva} · ${falta.toLowerCase()}` : falta;
 }
 
-export function categorias({ estado, hoy, volver }) {
-  const { periodo } = elegirPeriodo(estado, 'quincena', undefined, hoy);
-  const todas = categoriasDe(estado.categorias).map((categoria) => ({ categoria, tope: topeDeCategoria(categoria, periodo.quincenas) }));
-  const topes = todas.map(({ tope }) => tope).filter(Boolean);
+export function categorias({ estado, hoy, volver, pintar }) {
+  const modo = modoDePeriodo();
+  const { periodo } = elegirPeriodo(estado, modo, undefined, hoy);
+  const ingresos = ingresosEsperados(estado, periodo, hoy);
+  const gastos = gastosEsperados(estado, periodo, hoy);
+  const todas = new Map(categoriasDe(estado.categorias).map((suya) => [suya.id, suya]));
+  const aspecto = (id) => {
+    const [icono, color] = iconoDeCategoria(todas.get(id));
+    return { icono, color };
+  };
   return [
     cabeceraHoja('Categorías', volver, { icono: 'caret-left', texto: 'Volver' }),
-    h('p', { class: 'nota' }, topes.length
-      ? `Tu presupuesto de esta quincena, del ${rangoDe(periodo)}, es de ${dinero(sumar(topes))}.`
-      : 'Toca una categoría para cambiarla o ponerle un tope por quincena.'),
+    selectorDePeriodo(pintar),
+    h('div', { class: 'mes' }, tituloDePeriodo(modo, periodo)),
+    subtitulo('Ingresos', h('span', null, `Esperas ${dinero(ingresos.tope)}`)),
     grupo(
-      todas.map(({ categoria, tope }) => {
-        const [icono, color] = iconoDeCategoria(categoria);
-        return renglon({
-          icono, color, titulo: categoria.nombre, detalle: categoria.subtipos.map(({ nombre }) => nombre).join(', '),
-          valor: tope && dinero(tope.monto), href: `#categoria/${categoria.id}`,
-        });
-      }),
+      ingresos.tipos.map(({ id, nombre, entro, tope }) => renglon({
+        ...aspecto(INGRESOS), titulo: nombre, detalle: avance('Entró', entro, tope, 'Sin monto'),
+        valor: tope > 0 && dinero(tope), href: id && `#categoria/${INGRESOS}/${id}`,
+      })),
+      renglon({ icono: 'plus', color: 'menta', titulo: 'Agregar ingreso', href: `#categoria/${INGRESOS}/nuevo` })),
+    subtitulo('Gastos', h('span', null, `Tope ${dinero(gastos.tope)}`)),
+    grupo(
+      gastos.categorias.map(({ id, gastado, tope }) => renglon({
+        ...aspecto(id), titulo: todas.get(id).nombre, detalle: avance('Llevas', gastado, tope, 'Sin tope'),
+        valor: tope > 0 && dinero(tope), href: `#categoria/${id}`,
+      })),
       renglon({ icono: 'plus', color: 'menta', titulo: 'Agregar categoría', href: '#categoria/nueva' })),
+    h('p', { class: 'nota' }, 'Lo que debes no entra aquí: el pago de la tarjeta, las cuotas de tasa cero y los préstamos van en Deudas.'),
   ];
 }
 
-export function categoria(ctx, id) {
+export function categoria(ctx, id, tipoId) {
   const { estado, hoy, guardar, volver } = ctx;
   const previa = categoriasDe(estado.categorias).find((c) => c.id === id);
-  const { periodo } = elegirPeriodo(estado, 'quincena', undefined, hoy);
-  const conTopes = id !== SIN_TOPES;
+  const deIngresos = id === INGRESOS;
+  const quincena = elegirPeriodo(estado, 'quincena', undefined, hoy).periodo;
+  const mes = elegirPeriodo(estado, 'mes', undefined, hoy).periodo;
   const [icono, color] = iconoDeCategoria(previa);
   const filas = [];
   const lista = h('div', null);
-  const general = campo('Tope de toda la categoría', monto('monto', { value: comoTexto(previa?.presupuesto?.monto), placeholder: 'Sin tope' }));
+  const general = editorDeTope(previa?.presupuesto, 'gasto', quincena);
+  const todo = plegable({ titulo: 'Tope de toda la categoría', detalle: ' ' }, general.nodos);
   const total = h('p', { class: 'nota' });
 
   const aspecto = plegable({ icono, color, titulo: 'Ícono y color' },
@@ -64,37 +82,41 @@ export function categoria(ctx, id) {
   aspecto.addEventListener('change', verAspecto);
 
   const ver = () => {
-    const topes = filas.map((fila) => fila.ver()).filter(Boolean);
-    general.hidden = !conTopes || topes.length > 0;
-    total.hidden = !conTopes || !topes.length;
-    total.textContent = `En esta quincena, del ${rangoDe(periodo)}, suman ${dinero(sumar(topes))}.`;
+    const suyos = filas.map((fila) => fila.ver()).filter(Boolean);
+    todo.querySelector('summary small').textContent = general.ver().texto;
+    todo.parentNode.hidden = deIngresos || suyos.length > 0;
+    total.hidden = !suyos.length;
+    total.textContent = `Esta quincena, del ${rangoDe(quincena)}, suman ${dinero(suma(suyos, quincena))}. En todo el mes, ${dinero(suma(suyos, mes))}.`;
   };
   const agregar = (tipo) => {
-    const fila = filaDeTipo(tipo, filas.length, periodo.quincenas, conTopes, () => {
+    const fila = filaDeTipo(tipo, deIngresos, quincena, () => {
       filas.splice(filas.indexOf(fila), 1);
       fila.nodo.remove();
       ver();
     });
     filas.push(fila);
     lista.append(fila.nodo);
+    if (tipoId && tipo.id === tipoId) fila.nodo.open = true;
     return fila;
   };
-  previa?.subtipos.forEach(agregar);
+  (deIngresos ? tiposDeIngreso(estado) : previa?.subtipos ?? []).forEach(agregar);
+  if (tipoId === 'nuevo') agregar({}).nodo.open = true;
 
   const form = formulario('Guardar', async (datos) => {
-    const nueva = categoriaDesde(previa, { ...datos, monto: general.hidden ? '' : datos.monto, tipos: filas.map((fila) => fila.leer()) });
+    const nueva = categoriaDesde(previa, {
+      nombre: datos.nombre, icono: datos.icono, color: datos.color, tipos: filas.map((fila) => fila.leer()), ...(!todo.parentNode.hidden && general.leer()),
+    });
     await guardar(guardarCategoria(estado, nueva));
     volver();
   },
   grupo(campo('Nombre', entrada('nombre', { value: previa?.nombre ?? '', placeholder: 'Mascotas' })), aspecto),
-  subtitulo(conTopes ? 'Tipos y topes' : 'Tipos'),
-  h('div', { class: 'grupo' }, lista, renglonDeAgregar(() => {
+  subtitulo(deIngresos ? 'Tus ingresos' : 'Tipos y topes'),
+  h('div', { class: 'grupo' }, lista, renglonDeAgregar(deIngresos ? 'Agregar ingreso' : 'Agregar tipo', () => {
     const fila = agregar({});
     fila.nodo.open = true;
     fila.nodo.querySelector('input').focus();
   })),
-  total, grupo(general));
-  general.parentNode.hidden = !conTopes;
+  total, grupo(todo));
   form.addEventListener('input', ver);
   form.addEventListener('change', ver);
   ver();
@@ -108,49 +130,68 @@ export function categoria(ctx, id) {
   ];
 }
 
-const renglonDeAgregar = (alTocar) => h('button', { type: 'button', class: 'renglon nuevo-renglon', onclick: alTocar },
-  insignia('plus', 'menta'), h('span', { class: 'titulo' }, 'Agregar tipo'));
+const renglonDeAgregar = (texto, alTocar) => h('button', { type: 'button', class: 'renglon nuevo-renglon', onclick: alTocar },
+  insignia('plus', 'menta'), h('span', { class: 'titulo' }, texto));
 
-function filaDeTipo({ id, nombre = '', presupuesto }, numero, quincenas, conTopes, alQuitar) {
-  const texto = entrada('nombre-tipo', { value: nombre, placeholder: 'Uber' });
-  const precio = monto('monto-tipo', { value: comoTexto(presupuesto?.monto), placeholder: '0' });
-  const modo = segmentos(`modo-${numero}`, MODOS, presupuesto ? (presupuesto.dias ? 'dia' : 'quincena') : 'no');
+function editorDeTope(presupuesto, clase, { quincenas }) {
+  const modo = selector('modo-tope', MODOS[clase], !presupuesto ? 'no' : presupuesto.dias ? 'dia' : presupuesto.alMes ? 'mes' : 'quincena');
+  const precio = monto('monto-tope', { value: comoTexto(presupuesto?.monto), placeholder: '0' });
+  const pago = selector('pago-tope', PAGOS, String(presupuesto?.alMes ?? 30));
   const dias = h('div', { class: 'fichas dias', role: 'group', 'aria-label': 'Días' }, DIAS.map(([valor, letra, dia]) => h('label', null,
     h('input', { type: 'checkbox', value: valor, checked: presupuesto?.dias?.includes(valor), 'aria-label': dia }), h('span', null, letra))));
   const cuanto = campo('Monto', precio);
+  const cual = campo('Quincena', pago);
   const nota = h('p', { class: 'nota' });
-  const nodo = plegable({ titulo: nombre || 'Tipo nuevo', detalle: conTopes && ' ' },
-    grupo(campo('Nombre', texto)),
-    conTopes && [modo, grupo(cuanto), dias, nota],
-    accion('Quitar este tipo', alQuitar, 'peligro'));
 
-  const elegido = () => modo.querySelector(':checked').value;
-  const marcados = () => [...dias.querySelectorAll(':checked')].map(({ value }) => Number(value));
-  const leer = () => ({
-    id, nombre: texto.value,
-    ...(conTopes && elegido() !== 'no' && { monto: precio.value, ...(elegido() === 'dia' && { dias: marcados() }) }),
+  const leer = () => (modo.value === 'no' ? {} : {
+    monto: precio.value,
+    ...(modo.value === 'dia' && { dias: [...dias.querySelectorAll(':checked')].map(({ value }) => Number(value)) }),
+    ...(modo.value === 'mes' && { alMes: Number(pago.value) }),
   });
   const ver = () => {
-    nodo.querySelector('summary .titulo').textContent = texto.value.trim() || 'Tipo nuevo';
-    if (!conTopes) return null;
-    const porDia = elegido() === 'dia';
-    cuanto.hidden = elegido() === 'no';
-    cuanto.parentNode.hidden = cuanto.hidden;
-    dias.hidden = !porDia;
-    cuanto.querySelector('.etiqueta').textContent = porDia ? 'Cada día gasto' : 'Cada quincena';
+    cuanto.hidden = modo.value === 'no';
+    cual.hidden = modo.value !== 'mes';
+    dias.hidden = modo.value !== 'dia';
+    nota.hidden = !['dia', 'mes'].includes(modo.value);
+    cuanto.querySelector('.etiqueta').textContent = { dia: 'Cada día gasto', mes: 'Cada mes' }[modo.value] ?? 'Cada quincena';
+    nota.textContent = modo.value === 'mes' ? 'Cuenta completo en esa quincena y una sola vez en el mes.' : 'Escribe cuánto gastas cada día y elige los días.';
     let valor = 0;
     try {
       valor = leerMonto(precio.value);
     } catch {
       valor = 0;
     }
-    const tope = elegido() !== 'no' && valor > 0 ? topeDe({ monto: valor, ...(porDia && { dias: marcados() }) }, quincenas) : null;
-    nota.hidden = !porDia || !tope?.dias;
-    if (!nota.hidden) nota.textContent = `Esta quincena trae ${porDias({ dias: tope.dias, precio: valor })} = ${dinero(tope.monto)}.`;
-    nodo.querySelector('summary small').textContent = !tope ? 'Sin tope' : porDia ? `${porDias({ dias: tope.dias, precio: valor })} esta quincena` : `${dinero(tope.monto)} por quincena`;
-    return tope;
+    if (modo.value === 'no' || !(valor > 0)) return { texto: MODOS[clase][0][1] };
+    const nuevo = { ...leer(), monto: valor };
+    if (nuevo.alMes) return { nuevo, texto: `${dinero(valor)} al mes, ${nuevo.alMes === 15 ? 'en la del 15' : 'en la de fin de mes'}` };
+    if (!nuevo.dias) return { nuevo, texto: `${dinero(valor)} por quincena` };
+    const tope = topeDe(nuevo, quincenas);
+    const cuenta = porDias({ dias: tope.dias, precio: valor });
+    if (tope.dias) nota.textContent = `Esta quincena trae ${cuenta} = ${dinero(tope.monto)}.`;
+    return { nuevo, texto: `${cuenta} esta quincena` };
   };
-  return { nodo, leer, ver };
+  return { nodos: [grupo(campo(clase === 'gasto' ? 'Tope' : 'Esperas', modo), cuanto, cual), dias, nota], leer, ver };
+}
+
+function filaDeTipo({ id, nombre = '', presupuesto }, deIngresos, quincena, alQuitar) {
+  const texto = entrada('nombre-tipo', { value: nombre, placeholder: deIngresos ? 'Alquiler' : 'Uber' });
+  const salario = deIngresos && id === SALARIO;
+  const tope = !salario && editorDeTope(presupuesto, deIngresos ? 'ingreso' : 'gasto', quincena);
+  const nodo = plegable({ titulo: nombre || 'Nuevo', detalle: ' ' },
+    grupo(campo('Nombre', texto)),
+    salario
+      ? [h('p', { class: 'nota' }, 'Es la quincena que pusiste en Ajustes. El monto se cambia allá.'), enlace('Ir a Ajustes', '#ajustes')]
+      : [tope.nodos, accion(deIngresos ? 'Quitar este ingreso' : 'Quitar este tipo', alQuitar, 'peligro')]);
+  return {
+    nodo,
+    leer: () => ({ id, nombre: texto.value, ...(tope && tope.leer()) }),
+    ver() {
+      const { nuevo, texto: detalle } = tope ? tope.ver() : { nuevo: presupuesto, texto: presupuesto ? `${dinero(presupuesto.monto)} por quincena` : 'Sin monto' };
+      nodo.querySelector('summary .titulo').textContent = texto.value.trim() || 'Nuevo';
+      nodo.querySelector('summary small').textContent = detalle;
+      return nuevo;
+    },
+  };
 }
 
 function eliminar(ctx, previa) {
@@ -162,7 +203,7 @@ function eliminar(ctx, previa) {
     volver();
   };
   if (!usos) return accion('Eliminar categoría', () => borrar(), 'peligro');
-  const destino = selector('destino', categoriasDe(estado.categorias).filter(({ id }) => id !== previa.id).map(({ id, nombre }) => [id, nombre]));
+  const destino = selector('destino', categoriasDe(estado.categorias).filter(({ id }) => ![previa.id, INGRESOS].includes(id)).map(({ id, nombre }) => [id, nombre]));
   return grupo(plegable({ titulo: 'Eliminar categoría', detalle: usos === 1 ? 'Se usa 1 vez' : `Se usa ${usos} veces` },
     h('p', { class: 'nota' }, 'Lo que tiene pasa a otra categoría. No se pierde ningún movimiento.'),
     grupo(campo('Pasarlo a', destino)),

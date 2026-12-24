@@ -85,6 +85,11 @@ test('cada quincena va de un día de pago al siguiente, y la quincena cuenta en 
   ]);
 });
 
+test('una devolución de la tarjeta no es un ingreso', () => {
+  const estado = hacer([mov('ingreso', 500, '2027-01-16'), mov('ingreso', 27500, '2027-01-17', { cuentaId: 'visa' })]);
+  assert.equal(porQuincena(estado, '2027-01-15', '2027-02-14')[0].entra, 500);
+});
+
 test('la deuda en el tiempo termina en lo que dice Deudas y no salta por lo que ya debías', () => {
   const planes = [{ id: 'tv', cuentaId: 'visa', total: 60000, moneda: 'CRC', plazo: 3, primerCorte: '2027-01-28', cuotasPagadas: 0 }];
   const estado = hacer([

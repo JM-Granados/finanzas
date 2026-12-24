@@ -1,6 +1,6 @@
 import { avisar } from './js/avisos.js';
 
-const CACHE = 'finanzas-11';
+const CACHE = 'finanzas-12';
 const ARCHIVOS = ['./', 'estilos.css', 'manifest.webmanifest', 'iconos/180.png',
   ...['app', 'ui', 'iconos', 'almacen', 'datos', 'fechas', 'dinero', 'movimientos', 'tarjeta', 'deudas', 'motor', 'analisis', 'periodos', 'presupuesto', 'cuadre', 'registro', 'revision', 'exportar', 'avisos',
     'pantallas/comunes', 'pantallas/inicio', 'pantallas/movimientos', 'pantallas/tarjeta', 'pantallas/deudas', 'pantallas/cuadre', 'pantallas/ajustes', 'pantallas/analisis', 'pantallas/categorias', 'pantallas/revisar',

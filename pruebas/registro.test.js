@@ -147,14 +147,22 @@ test('el tope de toda la categoría se guarda solo si ningún tipo tiene uno', (
   assert.equal(con([{ nombre: 'Comida', monto: '100' }]), undefined);
 });
 
+test('un monto puede ser de una vez al mes, en un tipo o en toda la categoría', () => {
+  const c = categoriaDesde(undefined, { nombre: 'Casa', tipos: [{ nombre: 'Internet', monto: '25.000', alMes: 15 }] });
+  assert.deepEqual(c.subtipos[0].presupuesto, { monto: 2500000, alMes: 15 });
+  assert.deepEqual(categoriaDesde(undefined, { nombre: 'Casa', monto: '25.000', alMes: 30, tipos: [] }).presupuesto, { monto: 2500000, alMes: 30 });
+  assert.equal(categoriaDesde(undefined, { nombre: 'Casa', tipos: [] }).presupuesto, undefined);
+  assert.throws(() => categoriaDesde(undefined, { nombre: 'Casa', monto: '', tipos: [] }), /monto de Casa/);
+});
+
 test('una categoría incompleta dice qué falta', () => {
   const crear = (extra) => () => categoriaDesde(undefined, { nombre: 'Mascotas', tipos: [], ...extra });
   assert.throws(crear({ nombre: ' ' }), /nombre de la categoría/);
   assert.throws(crear({ tipos: [{ nombre: '', monto: '500' }] }), /nombre del tipo/);
   assert.throws(crear({ tipos: [{ id: 'x', nombre: '' }] }), /nombre del tipo/);
   assert.throws(crear({ tipos: [{ nombre: 'Bus', monto: '520', dias: [] }] }), /días de Bus/);
-  assert.throws(crear({ tipos: [{ nombre: 'Bus', monto: '0' }] }), /tope de Bus/);
-  assert.throws(crear({ tipos: [{ nombre: 'Bus', monto: '' }] }), /tope de Bus/);
+  assert.throws(crear({ tipos: [{ nombre: 'Bus', monto: '0' }] }), /monto de Bus/);
+  assert.throws(crear({ tipos: [{ nombre: 'Bus', monto: '' }] }), /monto de Bus/);
 });
 
 test('borrar una categoría pasa sus movimientos y reglas a otra', () => {

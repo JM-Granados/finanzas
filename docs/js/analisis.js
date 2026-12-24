@@ -41,14 +41,18 @@ export function porCategoria(estado, desde, hasta) {
   };
 }
 
-export function porQuincena(estado, desde, hasta) {
-  const { cuentas, movimientos, config: { feriados, tasaRef: tasa } } = estado;
-  const dias = diasDePago(desde, hasta, feriados);
-  const gastos = gastosDe(estado, desde, hasta);
-  const ingresos = movimientos.filter((m) => m.tipo === 'ingreso' && cuenta(m)).map((m) => {
+export function ingresosDe({ cuentas, movimientos, config: { tasaRef: tasa } }, desde, hasta) {
+  const tarjetas = cuentas.filter(({ clase }) => clase === 'credito').map(({ id }) => id);
+  return movimientos.filter((m) => m.tipo === 'ingreso' && cuenta(m) && !tarjetas.includes(m.cuentaId)).map((m) => {
     const { monto, moneda } = costoDe(cuentas, m);
-    return { fecha: m.quincena ?? dia(m.fecha), monto: aCRC(monto, moneda, tasa) };
-  });
+    return { m, fecha: m.quincena ?? dia(m.fecha), monto: aCRC(monto, moneda, tasa) };
+  }).filter(({ fecha }) => fecha >= desde && fecha <= hasta);
+}
+
+export function porQuincena(estado, desde, hasta) {
+  const dias = diasDePago(desde, hasta, estado.config.feriados);
+  const gastos = gastosDe(estado, desde, hasta);
+  const ingresos = ingresosDe(estado, desde, hasta);
   return dias.map((inicio, i) => {
     const fin = dias[i + 1] ? sumarDias(dias[i + 1], -1) : hasta;
     const suma = (lista) => sumar(lista.filter(({ fecha }) => fecha >= inicio && fecha <= fin));

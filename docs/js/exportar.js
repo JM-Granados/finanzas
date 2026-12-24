@@ -19,7 +19,7 @@ const GUIA = [
   'Los montos del resumen usan punto para los miles y coma para los decimales. Los de la lista usan solo punto decimal.',
   'Una compra con tarjeta de crédito es gasto el día de la compra. El pago de la tarjeta es un traslado, no otro gasto.',
   'En el gasto por categoría, una compra a tasa cero cuenta solo por la cuota de ese mes.',
-  'El tope es mi presupuesto de esta quincena, de un día de pago al siguiente. Los pagos fijos no lo gastan.',
+  'El tope es mi presupuesto de esta quincena, de un día de pago al siguiente. Las deudas y los pagos fijos no lo gastan, salvo los de una vez al mes.',
   'De paso es dinero que entra y sale sin ser mío: no es gasto ni ingreso.',
   'Comprometido es lo que ya debo separar para la tarjeta y para los pagos que vencen antes de la próxima quincena.',
   'Sin riesgo es lo que puedo gastar contando las quincenas que faltan y lo que vence antes.',

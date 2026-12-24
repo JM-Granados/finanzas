@@ -226,6 +226,7 @@ button:disabled { opacity: .5; }
 .mes { display: flex; align-items: center; justify-content: space-between; }
 .mes svg { width: 18px; height: 18px; }
 .mes strong { display: grid; justify-items: center; }
+.mes > strong:only-child { margin: 8px auto 0; }
 .segmentos + .mes, :has(> .segmentos) + .mes { margin-top: 12px; }
 .gastado { display: grid; justify-items: center; gap: 2px; margin: 10px 0 20px; text-align: center; container-type: inline-size; }
 .con-barra { flex-wrap: wrap; row-gap: 7px; padding-block: 11px 13px; }

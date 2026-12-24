@@ -65,7 +65,7 @@ export function ajustes(ctx) {
       : campo('Dólar en colones', monto('tasa', { value: config.tasaRef && comoTexto(Math.round(config.tasaRef * 100)), placeholder: '0' }), { icono: 'currency-dollar', color: 'verde' }),
     campo('Feriados sin pago (mes-día)', h('textarea', { name: 'feriados', rows: 3, value: config.feriados.join(' ') }), { alto: true }))),
     subtitulo('Categorías y presupuesto'),
-    grupo(renglon({ icono: 'tag', color: 'morado', titulo: 'Categorías', detalle: 'Íconos, colores, tipos y topes por quincena', href: '#categorias' })),
+    grupo(renglon({ icono: 'tag', color: 'morado', titulo: 'Categorías', detalle: 'Lo que esperas que entre y salga, por quincena o mes', href: '#categorias' })),
     subtitulo('Conexión'),
     grupo(renglon(leerConexion()
       ? { icono: 'cloud', color: 'menta', titulo: 'Conectada con tu hoja', detalle: 'La clave está guardada en este teléfono' }

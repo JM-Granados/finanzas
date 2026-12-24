@@ -124,7 +124,7 @@ export function editor(ctx, { id, destinoId, moneda: monedaInicial, total, tipo,
     const traslado = datos.tipo === 'traslado';
     sentido.hidden = datos.tipo !== 'de_paso';
     if (prestamo) prestamo.ajustar(esPrestamo(datos));
-    categoria.hidden = !['gasto', 'ingreso'].includes(datos.tipo);
+    categoria.ajustar(datos);
     destino.hidden = !traslado;
     abono.hidden = !traslado || hacia?.clase !== 'credito' || !estado.planes.length;
     cuotas.hidden = datos.tipo !== 'gasto' || cuenta?.clase !== 'credito' || (Boolean(previo) && previo.estado !== 'por_revisar');
@@ -141,8 +141,8 @@ export function editor(ctx, { id, destinoId, moneda: monedaInicial, total, tipo,
       id: previo?.id,
       monto: leerMonto(datos.monto),
       montoCuenta: !cobrado.hidden && datos.montoCuenta?.trim() ? leerMonto(datos.montoCuenta) : undefined,
-      categoriaId: categoria.hidden ? undefined : datos.categoriaId,
-      subtipoId: categoria.hidden ? undefined : datos.subtipoId,
+      categoriaId: categoria.nodo.hidden ? undefined : datos.categoriaId,
+      subtipoId: categoria.nodo.hidden ? undefined : datos.subtipoId,
       destinoId: destino.hidden ? undefined : datos.destinoId,
       planId: abono.hidden ? undefined : datos.planId || undefined,
       cuotas: cuotas.hidden ? 0 : Number(datos.cuotas || 0),
@@ -158,7 +158,7 @@ export function editor(ctx, { id, destinoId, moneda: monedaInicial, total, tipo,
   sentido,
   monto('monto', { class: 'gigante', value: comoTexto(m.monto), required: true, autofocus: !previo, placeholder: '0', 'aria-label': 'Monto' }),
   segmentos('moneda', [['CRC', '₡'], ['USD', '$']], m.moneda, 'monedas'),
-  categoria,
+  categoria.nodo,
   grupo(
     campo('Cuenta', selector('cuentaId', cuentas, m.cuentaId), { icono: 'credit-card', color: 'azul' }),
     destino, abono, prestamo && prestamo.nodo, cobrado, cuotas,
