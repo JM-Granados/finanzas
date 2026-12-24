@@ -1,10 +1,14 @@
+import { almacenLocal } from './almacen.js';
+
 const DIRECCION = /^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec$/;
 const CLAVE = /^[0-9a-f]{64}$/;
+const TABLAS = ['cuentas', 'movimientos', 'planes', 'deudas', 'fijos', 'apartados', 'categorias', 'config'];
 const ERRORES = {
   clave: 'La clave no es correcta.',
   accion: 'La app y el servidor tienen versiones distintas.',
   peticion: 'El servidor no entendió la petición.',
   interno: 'El servidor tuvo un error.',
+  datos: 'El servidor no aceptó un dato',
 };
 
 export function validarConexion(direccion, clave) {
@@ -41,6 +45,92 @@ export async function llamar(accion, datos = {}, conexion = leerConexion(), red 
   } catch {
     throw new Error('Google no respondió como se esperaba.');
   }
-  if (!resultado.ok) throw new Error(ERRORES[resultado.error] ?? 'Error desconocido.');
+  if (!resultado.ok) {
+    const mensaje = ERRORES[resultado.error] ?? 'Error desconocido.';
+    throw new Error(resultado.detalle ? `${mensaje}: ${resultado.detalle}.` : mensaje);
+  }
   return resultado;
+}
+
+export async function cargar(almacen = almacenLocal) {
+  navigator.storage?.persist?.();
+  const estado = Object.fromEntries(TABLAS.map((tabla) => [tabla, []]));
+  await almacen((filas, { sincronizado }) => {
+    for (const { tabla, objeto } of filas) if (!objeto.borrado) estado[tabla].push(objeto);
+    estado.pendientes = filas.filter(({ pendiente }) => pendiente).length;
+    estado.sincronizado = sincronizado;
+  });
+  return { ...estado, config: estado.config[0] ?? {} };
+}
+
+export async function guardarLocal(cambios, almacen = almacenLocal) {
+  const guardados = {};
+  await almacen((filas) => {
+    const previas = porClave(filas);
+    for (const [tabla, objetos] of Object.entries(cambios)) {
+      if (!TABLAS.includes(tabla)) throw new Error(`Tabla desconocida: ${tabla}`);
+      guardados[tabla] = objetos.map((objeto) => {
+        const id = objeto.id ?? crypto.randomUUID();
+        const previo = previas.get(`${tabla}/${id}`)?.objeto.actualizado;
+        const momento = Math.max(Date.now(), previo ? Date.parse(previo) + 1 : 0);
+        return { ...objeto, id, actualizado: new Date(momento).toISOString() };
+      });
+    }
+    return { filas: aFilas(guardados, true) };
+  });
+  return guardados;
+}
+
+let enCurso;
+
+export function sincronizar(opciones) {
+  enCurso ??= enviarPendientes(opciones).finally(() => { enCurso = undefined; });
+  return enCurso;
+}
+
+async function enviarPendientes({ almacen = almacenLocal, enviar = (datos) => llamar('sincronizar', datos) } = {}) {
+  try {
+    let actualizado;
+    let quedan = true;
+    while (quedan) {
+      const envio = { cambios: {} };
+      await almacen((filas, { revision = 0 }) => {
+        envio.desde = revision;
+        for (const { tabla, objeto, pendiente } of filas) if (pendiente) (envio.cambios[tabla] ??= []).push(objeto);
+      });
+      const respuesta = await enviar(envio);
+      await almacen((filas) => {
+        const finales = recibir(filas, envio, respuesta);
+        quedan = [...finales.values()].some(({ pendiente }) => pendiente);
+        actualizado = new Date().toISOString();
+        const guardadas = new Set(filas);
+        return { filas: [...finales.values()].filter((fila) => !guardadas.has(fila)), meta: { revision: respuesta.revision, sincronizado: actualizado } };
+      });
+    }
+    return { actualizado };
+  } catch (error) {
+    return { error: error.message };
+  }
+}
+
+function recibir(filas, envio, respuesta) {
+  const finales = porClave(filas);
+  if (respuesta.revision < envio.desde) for (const [clave, fila] of finales) finales.set(clave, { ...fila, pendiente: true });
+  for (const [clave, { objeto }] of porClave(aFilas(envio.cambios, false))) {
+    const fila = finales.get(clave);
+    if (fila.objeto.actualizado === objeto.actualizado) finales.set(clave, { ...fila, pendiente: false });
+  }
+  for (const [clave, nueva] of porClave(aFilas(respuesta.cambios, false))) {
+    const fila = finales.get(clave);
+    if (!fila?.pendiente || fila.objeto.actualizado <= nueva.objeto.actualizado) finales.set(clave, nueva);
+  }
+  return finales;
+}
+
+function aFilas(cambios, pendiente) {
+  return Object.entries(cambios).flatMap(([tabla, objetos]) => objetos.map((objeto) => ({ tabla, id: objeto.id, objeto, pendiente })));
+}
+
+function porClave(filas) {
+  return new Map(filas.map((fila) => [`${fila.tabla}/${fila.id}`, fila]));
 }

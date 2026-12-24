@@ -1,5 +1,5 @@
 const CACHE = 'finanzas';
-const ARCHIVOS = ['./', 'estilos.css', 'manifest.webmanifest', 'iconos/180.png', 'js/datos.js', 'js/prueba.js'];
+const ARCHIVOS = ['./', 'estilos.css', 'manifest.webmanifest', 'iconos/180.png', 'js/almacen.js', 'js/datos.js', 'js/prueba.js'];
 
 async function actualizar(peticion) {
   const respuesta = await fetch(peticion, { cache: 'no-cache' });

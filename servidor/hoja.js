@@ -1,0 +1,197 @@
+const MAXIMO_POR_CELDA = 50000;
+
+const esObjeto = (valor) => typeof valor === 'object' && valor !== null;
+const esMonto = (valor) => Number.isSafeInteger(valor) && valor >= 0;
+const montosValidos = (valor) => Object.entries(valor).every(([nombre, interno]) =>
+  (esObjeto(interno) ? montosValidos(interno) : nombre !== 'monto' || esMonto(interno)));
+
+const opcion = (...valores) => ({ texto: true, vale: (valor) => valores.includes(valor) });
+const TEXTO = { texto: true, vale: (valor) => typeof valor === 'string' };
+const ID = { texto: true, vale: (valor) => /^[\w-]{1,80}$/.test(valor) };
+const MOMENTO = { texto: true, vale: (valor) => /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(valor) };
+const FECHA = { texto: true, vale: (valor) => /^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2})?$/.test(valor) };
+const MONEDA = opcion('CRC', 'USD');
+const MONTO = { vale: esMonto };
+const ENTERO = { vale: Number.isSafeInteger };
+const DIA = { vale: (valor) => Number.isInteger(valor) && valor >= 1 && valor <= 31 };
+const NUMERO = { vale: (valor) => Number.isFinite(valor) && valor >= 0 };
+const SI_NO = { vale: (valor) => typeof valor === 'boolean' };
+const OBJETO = { vale: (valor) => esObjeto(valor) && montosValidos(valor) };
+
+const COMUNES = { id: ID, actualizado: MOMENTO, borrado: SI_NO };
+
+const TABLAS = new Map(Object.entries({
+  cuentas: {
+    obligatorios: ['nombre', 'clase', 'fechaInicial'],
+    campos: {
+      nombre: TEXTO, clase: opcion('debito', 'credito'), moneda: MONEDA, ultimos4: OBJETO, saldoInicial: ENTERO,
+      fechaInicial: FECHA, diaCorte: DIA, diaPago: DIA, limite: OBJETO, deudaInicial: OBJETO, cuadrado: FECHA,
+    },
+  },
+  movimientos: {
+    obligatorios: ['fecha', 'tipo', 'monto', 'moneda', 'cuentaId', 'estado'],
+    campos: {
+      fecha: FECHA, fechaCargo: FECHA,
+      tipo: opcion('gasto', 'ingreso', 'traslado', 'de_paso_entrada', 'de_paso_salida', 'me_prestan', 'abono_mio',
+        'presto', 'abono_recibido', 'ajuste_mas', 'ajuste_menos'),
+      monto: MONTO, moneda: MONEDA, cuentaId: ID, montoCuenta: MONTO, destinoId: ID, montoDestino: MONTO, monedaDestino: MONEDA,
+      comercio: TEXTO, concepto: TEXTO, categoriaId: ID, subtipoId: ID, descripcion: TEXTO,
+      estado: opcion('ok', 'por_revisar', 'ignorado'), planId: ID, deudaId: ID, corte: FECHA, quincena: FECHA,
+      asignacion: OBJETO, origen: opcion('manual', 'bac', 'uber', 'flex'), editado: SI_NO,
+    },
+  },
+  planes: {
+    obligatorios: ['cuentaId', 'total', 'moneda', 'plazo', 'primerCorte'],
+    campos: {
+      cuentaId: ID, comercio: TEXTO, total: MONTO, moneda: MONEDA,
+      plazo: { vale: (valor) => Number.isInteger(valor) && valor >= 1 && valor <= 120 }, primerCorte: FECHA, cuotasPagadas: MONTO,
+    },
+  },
+  deudas: {
+    obligatorios: ['clase', 'persona', 'moneda', 'saldo'],
+    campos: {
+      clase: opcion('banco', 'me_prestaron', 'preste'), persona: TEXTO, moneda: MONEDA, saldo: MONTO, cuota: MONTO,
+      diaPago: DIA, tasaAnual: NUMERO,
+    },
+  },
+  fijos: {
+    obligatorios: ['nombre', 'monto', 'moneda', 'dia'],
+    campos: { nombre: TEXTO, monto: MONTO, moneda: MONEDA, dia: DIA, cadaMeses: MONTO, proximo: FECHA },
+  },
+  apartados: {
+    obligatorios: ['monto', 'moneda', 'estado'],
+    campos: { fijoId: ID, monto: MONTO, moneda: MONEDA, estado: opcion('activo', 'usado', 'liberado', 'ahorro') },
+  },
+  categorias: {
+    obligatorios: ['nombre'],
+    campos: { nombre: TEXTO, subtipos: OBJETO },
+  },
+  config: {
+    obligatorios: [],
+    campos: {
+      quincena: OBJETO, feriados: OBJETO, tasaRef: NUMERO, umbralTasaCero: MONTO, palabras: OBJETO, reglasCategoria: OBJETO,
+    },
+  },
+}));
+
+function columnasDe(tabla) {
+  return { ...COMUNES, recibido: ENTERO, ...TABLAS.get(tabla).campos };
+}
+
+function sincronizar({ desde, cambios }) {
+  exigir(esMonto(desde), 'desde');
+  exigir(esObjeto(cambios), 'cambios');
+  const pedidos = Object.entries(cambios);
+  pedidos.forEach(([tabla, objetos]) => validar(tabla, objetos));
+  return conCandado(() => {
+    const propiedades = PropertiesService.getScriptProperties();
+    let revision = Number(propiedades.getProperty('revision') || 0);
+    if (!pedidos.length && desde === revision) return { revision, cambios: {} };
+
+    const libro = SpreadsheetApp.getActive();
+    const base = desde > revision ? 0 : desde;
+    const siguiente = revision + 1;
+    const respuesta = {};
+    for (const tabla of TABLAS.keys()) {
+      const enviados = cambios[tabla] || [];
+      const actuales = leerTabla(libro, tabla);
+      const filas = combinar(actuales, enviados.map((objeto) => ({ ...objeto, recibido: siguiente })));
+      if (filas.some((fila, i) => fila !== actuales[i])) {
+        if (revision !== siguiente) propiedades.setProperty('revision', String(siguiente));
+        revision = siguiente;
+        escribirTabla(libro, tabla, filas);
+      }
+      const ids = new Set(enviados.map(({ id }) => id));
+      const nuevas = filas.filter(({ id, recibido }) => recibido > base || ids.has(id));
+      if (nuevas.length) respuesta[tabla] = nuevas.map(({ recibido, ...objeto }) => objeto);
+    }
+    return { revision, cambios: respuesta };
+  });
+}
+
+function combinar(actuales, cambios) {
+  const porId = new Map(actuales.map((objeto) => [objeto.id, objeto]));
+  for (const cambio of cambios) {
+    const previo = porId.get(cambio.id);
+    if (!previo || cambio.actualizado > previo.actualizado) porId.set(cambio.id, cambio);
+  }
+  return [...porId.values()];
+}
+
+function conCandado(accion) {
+  const candado = LockService.getScriptLock();
+  candado.waitLock(20000);
+  try {
+    const resultado = accion();
+    SpreadsheetApp.flush();
+    return resultado;
+  } finally {
+    candado.releaseLock();
+  }
+}
+
+function exigir(condicion, detalle) {
+  if (!condicion) throw Object.assign(new Error(detalle), { codigo: 'datos' });
+}
+
+function validar(tabla, objetos) {
+  exigir(TABLAS.has(tabla) && Array.isArray(objetos), tabla);
+  const { campos, obligatorios } = TABLAS.get(tabla);
+  const permitidos = new Map(Object.entries({ ...COMUNES, ...campos }));
+  for (const objeto of objetos) {
+    exigir(esObjeto(objeto), tabla);
+    for (const nombre of ['id', 'actualizado', ...obligatorios]) exigir(objeto[nombre] !== undefined, `${tabla}.${nombre}`);
+    for (const [nombre, valor] of Object.entries(objeto)) {
+      exigir(permitidos.has(nombre) && permitidos.get(nombre).vale(valor), `${tabla}.${nombre}`);
+      exigir(aCelda(valor).length <= MAXIMO_POR_CELDA, `${tabla}.${nombre}`);
+    }
+  }
+}
+
+function aCelda(valor) {
+  if (valor === undefined) return '';
+  return typeof valor === 'string' ? valor : JSON.stringify(valor);
+}
+
+function leerTabla(libro, tabla) {
+  const hoja = libro.getSheetByName(tabla);
+  if (!hoja) return [];
+  const columnas = new Map(Object.entries(columnasDe(tabla)));
+  const [titulos, ...filas] = hoja.getDataRange().getDisplayValues();
+  return filas
+    .map((fila) => Object.fromEntries(titulos.flatMap((titulo, i) => {
+      if (!columnas.has(titulo) || fila[i] === '') return [];
+      return [[titulo, columnas.get(titulo).texto ? fila[i] : JSON.parse(fila[i])]];
+    })))
+    .filter(({ id }) => id);
+}
+
+function escribirTabla(libro, tabla, objetos) {
+  const titulos = Object.keys(columnasDe(tabla));
+  const hoja = libro.getSheetByName(tabla) || libro.insertSheet(tabla);
+  escribirTexto(hoja, [titulos, ...objetos.map((objeto) => titulos.map((titulo) => aCelda(objeto[titulo])))]);
+}
+
+function escribirTexto(hoja, valores) {
+  const alto = valores.length;
+  const ancho = valores[0].length;
+  if (hoja.getMaxRows() < alto) hoja.insertRowsAfter(hoja.getMaxRows(), alto - hoja.getMaxRows());
+  if (hoja.getMaxColumns() < ancho) hoja.insertColumnsAfter(hoja.getMaxColumns(), ancho - hoja.getMaxColumns());
+  return hoja.getRange(1, 1, alto, ancho).setNumberFormat('@').setValues(valores);
+}
+
+function probarHoja() {
+  const libro = SpreadsheetApp.getActive();
+  const hoja = libro.insertSheet('prueba');
+  try {
+    const textos = ['=1+1', '2026-12-24', '00123', '+506', 'true'];
+    const rango = escribirTexto(hoja, [textos]);
+    SpreadsheetApp.flush();
+    const [formulas] = rango.getFormulas();
+    const [leidos] = rango.getDisplayValues();
+    if (formulas.some(Boolean) || leidos.join('|') !== textos.join('|')) throw new Error(`La hoja cambió los textos: ${leidos.join('|')}`);
+    console.log('La hoja guarda los textos sin cambiarlos.');
+  } finally {
+    libro.deleteSheet(hoja);
+  }
+}

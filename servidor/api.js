@@ -1,5 +1,6 @@
 const ACCIONES = new Map([
   ['ping', () => ({ ahora: new Date().toISOString() })],
+  ['sincronizar', (peticion) => sincronizar(peticion)],
 ]);
 
 function doPost(e) {
@@ -21,6 +22,7 @@ function atender(e) {
   try {
     return { ok: true, ...accion(peticion) };
   } catch (error) {
+    if (error.codigo) return { ok: false, error: error.codigo, detalle: error.message };
     console.error(error);
     return { ok: false, error: 'interno' };
   }
