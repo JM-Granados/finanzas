@@ -136,6 +136,24 @@ test('no cuentan las deudas cerradas, borradas, a tu favor o en otra moneda', ()
   assert.equal(una(sale('pago préstamo'), { deudas: cerradas }).estado, 'por_revisar');
 });
 
+test('una deuda sigue abierta según sus movimientos, no según el saldo que se escribió', () => {
+  const deuda = { ...DEUDAS[0], saldo: 0, fecha: '2026-03-01T08:00' };
+  const mov = (tipo, monto, extra) => ({
+    id: `m-${tipo}-${monto}`, tipo, monto, moneda: 'CRC', cuentaId: 'colones', fecha: '2026-03-02T08:00', deudaId: 'd1', origen: 'manual', estado: 'ok', ...extra,
+  });
+  const pagar = (...previos) => fusionar([...previos, sale('pago préstamo')], { deudas: [deuda] }).at(-1).deudaId;
+  assert.equal(pagar(mov('me_prestan', 900000)), 'd1');
+  assert.equal(pagar(mov('me_prestan', 900000), mov('abono_mio', 900000)), undefined);
+  assert.equal(pagar(mov('me_prestan', 900000), mov('abono_mio', 900000, { borrado: true })), 'd1');
+  assert.equal(pagar(mov('me_prestan', 900000, { fecha: '2026-02-20T08:00' })), undefined);
+  assert.equal(pagar(mov('me_prestan', 900000), mov('abono_mio', 900000, { interes: 0 })), 'd1');
+});
+
+test('un pago sin cuenta conocida conserva su deuda al repetir', () => {
+  const m = una(sale('pago préstamo', { ultimos4: '7777' }), { deudas: [{ ...DEUDAS[0], saldo: 800000 }] });
+  assert.deepEqual([m.deudaId, m.estado], ['d1', 'por_revisar']);
+});
+
 test('un pago ya asignado no se mueve a otra deuda después', () => {
   const [m] = fusionar([sale('pago préstamo')], { deudas: [DEUDAS[0]] });
   assert.equal(una(m, { deudas: [{ ...DEUDAS[0], saldo: 0 }, DEUDAS[1]] }).deudaId, 'd1');

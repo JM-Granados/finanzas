@@ -3,6 +3,7 @@ import { ahora } from './fechas.js';
 import { tasaDeFlex } from './movimientos.js';
 import { ajustes } from './pantallas/ajustes.js';
 import { cuadre } from './pantallas/cuadre.js';
+import { deudas } from './pantallas/deudas.js';
 import { inicio } from './pantallas/inicio.js';
 import { editor, movimientos } from './pantallas/movimientos.js';
 import { revisar } from './pantallas/revisar.js';
@@ -16,7 +17,7 @@ let estado;
 let tocado = false;
 let anterior;
 
-const HOJAS = ['nuevo', 'editar', 'pagar'];
+const HOJAS = ['nuevo', 'editar', 'pagar', 'prestamo', 'fijo'];
 
 function entrar() {
   const quieto = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -27,6 +28,7 @@ function entrar() {
 const PANTALLAS = {
   inicio,
   movimientos,
+  deudas,
   tarjeta,
   cuadre,
   ajustes,
@@ -34,6 +36,8 @@ const PANTALLAS = {
   nuevo: (ctx) => editor(ctx, {}),
   editar: (ctx, id) => editor(ctx, { id }),
   pagar: (ctx, destinoId, moneda, total) => editor(ctx, { destinoId, moneda, total: Number(total) }),
+  prestamo: (ctx, tipo, deudaId, cual) => editor(ctx, { tipo, deudaId, ...(cual === 'extra' ? { extra: true } : cual && { total: Number(cual) }) }),
+  fijo: (ctx, fijoId, con) => editor(ctx, { fijoId, conApartado: con === 'apartado' }),
 };
 
 async function recargar() {
@@ -79,7 +83,7 @@ function pintar() {
   const esHoja = HOJAS.includes(nombre);
   document.querySelector('.barra').hidden = esHoja;
   if (cambiaDePantalla && esHoja) entrar();
-  for (const enlace of document.querySelectorAll('nav a')) enlace.toggleAttribute('aria-current', enlace.hash === `#${nombre}`);
+  for (const enlace of document.querySelectorAll('nav a')) enlace.toggleAttribute('aria-current', enlace.hash === `#${nombre === 'tarjeta' ? 'deudas' : nombre}`);
 }
 
 async function sincronizarAhora() {

@@ -37,7 +37,7 @@ function fusionar(movimientos, cuentas, deudas, config) {
   }
   const contexto = {
     cuentas: cuentas.filter(({ borrado }) => !borrado),
-    deudas: deudas.filter(({ borrado, clase, saldo }) => !borrado && clase !== 'preste' && saldo > 0),
+    deudas: deudas.filter((deuda) => !deuda.borrado && deuda.clase !== 'preste' && saldoDe(deuda, porId) > 0),
     palabras: porNombre(PALABRAS, config.palabras),
     comercios: porNombre(COMERCIOS, config.reglasCategoria),
     tasa: tasaDeFlex(porId) || config.tasaRef,
@@ -51,6 +51,12 @@ function fusionar(movimientos, cuentas, deudas, config) {
 
 function estaPendiente({ estado, editado, borrado, origen }) {
   return estado === 'por_revisar' && !editado && !borrado && origen !== 'manual';
+}
+
+function saldoDe({ id, saldo, fecha = '' }, porId) {
+  return [...porId.values()]
+    .filter((m) => m.deudaId === id && !estaPendiente(m) && !m.borrado && m.estado !== 'ignorado' && m.interes === undefined && m.fecha >= fecha)
+    .reduce((total, { tipo, monto }) => total + (tipo === 'me_prestan' ? monto : -monto), saldo);
 }
 
 function esSinpe({ id }) {

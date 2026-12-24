@@ -66,3 +66,12 @@ test('un SINPE sin concepto dice hacia dónde fue', () => {
 test('la hora de los correos sale en hora local', () => {
   assert.match(momentoLocal('2026-12-24T03:10:00.000Z'), /^23 dic\.?, 9:10/);
 });
+
+test('un préstamo muestra a la persona, y sus intereses cuentan como gasto del día', () => {
+  const conDeudas = { ...estado, deudas: [{ id: 'ana', persona: 'Ana' }] };
+  const abono = { id: 'a', tipo: 'abono_mio', monto: 1000, moneda: 'CRC', cuentaId: 'bac', deudaId: 'ana' };
+  assert.deepEqual([rotulo(conDeudas, abono).titulo, rotulo(conDeudas, abono).detalle], ['Ana', 'Pagué un préstamo · BAC']);
+  assert.equal(rotulo(conDeudas, { ...abono, tipo: 'gasto', cuentaId: undefined, categoriaId: 'finanzas', descripcion: 'Préstamo perdido' }).titulo, 'Ana');
+  assert.equal(gastoDelDia(conDeudas, [abono], new Map([['a', 300]])), 300);
+  assert.equal(gastoDelDia(conDeudas, [{ ...abono, estado: 'ignorado' }], new Map([['a', 300]])), 0);
+});

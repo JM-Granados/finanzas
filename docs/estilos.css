@@ -131,6 +131,8 @@ summary::-webkit-details-marker { display: none; }
 details[open] > summary .flecha { rotate: 90deg; }
 .dentro { padding: 0 16px 16px; }
 .dentro .grupo { margin: 0 -16px; border-radius: 0; background: none; box-shadow: none; }
+.dentro > details { margin: 8px -16px 0; }
+.dentro > details + details { margin-top: 0; }
 .juntos { display: contents; }
 .nota.renglon { margin: 0; }
 

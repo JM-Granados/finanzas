@@ -1,16 +1,19 @@
 import { leerConexion } from '../datos.js';
+import { deudasPara, verDeuda } from '../deudas.js';
 import { entra } from '../movimientos.js';
 import {
-  asignarDigitos, clasificar, correoAtrasado, correosRaros, descartarDigitos, digitosSinCuenta, esSinpe, pendientes, responderDePaso, responderRepetido, sePuedeRecordar,
+  asignarDigitos, clasificar, correoAtrasado, correosRaros, descartarDigitos, digitosSinCuenta, esSinpe, pendientes, personaDe, responderDePaso, responderPrestamo, responderRepetido,
+  sePuedeRecordar,
 } from '../revision.js';
-import { accion, cabecera, diaCercano, dinero, formulario, grupo, h, insignia, momentoLocal, plegable, renglon, segmentos, subtitulo } from '../ui.js';
+import {
+  accion, cabecera, campo, diaCercano, dinero, enlace, entrada, formulario, grupo, h, insignia, interruptor, momentoLocal, plegable, renglon, segmentos, subtitulo,
+} from '../ui.js';
 import { eleccionDeCategoria, rotulo, signo } from './comunes.js';
 
 const SALE = [['gasto', 'Gasto'], ['de_paso_salida', 'De paso'], ['presto', 'Presté'], ['abono_mio', 'Aboné']];
 const ENTRA = [['ingreso', 'Ingreso'], ['de_paso_entrada', 'De paso'], ['me_prestan', 'Préstamo'], ['abono_recibido', 'Me abonan']];
 const PLAZOS = [['', 'No'], ['3', '3'], ['6', '6'], ['12', '12'], ['24', '24']];
-
-const enlace = (texto, href) => h('a', { class: 'boton secundario', href }, texto);
+const DE_QUIEN = { presto: '¿A quién le prestaste?', me_prestan: '¿Quién te prestó?', abono_mio: '¿Cuál préstamo pagaste?', abono_recibido: '¿Quién te abonó?' };
 
 export function revisar(ctx, id) {
   const { estado, hoy, guardar, actualizarCorreo } = ctx;
@@ -96,20 +99,35 @@ function preguntar(ctx, { m, pregunta, otro, cuotas }, { fila, responder }) {
       accion('No', () => responder(responderDePaso(m, otro, false))),
     ];
   }
+  if (pregunta === 'prestamo') return [subtitulo(DE_QUIEN[m.tipo]), grupo(fila(m)), preguntarPersona(ctx, m, responder), masOpciones];
 
   const categoria = eleccionDeCategoria(estado, m);
-  const siempre = h('input', { type: 'checkbox', switch: true, name: 'siempre', checked: Boolean(m.comercio) });
   const form = formulario('Guardar', (datos) => responder(clasificar(estado, m, {
     ...datos, cuotas: Number(datos.cuotas || 0), siempre: datos.siempre === 'on',
   }, hoy)),
   esSinpe(m) && segmentos('tipo', entra(m) ? ENTRA : SALE, m.tipo),
   categoria,
   cuotas && [h('p', { class: 'nota' }, '¿La pasaste a tasa cero? ¿A cuántas cuotas?'), segmentos('cuotas', PLAZOS, '')],
-  sePuedeRecordar(m) && grupo(h('label', { class: 'renglon campo' }, h('span', { class: 'etiqueta' }, `Siempre igual para ${m.comercio ?? `“${m.concepto}”`}`), siempre)));
+  sePuedeRecordar(m) && grupo(interruptor(`Siempre igual para ${m.comercio ?? `“${m.concepto}”`}`, 'siempre', Boolean(m.comercio))));
   form.addEventListener('change', ({ target }) => {
     if (target.name === 'tipo') categoria.hidden = !['gasto', 'ingreso'].includes(target.value);
   });
   categoria.hidden = !['gasto', 'ingreso'].includes(m.tipo);
   form.classList.add('pregunta');
   return [subtitulo('¿Qué fue?'), grupo(fila(m)), form, masOpciones];
+}
+
+function preguntarPersona({ estado, hoy }, m, responder) {
+  const abiertas = deudasPara(estado, m).filter((deuda) => verDeuda(deuda, estado.movimientos, hoy).saldo > 0);
+  const conocidas = abiertas.map((deuda) => accion(deuda.persona, () => responder(responderPrestamo(estado, m, { deudaId: deuda.id }))));
+  if (['presto', 'me_prestan'].includes(m.tipo)) {
+    const form = formulario('Guardar', (datos) => responder(responderPrestamo(estado, m, datos)), grupo(
+      campo(conocidas.length ? 'Otra persona' : 'Nombre', entrada('persona', { value: personaDe(m), required: true, placeholder: '¿Quién?' }))));
+    form.classList.add('pregunta');
+    return [conocidas, form];
+  }
+  return conocidas.length ? conocidas : [
+    h('p', { class: 'nota' }, 'No tienes ese préstamo anotado. Agrégalo en Deudas con lo que se debe hoy.'),
+    enlace('Ir a Deudas', '#deudas'),
+  ];
 }

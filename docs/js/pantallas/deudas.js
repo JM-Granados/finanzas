@@ -1,0 +1,135 @@
+import { enOrden, totales, usarApartado, verDeuda } from '../deudas.js';
+import { aCRC } from '../dinero.js';
+import { sumarMeses } from '../fechas.js';
+import { deudaDesde, fijoDesde, prestamoPerdido } from '../registro.js';
+import { resumenTarjeta } from '../tarjeta.js';
+import {
+  accion, cabecera, campo, comoTexto, dinero, enlace, entrada, fecha, ficha, formulario, grupo, h, monto, plegable, renglon, selector, subtitulo,
+} from '../ui.js';
+import { opcionesDeSaltar } from './comunes.js';
+import { montos } from './tarjeta.js';
+
+const MONEDAS = [['CRC', 'Colones'], ['USD', 'Dólares']];
+const CLASES = [['banco', 'Le debo a un banco'], ['me_prestaron', 'Le debo a una persona'], ['preste', 'Me deben']];
+const CADA = [['1', 'Cada mes'], ['2', 'Cada 2 meses'], ['3', 'Cada 3 meses'], ['6', 'Cada 6 meses'], ['12', 'Cada año']];
+
+export function deudas(ctx) {
+  const { estado, hoy } = ctx;
+  const { debo, meDeben } = totales(estado, hoy);
+  const tarjetas = estado.cuentas.filter(({ clase }) => clase === 'credito');
+  const prestamos = estado.deudas
+    .map((deuda) => ({ deuda, ...verDeuda(deuda, estado.movimientos, hoy, sumarMeses(hoy, 2, 31)) }))
+    .filter(({ saldo }) => saldo !== 0)
+    .sort((a, b) => a.deuda.persona.localeCompare(b.deuda.persona));
+  const apartados = estado.apartados.filter(({ estado: cual }) => ['activo', 'ahorro'].includes(cual));
+
+  return [
+    cabecera('Deudas'),
+    h('div', { class: 'fichero' }, ficha('coins', 'naranja', 'Debo', dinero(debo)), ficha('users', 'menta', 'Me deben', dinero(meDeben))),
+    tarjetas.length > 0 && [subtitulo('Tarjetas'), grupo(tarjetas.map((cuenta) => filaDeTarjeta(ctx, cuenta)))],
+    subtitulo('Préstamos'),
+    grupo(
+      prestamos.map((prestamo) => filaDePrestamo(ctx, prestamo)),
+      plegable({ icono: 'plus', color: 'menta', titulo: 'Agregar uno que ya tenías', nuevo: true }, formDeuda(ctx))),
+    h('div', { class: 'botones' }, enlace('Presté', '#prestamo/presto'), enlace('Me prestaron', '#prestamo/me_prestan')),
+    subtitulo('Pagos fijos'),
+    grupo(
+      enOrden(estado.fijos).map((fijo) => filaDeFijo(ctx, fijo)),
+      plegable({ icono: 'plus', color: 'menta', titulo: 'Agregar pago fijo', nuevo: true }, formFijo(ctx))),
+    apartados.length > 0 && [subtitulo('Apartados'), grupo(apartados.map((apartado) => filaDeApartado(ctx, apartado)))],
+  ];
+}
+
+function filaDeTarjeta({ estado, hoy }, cuenta) {
+  const { movimientos, planes, config: { tasaRef: tasa } } = estado;
+  const { cortes } = resumenTarjeta({ cuenta, movimientos, planes, hoy, tasa });
+  const proximo = cortes.find(({ pendiente }) => pendiente.CRC || pendiente.USD);
+  return renglon({
+    icono: 'credit-card', color: 'azul', titulo: cuenta.nombre, href: '#tarjeta',
+    detalle: proximo ? `${montos(proximo.pendiente)} el ${fecha(proximo.vence)}` : 'Nada pendiente',
+    valor: dinero(cortes.reduce((total, { pendiente }) => total + pendiente.CRC + aCRC(pendiente.USD, 'USD', tasa), 0)),
+  });
+}
+
+function detalleDe({ clase, tasaAnual }, saldo, cuota, moneda) {
+  if (saldo < 0) return clase === 'preste' ? 'Te pagó de más' : 'Pagaste de más';
+  if (clase === 'preste') return 'Te debe';
+  return cuota ? `${dinero(cuota.monto, moneda)} el ${fecha(cuota.vence)}${tasaAnual ? ` · al\u00a0${String(tasaAnual).replace('.', ',')}\u00a0%` : ''}` : 'Le debes';
+}
+
+function filaDePrestamo(ctx, { deuda, saldo, cuotas: [cuota] }) {
+  const { estado, momento, guardar } = ctx;
+  const { id, clase, persona, moneda } = deuda;
+  const suyo = clase === 'preste';
+  const usada = estado.movimientos.some(({ deudaId }) => deudaId === id);
+  return plegable({
+    icono: clase === 'banco' ? 'bank' : 'users', color: suyo ? 'menta' : 'naranja', titulo: persona,
+    detalle: detalleDe(deuda, saldo, cuota, moneda), valor: dinero(Math.abs(saldo), moneda), clase: suyo ? 'entra' : '',
+  },
+  suyo && enlace('Me abonó', `#prestamo/abono_recibido/${id}`, 'principal'),
+  !suyo && (cuota
+    ? [enlace('Pagué la cuota', `#prestamo/abono_mio/${id}/${cuota.monto}`, 'principal'), enlace('Hice un abono extra', `#prestamo/abono_mio/${id}/extra`)]
+    : enlace('Le aboné', `#prestamo/abono_mio/${id}`, 'principal')),
+  plegable({ titulo: 'Corregir saldo o datos' }, formDeuda(ctx, deuda, saldo, cuota)),
+  suyo && saldo > 0 && accion('Ya no me va a pagar', async () => {
+    if (confirm(`Los ${dinero(saldo, moneda)} pasan a ser un gasto. ¿Seguir?`)) await guardar(prestamoPerdido(deuda, saldo, momento()));
+  }, 'peligro'),
+  !usada && accion('Eliminar', () => guardar({ deudas: [{ ...deuda, borrado: true }] }), 'peligro'));
+}
+
+function formDeuda({ estado, hoy, momento, guardar }, deuda, saldo, cuota) {
+  const clase = deuda ? { value: deuda.clase } : selector('clase', CLASES);
+  const conCuota = h('div', { class: 'juntos' },
+    campo('Cuota al mes', monto('cuota', { value: comoTexto(deuda?.cuota), placeholder: 'Opcional' })),
+    campo('Próxima cuota', entrada('proximo', { type: 'date', value: cuota?.vence ?? deuda?.proximo ?? '' }), { hoy }));
+  const tasa = campo('Interés anual, %', entrada('tasa', { inputmode: 'decimal', value: deuda?.tasaAnual === undefined ? '' : String(deuda.tasaAnual).replace('.', ','), placeholder: '0' }));
+  const ver = () => {
+    conCuota.hidden = clase.value === 'preste';
+    tasa.hidden = clase.value !== 'banco';
+  };
+  ver();
+  const form = formulario('Guardar', (datos) => guardar(deudaDesde(estado, {
+    ...datos,
+    ...(conCuota.hidden && { cuota: '' }),
+    ...(tasa.hidden && { tasa: '' }),
+  }, deuda, momento())), grupo(
+    !deuda && campo('Clase', clase),
+    campo('Nombre', entrada('persona', { value: deuda?.persona ?? '', required: true, placeholder: 'Banco o persona' })),
+    campo('Se debe hoy', monto('saldo', { value: deuda && comoTexto(Math.max(0, saldo)), required: true, placeholder: '0' })),
+    !deuda && campo('Moneda', selector('moneda', MONEDAS)),
+    conCuota, tasa));
+  form.addEventListener('change', ver);
+  return form;
+}
+
+function filaDeFijo(ctx, fijo) {
+  const { estado, guardar } = ctx;
+  const apartado = estado.apartados.some(({ fijoId, estado: cual }) => fijoId === fijo.id && cual === 'activo');
+  return plegable({
+    icono: 'calendar-blank', color: 'azul', titulo: fijo.nombre, valor: dinero(fijo.monto, fijo.moneda),
+    detalle: `${fecha(fijo.proximo)} · ${CADA.find(([meses]) => meses === String(fijo.cadaMeses))?.[1].toLowerCase() ?? `cada ${fijo.cadaMeses} meses`}`,
+  },
+  enlace('Ya lo pagué', `#fijo/${fijo.id}`, 'principal'),
+  apartado && enlace('Lo pagué con lo apartado', `#fijo/${fijo.id}/apartado`),
+  plegable({ titulo: 'Esta vez no lo pago' }, opcionesDeSaltar(ctx, fijo)),
+  plegable({ titulo: 'Cambiar datos' }, formFijo(ctx, fijo)),
+  accion('Eliminar', () => guardar({ fijos: [{ ...fijo, borrado: true }] }), 'peligro'));
+}
+
+const formFijo = ({ guardar, hoy }, fijo) => formulario('Guardar', (datos) => guardar({ fijos: [fijoDesde(datos, fijo)] }), grupo(
+  campo('Nombre', entrada('nombre', { value: fijo?.nombre ?? '', required: true, placeholder: 'Internet' })),
+  campo('Monto', monto('monto', { value: comoTexto(fijo?.monto), required: true, placeholder: '0' })),
+  campo('Moneda', selector('moneda', MONEDAS, fijo?.moneda)),
+  campo('Próximo pago', entrada('proximo', { type: 'date', value: fijo?.proximo ?? '' }), { hoy }),
+  campo('Se paga', selector('cadaMeses', CADA, fijo && String(fijo.cadaMeses)))));
+
+function filaDeApartado({ guardar }, apartado) {
+  const activo = apartado.estado === 'activo';
+  const pasar = (destino) => () => guardar({ apartados: [usarApartado(apartado, destino)] });
+  return plegable({
+    icono: 'wallet', color: 'amarillo', titulo: apartado.nombre ?? 'Apartado', detalle: activo ? 'Para pagarlo después' : 'Ahorro',
+    valor: dinero(apartado.monto, apartado.moneda),
+  },
+  activo && accion('Pasarlo a ahorro', pasar('ahorro')),
+  accion('Dejarlo disponible', pasar('liberar')));
+}

@@ -1,9 +1,10 @@
 import { quincenasPendientes } from '../cuadre.js';
+import { fijosPendientes, saltar, usarApartado } from '../deudas.js';
 import { aCRC } from '../dinero.js';
 import { entra } from '../movimientos.js';
-import { categoriasDe, quincenaConfirmada } from '../registro.js';
+import { categoriasDe, pagarFijo, quincenaConfirmada } from '../registro.js';
 import { esSinpe } from '../revision.js';
-import { accion, dinero, fecha, fichas, grupo, h, renglon, rueda } from '../ui.js';
+import { accion, dinero, enlace, fecha, fichas, grupo, h, plegable, renglon, rueda } from '../ui.js';
 
 const SIN_ICONO = ['tag', 'gris'];
 const POR_CATEGORIA = {
@@ -51,25 +52,28 @@ export function eleccionDeCategoria({ categorias }, { categoriaId, subtipoId }) 
   }, rueda('categoriaId', todas.map((c) => [c.id, c.nombre, ...iconoDeCategoria(c.id)]), categoriaId), subtipos);
 }
 
-export function rotulo({ cuentas, categorias }, m) {
+export function rotulo({ cuentas, categorias, deudas = [] }, m) {
   const cuenta = cuentas.find(({ id }) => id === m.cuentaId);
   const destino = m.tipo === 'traslado' && cuentas.find(({ id }) => id === m.destinoId);
   const categoria = categoriasDe(categorias).find(({ id }) => id === m.categoriaId);
   const subtipo = categoria?.subtipos.find(({ id }) => id === m.subtipoId);
   const tipo = destino ? `${destino.clase === 'credito' ? 'Pago de' : 'Traslado a'} ${destino.nombre}` : nombreDe(m);
-  const [titulo, ...resto] = new Set([m.comercio, m.descripcion, subtipo?.nombre, categoria?.nombre ?? tipo].filter(Boolean));
+  const persona = deudas.find(({ id }) => id === m.deudaId)?.persona;
+  const [titulo, ...resto] = new Set([persona, m.comercio, m.descripcion, subtipo?.nombre, categoria?.nombre ?? tipo].filter(Boolean));
   const [icono, color] = categoria ? iconoDeCategoria(categoria.id) : POR_TIPO[m.tipo]?.slice(1) ?? SIN_ICONO;
   const detalle = [...resto.reverse(), cuenta?.nombre, m.estado === 'por_revisar' && 'por revisar', m.estado === 'ignorado' && 'ignorado'];
   return { titulo, detalle: detalle.filter(Boolean).join(' · '), icono, color };
 }
 
-export function gastoDelDia({ cuentas, config }, movimientos) {
+export function gastoDelDia({ cuentas, config }, movimientos, intereses = new Map()) {
   let total = 0;
   for (const m of movimientos) {
-    if (m.tipo !== 'gasto' || m.estado === 'ignorado') continue;
-    const moneda = m.montoCuenta ? cuentas.find(({ id }) => id === m.cuentaId).moneda : m.moneda;
+    const interes = intereses.get(m.id);
+    if ((m.tipo !== 'gasto' && !interes) || m.estado === 'ignorado') continue;
+    const cobrado = m.montoCuenta && !interes;
+    const moneda = cobrado ? cuentas.find(({ id }) => id === m.cuentaId).moneda : m.moneda;
     if (moneda !== 'CRC' && !config.tasaRef) return null;
-    total += aCRC(m.montoCuenta || m.monto, moneda, config.tasaRef);
+    total += aCRC(interes || (cobrado ? m.montoCuenta : m.monto), moneda, config.tasaRef);
   }
   return total;
 }
@@ -87,3 +91,26 @@ export const avisosDeQuincena = ({ estado, hoy, momento, guardar }) => quincenas
     valor: dinero(estado.config.quincena.monto, estado.config.quincena.moneda),
   }),
   accion('Sí, ya entró', () => guardar({ movimientos: [quincenaConfirmada(estado, dia, momento())] }), 'principal')));
+
+export function opcionesDeSaltar({ guardar }, original) {
+  const { fijo, apartado } = saltar(original);
+  return [
+    h('p', { class: 'nota' }, `¿Qué hacemos con esos ${dinero(fijo.monto, fijo.moneda)}?`),
+    accion('Apartarlos para después', () => guardar({ fijos: [fijo], apartados: [apartado] })),
+    accion('Pasarlos a ahorro', () => guardar({ fijos: [fijo], apartados: [usarApartado(apartado, 'ahorro')] })),
+    accion('Dejarlos disponibles', () => guardar({ fijos: [fijo] })),
+  ];
+}
+
+export const avisosDeFijos = (ctx) => fijosPendientes(ctx.estado.fijos, ctx.estado.movimientos, ctx.hoy).map(({ fijo, posible }) => grupo(
+  renglon({
+    icono: 'calendar-blank', color: 'azul', titulo: `¿Ya pagaste ${fijo.nombre}?`,
+    detalle: fijo.proximo === ctx.hoy ? 'Vence hoy' : `${fijo.proximo < ctx.hoy ? 'Vencía' : 'Vence'} el ${fecha(fijo.proximo)}`, valor: dinero(fijo.monto, fijo.moneda),
+  }),
+  posible && filaDeMovimiento(ctx.estado, posible),
+  posible
+    ? accion('Sí, fue este', () => ctx.guardar(pagarFijo(ctx.estado, fijo, posible)), 'principal')
+    : enlace('Sí, anotarlo', `#fijo/${fijo.id}`, 'principal'),
+  plegable({ titulo: posible ? 'No fue ese' : 'Esta vez no lo pago' },
+    posible && enlace('Anotar otro pago', `#fijo/${fijo.id}`),
+    opcionesDeSaltar(ctx, fijo))));

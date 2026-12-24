@@ -1,3 +1,4 @@
+import { avanzar, deudasPara, esPrestamo, movimientosDe, usarApartado, verDeuda } from './deudas.js';
 import { aCentimos, aCRC } from './dinero.js';
 import { corteDe, sumarMeses, venceDe } from './fechas.js';
 import { asignacionInicial, resumen } from './motor.js';
@@ -45,7 +46,10 @@ export function movimientoDesde(estado, datos, hoy) {
     comercio: previo.comercio ?? datos.comercio,
     concepto: previo.concepto,
     quincena: previo.quincena,
-    deudaId: previo.deudaId,
+    deudaId: esPrestamo({ tipo }) ? previo.deudaId : undefined,
+    interes: esPrestamo({ tipo }) ? previo.interes : undefined,
+    extra: esPrestamo({ tipo }) && datos.extra ? true : undefined,
+    fijoId: previo.fijoId,
     corte: mismaCompra ? previo.corte : undefined,
     fechaCargo: mismaCompra ? previo.fechaCargo : undefined,
     editado: previo.id ? true : undefined,
@@ -105,11 +109,13 @@ function asignar(estado, cuenta, { fecha, monto, moneda, id }, hoy) {
   });
 }
 
-export function borrarMovimiento({ movimientos, planes }, id) {
+export function borrarMovimiento({ movimientos, planes, fijos = [] }, id) {
   const movimiento = movimientos.find((m) => m.id === id);
   const cambios = { movimientos: [{ ...movimiento, borrado: true }] };
   const plan = movimiento.tipo === 'gasto' && planes.find((p) => p.id === movimiento.planId);
   if (plan) cambios.planes = [{ ...plan, borrado: true }];
+  const fijo = fijos.find((f) => f.id === movimiento.fijoId);
+  if (fijo) cambios.fijos = [avanzar(fijo, -1)];
   return cambios;
 }
 
@@ -149,6 +155,83 @@ export function cuentaDesde(datos, previa, momento) {
   if (datos.limite?.trim()) tarjeta.limite = { monto: leerMonto(datos.limite), moneda: datos.limiteMoneda };
   else delete tarjeta.limite;
   return tarjeta;
+}
+
+export function deudaDesde({ movimientos }, datos, previa, momento) {
+  const { clase, moneda } = previa ?? datos;
+  const persona = datos.persona.trim();
+  const cuota = opcional(datos.cuota);
+  const tasaAnual = datos.tasa?.trim() ? Number(datos.tasa.trim().replace(',', '.')) : 0;
+  const proximo = cuota ? datos.proximo : undefined;
+  exigir(persona, 'Escribe el nombre.');
+  exigir(clase !== 'banco' || cuota, 'Escribe la cuota.');
+  exigir(!cuota || proximo, 'Elige la fecha de la próxima cuota.');
+  exigir(tasaAnual >= 0 && tasaAnual <= 100, 'La tasa va de 0 a 100.');
+  const saldo = leerMonto(datos.saldo);
+  const hoy = momento.slice(0, 10);
+  const actual = previa && verDeuda(previa, movimientos, hoy, sumarMeses(hoy, 2, 31));
+  const vence = actual?.cuotas[0]?.vence;
+  if (previa && saldo === actual.saldo && cuota === (previa.cuota ?? 0) && tasaAnual === (previa.tasaAnual ?? 0) && (!cuota || proximo === vence)) {
+    return { deudas: [{ ...previa, persona }] };
+  }
+  const deuda = sinVacios({
+    id: previa?.id ?? crypto.randomUUID(), clase, persona, moneda, saldo, fecha: momento,
+    ...(cuota && { cuota, proximo, diaPago: proximo === vence ? previa.diaPago : Number(proximo.slice(8)) }),
+    ...(cuota && tasaAnual && { tasaAnual }),
+  });
+  const incluidos = previa ? movimientosDe(previa, movimientos, hoy) : [];
+  return {
+    deudas: [deuda],
+    ...(incluidos.length && { movimientos: incluidos.map((m) => ({ ...m, interes: actual.intereses.get(m.id) ?? 0 })) }),
+  };
+}
+
+export function prestamoDesde(estado, movimiento, { deudaId, persona = '' }) {
+  const { interes, ...m } = movimiento;
+  const nombre = persona.trim();
+  const posibles = deudasPara(estado, m);
+  const deuda = deudaId ? posibles.find(({ id }) => id === deudaId) : posibles.find((d) => slug(d.persona) === slug(nombre) && esNuevo(m));
+  if (deuda) {
+    const yaIncluido = interes !== undefined && m.deudaId === deuda.id;
+    return { movimientos: [{ ...m, deudaId: deuda.id, ...(yaIncluido && { interes }) }] };
+  }
+  const elegida = estado.deudas.find(({ id }) => id === deudaId);
+  exigir(!elegida, `Ese préstamo está en ${elegida?.moneda === 'USD' ? 'dólares' : 'colones'}.`);
+  exigir(esNuevo(m), 'Elige el préstamo.');
+  exigir(nombre, m.tipo === 'presto' ? 'Escribe a quién le prestaste.' : 'Escribe quién te prestó.');
+  const nueva = { id: crypto.randomUUID(), clase: m.tipo === 'presto' ? 'preste' : 'me_prestaron', persona: nombre, moneda: m.moneda, saldo: 0 };
+  return { movimientos: [{ ...m, deudaId: nueva.id }], deudas: [nueva] };
+}
+
+const esNuevo = ({ tipo }) => ['presto', 'me_prestan'].includes(tipo);
+
+export function prestamoPerdido({ id, moneda }, monto, momento) {
+  return {
+    movimientos: [{
+      id: crypto.randomUUID(), tipo: 'gasto', fecha: momento, monto, moneda, deudaId: id,
+      categoriaId: 'finanzas', descripcion: 'Préstamo perdido', estado: 'ok', origen: 'manual',
+    }],
+  };
+}
+
+export function fijoDesde(datos, previo) {
+  const nombre = datos.nombre.trim();
+  const monto = leerMonto(datos.monto);
+  const { moneda, proximo } = datos;
+  exigir(nombre, 'Escribe el nombre.');
+  exigir(monto > 0, 'Escribe un monto mayor que cero.');
+  exigir(proximo, 'Elige la fecha del próximo pago.');
+  const dia = proximo === previo?.proximo ? previo.dia : Number(proximo.slice(8));
+  return { id: previo?.id ?? crypto.randomUUID(), nombre, monto, moneda, dia, cadaMeses: Number(datos.cadaMeses), proximo };
+}
+
+export function pagarFijo({ apartados }, fijo, movimiento, conApartado) {
+  const apartado = conApartado && apartados.find(({ fijoId, estado }) => fijoId === fijo.id && estado === 'activo');
+  return {
+    movimientos: [{ ...movimiento, fijoId: fijo.id }],
+    fijos: [avanzar(fijo)],
+    ...(apartado && { apartados: [usarApartado(apartado, 'pago')] }),
+  };
 }
 
 export function planDesde(datos, tarjeta, hoy) {

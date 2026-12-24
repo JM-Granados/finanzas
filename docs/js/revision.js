@@ -1,5 +1,6 @@
+import { esPrestamo } from './deudas.js';
 import { entra } from './movimientos.js';
-import { movimientoDesde } from './registro.js';
+import { movimientoDesde, prestamoDesde } from './registro.js';
 
 const DIA = 24 * 60 * 60 * 1000;
 const DOS_HORAS = 2 * 60 * 60 * 1000;
@@ -56,13 +57,15 @@ export function descartarDigitos(estado, digitos) {
 
 export function pendientes(estado) {
   const sinCuenta = new Set(digitosSinCuenta(estado).flatMap(({ movimientos }) => movimientos));
-  const anotados = estado.movimientos.filter((m) => m.origen === 'manual' && m.estado !== 'ignorado' && !m.tipo.startsWith('ajuste'));
+  const anotados = estado.movimientos.filter((m) => m.origen === 'manual' && m.cuentaId && m.estado !== 'ignorado' && !m.tipo.startsWith('ajuste'));
   const preguntar = (m) => {
     const igual = !m.editado && m.origen !== 'manual' && m.estado !== 'ignorado' && anotados.find((otro) => mismoMonto(m, otro)
       && entra(m) === entra(otro) && Math.abs(dia(m) - dia(otro)) <= DIA);
     if (igual) return { m, pregunta: 'repetido', otro: igual };
-    if (m.estado !== 'por_revisar') return null;
-    if (!m.cuentaId || m.tipo === 'traslado') return { m, pregunta: 'completar' };
+    const pendiente = m.estado === 'por_revisar';
+    if (pendiente && (!m.cuentaId || m.tipo === 'traslado')) return { m, pregunta: 'completar' };
+    if (esPrestamo(m) && !m.deudaId && m.estado !== 'ignorado') return { m, pregunta: 'prestamo' };
+    if (!pendiente) return null;
     if (!esDePaso(m)) return { m, pregunta: 'clasificar', cuotas: quizasTasaCero(estado, m) };
     const otro = parejaDe(estado, m);
     return otro && (m.tipo === 'de_paso_entrada' || !otro.cuentaId) ? null : { m, pregunta: 'de_paso', otro };
@@ -103,6 +106,13 @@ export function responderDePaso(m, otro, si) {
       ...parte, editado: true, ...(si ? { estado: 'ok' } : { tipo: entra(parte) ? 'ingreso' : 'gasto' }),
     })),
   };
+}
+
+export const personaDe = ({ concepto = '' }) => concepto.split(/\s+/)
+  .filter((palabra) => !/^(pago|abono|pr[eé]stamo|de|del|a|para)$/i.test(palabra)).join(' ');
+
+export function responderPrestamo(estado, m, respuesta) {
+  return prestamoDesde(estado, { ...m, estado: 'ok', editado: true }, respuesta);
 }
 
 export const sePuedeRecordar = (m) => Boolean(m.comercio || (esSinpe(m) && !entra(m) && m.concepto));

@@ -14,6 +14,7 @@ const MONEDA = opcion('CRC', 'USD');
 const MONTO = { vale: esMonto };
 const ENTERO = { vale: Number.isSafeInteger };
 const DIA = { vale: (valor) => Number.isInteger(valor) && valor >= 1 && valor <= 31 };
+const PLAZO = { vale: (valor) => Number.isInteger(valor) && valor >= 1 && valor <= 120 };
 const NUMERO = { vale: (valor) => Number.isFinite(valor) && valor >= 0 };
 const SI_NO = { vale: (valor) => typeof valor === 'boolean' };
 const OBJETO = { vale: (valor) => esObjeto(valor) && montosValidos(valor) };
@@ -38,30 +39,30 @@ const TABLAS = new Map(Object.entries({
       comercio: TEXTO, concepto: TEXTO, categoriaId: ID, subtipoId: ID, descripcion: TEXTO,
       estado: opcion('ok', 'por_revisar', 'ignorado'), planId: ID, deudaId: ID, corte: FECHA, quincena: FECHA,
       asignacion: OBJETO, origen: opcion('manual', 'bac', 'uber', 'flex'), editado: SI_NO,
-      ultimos4: TEXTO, ultimos4Destino: TEXTO,
+      ultimos4: TEXTO, ultimos4Destino: TEXTO, fijoId: ID, extra: SI_NO, interes: MONTO,
     },
   },
   planes: {
     obligatorios: ['cuentaId', 'total', 'moneda', 'plazo', 'primerCorte'],
     campos: {
       cuentaId: ID, comercio: TEXTO, total: MONTO, moneda: MONEDA,
-      plazo: { vale: (valor) => Number.isInteger(valor) && valor >= 1 && valor <= 120 }, primerCorte: FECHA, cuotasPagadas: MONTO,
+      plazo: PLAZO, primerCorte: FECHA, cuotasPagadas: MONTO,
     },
   },
   deudas: {
     obligatorios: ['clase', 'persona', 'moneda', 'saldo'],
     campos: {
-      clase: opcion('banco', 'me_prestaron', 'preste'), persona: TEXTO, moneda: MONEDA, saldo: MONTO, cuota: MONTO,
-      diaPago: DIA, tasaAnual: NUMERO,
+      clase: opcion('banco', 'me_prestaron', 'preste'), persona: TEXTO, moneda: MONEDA, saldo: MONTO, fecha: FECHA, cuota: MONTO,
+      diaPago: DIA, proximo: FECHA, tasaAnual: NUMERO,
     },
   },
   fijos: {
-    obligatorios: ['nombre', 'monto', 'moneda', 'dia'],
-    campos: { nombre: TEXTO, monto: MONTO, moneda: MONEDA, dia: DIA, cadaMeses: MONTO, proximo: FECHA },
+    obligatorios: ['nombre', 'monto', 'moneda', 'dia', 'cadaMeses', 'proximo'],
+    campos: { nombre: TEXTO, monto: MONTO, moneda: MONEDA, dia: DIA, cadaMeses: PLAZO, proximo: FECHA },
   },
   apartados: {
     obligatorios: ['monto', 'moneda', 'estado'],
-    campos: { fijoId: ID, monto: MONTO, moneda: MONEDA, estado: opcion('activo', 'usado', 'liberado', 'ahorro') },
+    campos: { fijoId: ID, nombre: TEXTO, monto: MONTO, moneda: MONEDA, estado: opcion('activo', 'usado', 'liberado', 'ahorro') },
   },
   categorias: {
     obligatorios: ['nombre'],

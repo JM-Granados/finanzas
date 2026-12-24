@@ -1,15 +1,16 @@
 import { corteDe, sumarDias, sumarMeses, diasDePago } from '../fechas.js';
 import { resumenTarjeta } from '../tarjeta.js';
-import { accion, cabecera, campo, dinero, fecha, grupo, h, plegable, renglon, selector, subtitulo } from '../ui.js';
+import { accion, cabeceraHoja, campo, dinero, fecha, grupo, h, plegable, renglon, selector, subtitulo } from '../ui.js';
 import { rotulo } from './comunes.js';
 
-const montos = (valores) => ['CRC', 'USD'].filter((m) => valores[m]).map((m) => dinero(valores[m], m)).join(' + ') || dinero(0);
+export const montos = (valores) => ['CRC', 'USD'].filter((m) => valores[m]).map((m) => dinero(valores[m], m)).join(' + ') || dinero(0);
 
-export function tarjeta({ estado, hoy, guardar }) {
+export function tarjeta({ estado, hoy, guardar, volver }) {
+  const cabeza = cabeceraHoja('Tarjeta', volver, { icono: 'caret-left', texto: 'Volver' });
   const tarjetas = estado.cuentas.filter(({ clase }) => clase === 'credito');
-  if (!tarjetas.length) return [cabecera('Tarjeta'), h('p', { class: 'nota' }, 'Agrega tu tarjeta en Ajustes.')];
+  if (!tarjetas.length) return [cabeza, h('p', { class: 'nota' }, 'Agrega tu tarjeta en Ajustes.')];
 
-  return [cabecera('Tarjeta'), tarjetas.map((cuenta) => {
+  return [cabeza, tarjetas.map((cuenta) => {
     const r = resumenTarjeta({ cuenta, movimientos: estado.movimientos, planes: estado.planes, hoy, tasa: estado.config.tasaRef });
     const corteActual = corteDe(hoy, cuenta.diaCorte);
     const vivos = r.cortes.filter((c) => (c.corte <= corteActual

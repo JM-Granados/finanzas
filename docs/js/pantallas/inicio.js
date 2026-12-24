@@ -3,8 +3,8 @@ import { icono } from '../iconos.js';
 import { puedoPagar, resumen } from '../motor.js';
 import { leerMonto } from '../registro.js';
 import { correoAtrasado, faltanPorRevisar } from '../revision.js';
-import { cabecera, campo, cifra, dinero, fecha, formulario, grupo, h, insignia, momentoLocal, monto, renglon, selector, subtitulo } from '../ui.js';
-import { avisosDeQuincena, filaDeMovimiento } from './comunes.js';
+import { cabecera, campo, cifra, dinero, fecha, ficha, formulario, grupo, h, insignia, momentoLocal, monto, renglon, selector, subtitulo } from '../ui.js';
+import { avisosDeFijos, avisosDeQuincena, filaDeMovimiento } from './comunes.js';
 
 const SVG = 'http://www.w3.org/2000/svg';
 
@@ -17,9 +17,6 @@ function arco(parte) {
     <path d="M20 148a130 130 0 0 1 260 0"/>${parte > 0 ? `<path d="M20 148a130 130 0 0 1 260 0" pathLength="100" stroke="url(#tono)" stroke-dasharray="${parte * 100} 200"/>` : ''}`;
   return svg;
 }
-
-const ficha = (nombre, color, texto, valor, clase = '') => h('div', { class: 'tarjeta' },
-  insignia(nombre, color), h('small', null, texto), h('strong', { class: clase }, valor));
 
 export function inicio(ctx) {
   const { estado, hoy } = ctx;
@@ -56,6 +53,7 @@ export function inicio(ctx) {
       ? 'Es lo que falta para pagar a tiempo, contando las quincenas que vienen.'
       : 'Sin riesgo: lo que puedes gastar contando las quincenas que faltan y lo que vence antes.'),
     avisosDeQuincena(ctx),
+    avisosDeFijos(ctx),
     (porRevisar > 0 || estado.correo) && grupo(renglon({
       ...(porRevisar || atrasado ? { icono: 'tag', color: 'naranja' } : { icono: 'check-circle', color: 'menta' }),
       titulo: porRevisar ? `${porRevisar} por revisar` : 'Nada por revisar', href: '#revisar',

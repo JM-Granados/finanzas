@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { resumen } from '../docs/js/motor.js';
 import { tasaDeFlex } from '../docs/js/movimientos.js';
 import {
-  asignarDigitos, clasificar, correoAtrasado, descartarDigitos, digitosSinCuenta, faltanPorRevisar, pendientes, responderDePaso, responderRepetido,
+  asignarDigitos, clasificar, correoAtrasado, descartarDigitos, digitosSinCuenta, faltanPorRevisar, pendientes, personaDe, responderDePaso, responderPrestamo, responderRepetido,
 } from '../docs/js/revision.js';
 
 const HOY = '2026-03-12';
@@ -13,7 +13,7 @@ const CUENTAS = [
   { id: 'visa', nombre: 'Visa', clase: 'credito', ultimos4: ['2222'], diaCorte: 28, diaPago: 11, fechaInicial: '2026-03-01T08:00' },
 ];
 const hacer = (movimientos, extra) => ({
-  cuentas: CUENTAS, movimientos, planes: [], apartados: [], categorias: [], correos: [], config: { tasaRef: 500, feriados: [] }, ...extra,
+  cuentas: CUENTAS, movimientos, planes: [], deudas: [], fijos: [], apartados: [], categorias: [], correos: [], config: { tasaRef: 500, feriados: [] }, ...extra,
 });
 const compra = (extra) => ({
   id: 'bac-1', fecha: '2026-03-10T10:26', tipo: 'gasto', monto: 450000, moneda: 'CRC', cuentaId: 'visa', ultimos4: '2222',
@@ -177,4 +177,34 @@ test('el dólar sale del último cambio de Flex', () => {
   const compraDeDolares = { ...flex, fecha: '2026-03-11T10:00', moneda: 'CRC', monto: 2250000, montoDestino: 5000, monedaDestino: 'USD' };
   assert.equal(tasaDeFlex([compraDeDolares, flex]), 450);
   assert.equal(tasaDeFlex([aMano()]), undefined);
+});
+
+test('un préstamo sin persona se pregunta, aunque el servidor lo haya dado por listo', () => {
+  const presto = sinpe({ tipo: 'presto', estado: 'ok', concepto: 'Préstamo Ana' });
+  assert.deepEqual(preguntas(hacer([presto])), ['sinpe-1 prestamo']);
+  assert.deepEqual(preguntas(hacer([sinpe({ tipo: 'me_prestan' })])), ['sinpe-1 prestamo']);
+  assert.deepEqual(preguntas(hacer([{ ...presto, deudaId: 'ana' }])), []);
+  assert.deepEqual(preguntas(hacer([{ ...presto, estado: 'ignorado' }])), []);
+  assert.deepEqual(preguntas(hacer([{ ...presto, estado: 'por_revisar', cuentaId: undefined, ultimos4: undefined }])), ['sinpe-1 completar']);
+});
+
+test('al responder un préstamo queda listo y con su persona', () => {
+  const m = sinpe({ tipo: 'me_prestan', concepto: 'Préstamo' });
+  const { movimientos: [listo], deudas: [deuda] } = responderPrestamo(hacer([m]), m, { persona: 'Ana' });
+  assert.deepEqual([listo.estado, listo.editado, listo.deudaId, deuda.clase], ['ok', true, deuda.id, 'me_prestaron']);
+  assert.deepEqual(preguntas(hacer([listo], { deudas: [deuda] })), []);
+});
+
+test('sugiere el nombre que escribiste en el SINPE', () => {
+  const nombre = (concepto) => personaDe({ concepto });
+  assert.equal(nombre('Préstamo Ana'), 'Ana');
+  assert.equal(nombre('prestamo a Ana Rojas'), 'Ana Rojas');
+  assert.equal(nombre('Pago del préstamo de Delia'), 'Delia');
+  assert.equal(nombre('préstamo'), '');
+  assert.equal(nombre(undefined), '');
+});
+
+test('un préstamo perdido no se confunde con un correo del mismo monto', () => {
+  const perdido = aMano({ cuentaId: undefined, deudaId: 'ana', fecha: '2026-03-10T08:00' });
+  assert.deepEqual(preguntas(hacer([compra({ estado: 'ok' }), perdido])), []);
 });

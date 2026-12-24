@@ -157,9 +157,9 @@ test('la app y la hoja se entienden: dos teléfonos terminan iguales', async () 
     ],
     movimientos: [nuevo],
     planes: [{ cuentaId: 'visa', comercio: 'Tienda', total: 29267899, moneda: 'CRC', plazo: 6, primerCorte: '2026-12-28', cuotasPagadas: 0 }],
-    deudas: [{ clase: 'banco', persona: 'Banco', moneda: 'CRC', saldo: 100, cuota: 10, diaPago: 5, tasaAnual: 12.5 }],
+    deudas: [{ clase: 'banco', persona: 'Banco', moneda: 'CRC', saldo: 100, fecha: '2026-12-24T08:00', cuota: 10, diaPago: 5, proximo: '2027-01-05', tasaAnual: 12.5 }],
     fijos: [{ nombre: 'Internet', monto: 100, moneda: 'CRC', dia: 5, cadaMeses: 1, proximo: '2027-01-05' }],
-    apartados: [{ monto: 100, moneda: 'CRC', estado: 'activo' }],
+    apartados: [{ fijoId: 'f', nombre: 'Internet', monto: 100, moneda: 'CRC', estado: 'activo' }],
     categorias: [{ nombre: 'Transporte', subtipos: [{ id: 'bus', nombre: 'Bus' }] }],
     config: [{ id: 'config', quincena: { monto: 40000, moneda: 'CRC', cuentaId: 'bac' }, feriados: ['01-01'], tasaRef: 442.75, umbralTasaCero: 5000000, palabras: {}, reglasCategoria: {} }],
   }, uno);

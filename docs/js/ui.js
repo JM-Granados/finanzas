@@ -48,6 +48,14 @@ export const plegable = (datos, ...hijos) => h('details', null,
   h('summary', { class: `renglon ${datos.nuevo ? 'nuevo-renglon' : ''}` }, contenidoDe(datos), h('span', { class: 'flecha' }, icono('caret-right'))),
   h('div', { class: 'dentro' }, hijos));
 
+export const ficha = (nombre, color, texto, valor, clase = '') => h('div', { class: 'tarjeta' },
+  insignia(nombre, color), h('small', null, texto), h('strong', { class: clase }, valor));
+
+export const enlace = (texto, href, clase = 'secundario') => h('a', { class: `boton ${clase}`, href }, texto);
+
+export const interruptor = (etiqueta, name, checked, { icono: nombre, color } = {}) => h('label', { class: 'renglon campo' },
+  nombre && insignia(nombre, color), h('span', { class: 'etiqueta' }, etiqueta), h('input', { type: 'checkbox', switch: true, name, checked }));
+
 export const grupo = (...hijos) => h('div', { class: 'grupo' }, hijos);
 
 export const subtitulo = (texto, extra) => h('h2', null, texto, extra);
@@ -77,10 +85,10 @@ export const selector = (name, opciones, value, props) => h('select', { name, va
 
 const visible = (control, hoy) => (control.tagName === 'SELECT'
   ? control.selectedOptions[0]?.textContent ?? 'Ninguna'
-  : control.value && `${diaCercano(control.value.slice(0, 10), hoy)}, ${control.value.slice(11, 16)}`);
+  : control.value && [diaCercano(control.value.slice(0, 10), hoy), control.value.slice(11, 16)].filter(Boolean).join(', '));
 
 export function campo(etiqueta, control, { icono: nombre, color, alto, hoy } = {}) {
-  const cubierto = control.matches('select, [type=datetime-local]');
+  const cubierto = control.matches('select, [type=datetime-local], [type=date]');
   const valor = cubierto && h('span', { class: 'valor', 'aria-hidden': 'true' }, visible(control, hoy));
   if (cubierto) control.addEventListener('change', () => { valor.textContent = visible(control, hoy); });
   return h('label', { class: `renglon campo ${cubierto ? 'cubierto' : ''} ${alto ? 'alto' : ''}` },
