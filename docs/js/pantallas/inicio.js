@@ -1,7 +1,10 @@
 import { ahorrosDe, totalAhorrado } from '../ahorros.js';
 import { porCategoria } from '../analisis.js';
+import { cierreReciente } from '../cierre.js';
+import { tocaCuadrar } from '../cuadre.js';
 import { leerConexion } from '../datos.js';
 import { aCRC } from '../dinero.js';
+import { sumarDias } from '../fechas.js';
 import { icono } from '../iconos.js';
 import { puedoPagar, resumen, saldoBanco } from '../motor.js';
 import { elegirPeriodo } from '../periodos.js';
@@ -9,12 +12,14 @@ import { presupuestos } from '../presupuesto.js';
 import { categoriasDe, leerMonto } from '../registro.js';
 import { resumenTarjeta } from '../tarjeta.js';
 import { cabecera, campo, cifra, dinero, fecha, ficha, formulario, grupo, h, insignia, monto, renglon, selector, subtitulo } from '../ui.js';
+import { encenderAvisos } from './ajustes.js';
 import {
   avisosDeFijos, avisosDeQuincena, conBarra, contraLimite, contraTope, filaDeMovimiento, iconoDeCategoria, modoDePeriodo, rangoDe, resumenDeCorreos,
 } from './comunes.js';
 import { montos } from './tarjeta.js';
 
 const SVG = 'http://www.w3.org/2000/svg';
+const DIAS_A_LA_VISTA = 5;
 
 function arco(parte) {
   const svg = document.createElementNS(SVG, 'svg');
@@ -82,6 +87,18 @@ function filaDeAhorros({ estado, hoy }) {
     : { icono: 'piggy-bank', color: 'verde', titulo: 'Anotar tus ahorros', detalle: 'Aparte de tu disponible, con meta y aportes', href: '#ahorros' });
 }
 
+const avisosApagados = (ctx) => ctx.estado.avisosApagados && 'PushManager' in window && Notification.permission !== 'denied' && grupo(
+  renglon({ icono: 'bell', color: 'naranja', titulo: 'Se apagaron los avisos', detalle: 'No te están llegando a este teléfono' }),
+  encenderAvisos(ctx, 'Encender avisos', 'principal'));
+
+function paraVer({ estado, hoy }) {
+  const quincena = cierreReciente(estado, hoy);
+  const cerradas = estado.cuentas.filter((cuenta) => cuenta.clase === 'credito' && sumarDias(tocaCuadrar(cuenta, hoy) ?? '2000-01-01', DIAS_A_LA_VISTA) >= hoy);
+  return (quincena || cerradas.length > 0) && grupo(
+    quincena && renglon({ icono: 'chart-bar', color: 'morado', titulo: 'Así te fue en la quincena', detalle: `Del ${rangoDe(quincena)}`, href: `#cierre/${quincena.id}` }),
+    cerradas.map(({ nombre }) => renglon({ icono: 'scales', color: 'azul', titulo: `Cerró el corte de ${nombre}`, detalle: 'Compáralo con tu estado de cuenta', href: '#cuadre' })));
+}
+
 export function inicio(ctx) {
   const { estado, hoy } = ctx;
   const conectada = Boolean(leerConexion());
@@ -125,8 +142,10 @@ function completo(ctx, conectada) {
     h('p', { class: 'nota' }, r.margen < 0
       ? 'Es lo que falta para pagar a tiempo, contando las quincenas que vienen.'
       : 'Sin riesgo: lo que puedes gastar contando las quincenas que faltan y lo que vence antes.'),
+    avisosApagados(ctx),
     avisosDeQuincena(ctx),
     avisosDeFijos(ctx),
+    paraVer(ctx),
     grupo(renglon(resumenDeCorreos(estado, conectada))),
     cuentas(ctx),
     gastosDelPeriodo(ctx),

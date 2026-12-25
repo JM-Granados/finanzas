@@ -14,6 +14,17 @@ const ERRORES = {
   aviso: 'El aviso no salió',
 };
 
+const DOS_HORAS = 2 * 60 * 60 * 1000;
+const CINCO_MINUTOS = 5 * 60 * 1000;
+
+function seApagaron({ avisos, avisosPerdidos, registro, recibido, sincronizado }) {
+  if (!avisos) return Boolean(avisosPerdidos);
+  if (!registro) return false;
+  if (registro.suscripcion !== avisos.datos.suscripcion) return true;
+  const salio = Date.parse(registro.ultimo);
+  return Date.parse(sincronizado) - salio > DOS_HORAS && salio - Date.parse(recibido ?? 0) > CINCO_MINUTOS;
+}
+
 export function validarConexion(direccion, clave) {
   const conexion = { direccion: direccion.trim(), clave: clave.trim() };
   if (!DIRECCION.test(conexion.direccion)) throw new Error('Esa dirección no es válida. Debe terminar en /exec.');
@@ -58,12 +69,14 @@ export async function llamar(accion, datos = {}, conexion = leerConexion(), red 
 export async function cargar(almacen = almacenLocal) {
   navigator.storage?.persist?.();
   const estado = Object.fromEntries(TABLAS.map((tabla) => [tabla, []]));
-  await almacen((filas, { sincronizado, correo, avisos }) => {
+  await almacen((filas, meta) => {
+    const { sincronizado, correo, avisos } = meta;
     for (const { tabla, objeto } of filas) if (!objeto.borrado) estado[tabla]?.push(objeto);
     estado.pendientes = filas.filter(({ pendiente }) => pendiente).length;
     estado.sincronizado = sincronizado;
     estado.correo = correo;
     estado.avisos = Boolean(avisos);
+    estado.avisosApagados = seApagaron(meta);
   });
   return { ...estado, config: estado.config[0] ?? {} };
 }
@@ -114,7 +127,7 @@ async function enviarPendientes({ almacen = almacenLocal, enviar = (datos) => ll
         quedan = [...finales.values()].some(({ pendiente }) => pendiente);
         actualizado = new Date().toISOString();
         const guardadas = new Set(filas);
-        return { filas: [...finales.values()].filter((fila) => !guardadas.has(fila)), meta: { ...meta, revision: respuesta.revision, sincronizado: actualizado, correo: respuesta.correo } };
+        return { filas: [...finales.values()].filter((fila) => !guardadas.has(fila)), meta: { ...meta, revision: respuesta.revision, sincronizado: actualizado, correo: respuesta.correo, registro: respuesta.avisos } };
       });
     }
     return { actualizado };

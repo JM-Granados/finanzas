@@ -48,6 +48,7 @@ export function analisis(ctx, pedido, categoriaId, subtipoId) {
     h('div', { class: 'gastado' },
       h('small', null, 'Gastaste'), cifra(actual.total),
       antes && h('small', null, cambio ? `${dinero(Math.abs(cambio))} ${cambio > 0 ? 'más' : 'menos'} que ${contra}` : `Igual que ${contra}`)),
+    modo === 'quincena' && cerrado && enlace('Ver el resumen', `#cierre/${periodo.id}`),
     seccionDePresupuesto(estado, periodo, hoy),
     subtitulo('En qué se fue'),
     actual.total > 0

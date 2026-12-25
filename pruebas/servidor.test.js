@@ -13,7 +13,7 @@ const enviar = (s, ...movimientos) => s.pedir({ cambios: { movimientos } });
 test('lo guardado vuelve igual, con sus tipos', () => {
   const s = servidor();
   const completo = mov({ concepto: '=1+1', comercio: '00123', editado: true, asignacion: [{ fecha: '2026-12-31', monto: 150000 }] });
-  assert.deepEqual(enviar(s, completo), { ok: true, revision: 1, cambios: { movimientos: [completo] } });
+  assert.deepEqual(enviar(s, completo), { ok: true, revision: 1, cambios: { movimientos: [completo] }, avisos: {} });
   assert.deepEqual(s.pedir({}).cambios.movimientos, [completo]);
 });
 
@@ -32,7 +32,7 @@ test('guarda topes, partes, ahorros y pagos automáticos', () => {
       destinoId: 'multi', cuentaId: 'bac', categoriaId: 'casa', subtipoId: 'x', comercio: 'EJEMPLO',
     }],
   };
-  assert.deepEqual(s.pedir({ cambios }), { ok: true, revision: 1, cambios });
+  assert.deepEqual(s.pedir({ cambios }), { ok: true, revision: 1, cambios, avisos: {} });
   assert.deepEqual(s.pedir({}).cambios, cambios);
   const mala = { ...cambios.categorias[0], subtipos: [{ id: 'bus', nombre: 'Bus', presupuesto: { monto: 520.5 } }] };
   assert.deepEqual(s.pedir({ cambios: { categorias: [mala] } }), { ok: false, error: 'datos', detalle: 'categorias.subtipos' });
@@ -61,7 +61,7 @@ test('gana el cambio más reciente, y quien envió el viejo recibe el nuevo', ()
   const nuevo = mov({ monto: 2, actualizado: '2026-12-24T11:00:00.000Z' });
   enviar(s, nuevo);
   const respuesta = s.pedir({ desde: 1, cambios: { movimientos: [mov({ monto: 1 })] } });
-  assert.deepEqual(respuesta, { ok: true, revision: 1, cambios: { movimientos: [nuevo] } });
+  assert.deepEqual(respuesta, { ok: true, revision: 1, cambios: { movimientos: [nuevo] }, avisos: {} });
 });
 
 test('dos versiones del mismo movimiento en un envío dejan la más reciente', () => {
@@ -83,14 +83,14 @@ test('solo devuelve lo que cambió desde la última revisión', () => {
   enviar(s, mov());
   const otro = mov({ id: 'm2' });
   assert.equal(enviar(s, otro).revision, 2);
-  assert.deepEqual(s.pedir({ desde: 1 }), { ok: true, revision: 2, cambios: { movimientos: [otro] } });
-  assert.deepEqual(s.pedir({ desde: 2 }), { ok: true, revision: 2, cambios: {} });
+  assert.deepEqual(s.pedir({ desde: 1 }), { ok: true, revision: 2, cambios: { movimientos: [otro] }, avisos: {} });
+  assert.deepEqual(s.pedir({ desde: 2 }), { ok: true, revision: 2, cambios: {}, avisos: {} });
 });
 
 test('si el teléfono viene de otra hoja, recibe todo', () => {
   const s = servidor();
   enviar(s, mov());
-  assert.deepEqual(s.pedir({ desde: 500 }), { ok: true, revision: 1, cambios: { movimientos: [mov()] } });
+  assert.deepEqual(s.pedir({ desde: 500 }), { ok: true, revision: 1, cambios: { movimientos: [mov()] }, avisos: {} });
 });
 
 test('guarda varias tablas con más de mil filas', () => {

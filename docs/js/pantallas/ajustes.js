@@ -1,6 +1,6 @@
 import { activarAvisos } from '../avisos.js';
 import { guardarConexion, leerConexion, llamar, validarConexion } from '../datos.js';
-import { aCopia, cambiosDeCopia, deCopia, entregar, resumenTexto } from '../exportar.js';
+import { aCopia, cambiosDeCopia, deCopia, entregar, paraVaciar, resumenTexto } from '../exportar.js';
 import { tasaDeFlex } from '../movimientos.js';
 import { cuentaDesde, leerMonto, planDesde, reglasDe, reglasIniciales } from '../registro.js';
 import { accion, cabeceraHoja, campo, comoTexto, dinero, entrada, fecha, formulario, grupo, h, monto, plegable, renglon, selector, subtitulo } from '../ui.js';
@@ -12,6 +12,7 @@ export function ajustes(ctx) {
   const { estado, hoy, guardar, sincronizarAhora, pintar, volver } = ctx;
   const tarjetas = estado.cuentas.filter(({ clase }) => clase === 'credito');
   const { config } = estado;
+  const guardarCopia = (clase) => accion('Guardar copia', () => entregar(`finanzas-copia-${hoy}.txt`, aCopia(ctx.estado.guardado, hoy)), clase);
   const cuantasReglas = reglasDe(estado).reduce((total, [, lista]) => total + lista.length, 0);
 
   return [
@@ -92,25 +93,46 @@ export function ajustes(ctx) {
         accion('Compartir', () => entregar(`finanzas-para-ia-${hoy}.txt`, resumenTexto(ctx.estado, hoy)), 'principal')),
       plegable({ icono: 'shield-check', color: 'menta', titulo: 'Guardar copia', detalle: 'Para tenerla en iCloud Drive' },
         h('p', { class: 'nota' }, 'Elige Guardar en Archivos y luego iCloud Drive. Lleva todos tus datos, así que no la compartas con nadie.'),
-        accion('Guardar copia', () => entregar(`finanzas-copia-${hoy}.txt`, aCopia(ctx.estado.guardado, hoy)), 'principal')),
-      plegable({ icono: 'arrow-down-left', color: 'azul', titulo: 'Cargar una copia', detalle: 'Recupera lo que falte aquí' }, cargarCopia(ctx))),
+        guardarCopia('principal')),
+      plegable({ icono: 'arrow-down-left', color: 'azul', titulo: 'Cargar una copia', detalle: 'Recupera lo que falte aquí' }, cargarCopia(ctx)),
+      plegable({ icono: 'x-circle', color: 'rojo', titulo: 'Empezar de cero', detalle: 'Borra cuentas, movimientos y todo lo demás' },
+        h('p', { class: 'nota' }, 'Se borra aquí y en tu hoja. La conexión y los avisos se quedan. Guarda antes una copia, por si te arrepientes.'),
+        guardarCopia(), vaciar(ctx))),
   ];
 }
 
 const CUANDO_AVISO = 'Al guardar una compra, cerca de un tope y de noche si hay algo por atender';
 
-function avisos({ estado, hoy, sincronizarAhora, pintar }) {
-  const activar = (texto) => accion(texto, async () => {
-    try {
-      await activarAvisos(estado, hoy);
-    } finally {
-      await sincronizarAhora();
-      pintar();
-    }
-  });
+export const encenderAvisos = ({ estado, hoy, sincronizarAhora, pintar }, texto, clase) => accion(texto, async () => {
+  try {
+    await activarAvisos(estado, hoy);
+  } finally {
+    await sincronizarAhora();
+    pintar();
+  }
+}, clase);
+
+function vaciar(ctx) {
+  const form = formulario('Borrar todo', async ({ palabra }) => {
+    if (palabra.trim().toUpperCase() !== 'BORRAR') throw new Error('Escribe BORRAR para confirmar.');
+    const error = await ctx.sincronizarAhora();
+    if (error) throw new Error(`No se borró nada. ${error}`);
+    await ctx.guardar(paraVaciar(ctx.estado.guardado));
+    await ctx.sincronizarAhora();
+    await ctx.guardar(paraVaciar(ctx.estado.guardado));
+    location.hash = 'inicio';
+  }, grupo(campo('Escribe BORRAR', entrada('palabra', { placeholder: 'BORRAR', autocapitalize: 'characters', spellcheck: 'false', required: true }))));
+  form.querySelector('[type=submit]').className = 'peligro';
+  return form;
+}
+
+function avisos(ctx) {
+  const { estado } = ctx;
+  const activar = (texto) => encenderAvisos(ctx, texto);
   const fila = (color, titulo, detalle) => grupo(renglon({ icono: 'bell', color, titulo, detalle }));
   if (!('PushManager' in window)) return [subtitulo('Avisos'), fila('gris', 'Avisos no disponibles', 'Abre la app desde tu pantalla de inicio')];
   if (Notification.permission === 'denied') return [subtitulo('Avisos'), fila('naranja', 'Avisos apagados en tu iPhone', 'Enciéndelos en Settings, Notifications, Finanzas')];
+  if (estado.avisosApagados) return [subtitulo('Avisos'), fila('naranja', 'Se apagaron los avisos', 'No te están llegando a este teléfono'), activar('Encender avisos')];
   return estado.avisos && Notification.permission === 'granted'
     ? [subtitulo('Avisos'), fila('menta', 'Avisos activados', CUANDO_AVISO), activar('Enviar uno ahora')]
     : [subtitulo('Avisos'), fila('azul', 'Avisos en tu iPhone', CUANDO_AVISO), activar('Activar avisos')];

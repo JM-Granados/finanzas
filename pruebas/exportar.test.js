@@ -1,9 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { cargar, guardarLocal, sincronizar } from '../docs/js/datos.js';
-import { aCopia, aCSV, cambiosDeCopia, deCopia, resumenTexto } from '../docs/js/exportar.js';
+import { cargar, guardarLocal, sincronizar, TABLAS } from '../docs/js/datos.js';
+import { aCopia, aCSV, cambiosDeCopia, deCopia, paraVaciar, resumenTexto } from '../docs/js/exportar.js';
 import { almacenFalso } from './almacen-falso.js';
-import { CLAVE, servidor } from './servidor-falso.js';
+import { compra } from './correos-falsos.js';
+import { CLAVE, gmailFalso, servidor } from './servidor-falso.js';
 
 const HOY = '2026-12-24';
 const SELLO = '2026-12-20T10:00:00.000Z';
@@ -152,4 +153,51 @@ test('la copia del servidor pide la clave', () => {
   s.pedir({ cambios: { movimientos: [mov()] } });
   const { texto } = s.contexto.doPost({ postData: { contents: JSON.stringify({ clave: 'otra', accion: 'copia' }) } });
   assert.deepEqual(JSON.parse(texto), { ok: false, error: 'clave' });
+});
+
+test('empezar de cero borra todo, los correos viejos no regresan y la copia lo recupera', async () => {
+  const correos = [];
+  const s = servidor(gmailFalso(correos));
+  const almacen = almacenFalso();
+  const sincronizarYa = async () => assert.equal((await sincronizar({ almacen, enviar: async (datos) => s.pedir(datos) })).error, undefined);
+  const hoy = new Date().toISOString().slice(0, 10);
+  const cuenta = { nombre: 'Visa', clase: 'credito', ultimos4: ['1111'], diaCorte: 28, diaPago: 11, fechaInicial: '2026-01-01T00:00' };
+  const llega = (id) => {
+    correos.push(compra({ comercio: 'SODA EJEMPLO', autorizacion: id }, { id, fecha: new Date().toISOString() }));
+    s.contexto.revisarCorreo();
+  };
+  await guardarLocal({
+    cuentas: [cuenta], categorias: [{ id: 'mia', nombre: 'Mía', subtipos: [], presupuesto: { monto: 100 } }],
+    config: [{ id: 'config', tasaRef: 500, reglasCategoria: { 'Soda Ejemplo': { categoriaId: 'mia' } } }],
+  }, almacen);
+  await sincronizarYa();
+  llega('000001');
+  await sincronizarYa();
+  const lleno = await cargar(almacen);
+  assert.deepEqual(lleno.movimientos.map(({ categoriaId, estado }) => [categoriaId, estado]), [['mia', 'ok']]);
+  const copia = aCopia(lleno, hoy);
+
+  await guardarLocal(paraVaciar(lleno), almacen);
+  await sincronizarYa();
+  s.contexto.revisarCorreo();
+  await sincronizarYa();
+  const limpio = await cargar(almacen);
+  assert.deepEqual(TABLAS.filter((tabla) => tabla !== 'config').flatMap((tabla) => limpio[tabla]), []);
+  assert.deepEqual(limpio.config, {});
+  assert.deepEqual(paraVaciar(limpio), {});
+  const otro = almacenFalso();
+  await sincronizar({ almacen: otro, enviar: async (datos) => s.pedir(datos) });
+  assert.deepEqual((await cargar(otro)).cuentas, []);
+
+  await guardarLocal({ cuentas: [cuenta] }, almacen);
+  await sincronizarYa();
+  llega('000002');
+  await sincronizarYa();
+  const nuevo = await cargar(almacen);
+  assert.deepEqual(nuevo.movimientos.map(({ categoriaId, estado, cuentaId }) => [categoriaId, estado, cuentaId]), [[undefined, 'por_revisar', nuevo.cuentas[0].id]]);
+
+  await guardarLocal(cambiosDeCopia(nuevo, deCopia(copia)).cambios, almacen);
+  await sincronizarYa();
+  const recuperado = await cargar(almacen);
+  assert.deepEqual([recuperado.categorias[0].nombre, recuperado.config.tasaRef, recuperado.movimientos.length], ['Mía', 500, 2]);
 });

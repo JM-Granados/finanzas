@@ -2,7 +2,7 @@ import { leerConexion } from '../datos.js';
 import { deudasPara, verDeuda } from '../deudas.js';
 import { entra } from '../movimientos.js';
 import {
-  asignarDigitos, clasificar, correoAtrasado, correosRaros, descartarDigitos, digitosSinCuenta, esSinpe, gastosParaDevolver, nombreDeRegla, pendientes, personaDe, responderDePaso, responderPrestamo, responderRepetido,
+  asignarDigitos, clasificar, correoAtrasado, correosRaros, descartarDigitos, digitosSinCuenta, esSinpe, gastosParaDevolver, nombreDeRegla, pendientes, personaDe, responderDePaso, responderDoble, responderPrestamo, responderRepetido,
   sePuedeDividir, sePuedeRecordar, sinRecibo, sugerirDivision,
 } from '../revision.js';
 import {
@@ -84,6 +84,16 @@ function preguntar(ctx, { m, pregunta, otro, cuotas }, { fila, responder }) {
       grupo(fila(m), fila(otro)),
       accion('Sí, es el mismo', () => responder(responderRepetido(m, true)), 'principal'),
       accion('No, son dos', () => responder(responderRepetido(m, false))),
+    ];
+  }
+  if (pregunta === 'doble') {
+    return [
+      subtitulo('¿Te cobraron dos veces?'),
+      grupo(fila(m), fila(otro)),
+      h('p', { class: 'nota' }, 'Es el mismo monto en el mismo lugar, con menos de dos horas entre los dos.'),
+      accion('Son dos compras', () => responder(responderRepetido(m, false)), 'principal'),
+      accion('Me cobraron doble', () => responder(responderDoble(m))),
+      h('p', { class: 'nota' }, 'Si fue doble, queda marcado para que lo reclames. Sigue contando hasta que el banco te lo devuelva.'),
     ];
   }
   if (pregunta === 'completar') {

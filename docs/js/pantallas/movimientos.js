@@ -158,7 +158,7 @@ const tituloNuevo = (tipo, fijo, extra) => {
   return esPrestamo({ tipo }) ? nombreDeTipo(tipo) : 'Nuevo movimiento';
 };
 
-export function editor(ctx, { id, titulo, cuentaId, destinoId, moneda: monedaInicial, total, tipo, deudaId, extra, fijoId, conApartado }) {
+export function editor(ctx, { id, titulo, cuentaId, destinoId, moneda: monedaInicial, total, dia, tipo, deudaId, extra, fijoId, conApartado }) {
   const { estado, hoy, momento, guardar, volver } = ctx;
   const previo = estado.movimientos.find((m) => m.id === id);
   const fijo = !previo && estado.fijos.find((f) => f.id === fijoId);
@@ -173,7 +173,7 @@ export function editor(ctx, { id, titulo, cuentaId, destinoId, moneda: monedaIni
   const m = previo ? { ...valoresDe(estado, previo), cuentaId: previo.cuentaId ?? deSusDigitos?.id } : {
     tipo: destinoId ? 'traslado' : tipo ?? 'gasto',
     cuentaId: cuentaId ?? (deDebito ? debito?.id : pagoAnterior?.cuentaId ?? (estado.cuentas.find((c) => c.id === localStorage.getItem('cuenta')) ?? estado.cuentas.find(({ clase }) => clase !== 'ahorro') ?? estado.cuentas[0]).id),
-    destinoId, moneda: monedaInicial ?? deuda?.moneda ?? fijo?.moneda ?? 'CRC', monto: total ?? fijo?.monto, fecha: momento(),
+    destinoId, moneda: monedaInicial ?? deuda?.moneda ?? fijo?.moneda ?? 'CRC', monto: total ?? fijo?.monto, fecha: dia ? `${dia}T12:00` : momento(),
     deudaId, extra, descripcion: fijo?.nombre, categoriaId: pagoAnterior?.categoriaId, subtipoId: pagoAnterior?.subtipoId,
   };
   const dePaso = SENTIDOS.some(([valor]) => valor === m.tipo);

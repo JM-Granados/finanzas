@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { avisar as avisarCon, avisoDe, fechasDeAviso, novedades, renovarAvisos } from '../docs/js/avisos.js';
+import { activarAvisos, avisar as avisarCon, avisoDe, fechasDeAviso, novedades, renovarAvisos } from '../docs/js/avisos.js';
 import { cargar, completar, guardarLocal, sincronizar } from '../docs/js/datos.js';
 import { ahora, sumarDias } from '../docs/js/fechas.js';
 import { almacenFalso } from './almacen-falso.js';
@@ -46,7 +46,7 @@ test('avisa desde 2 días antes hasta 3 después, y deja de avisar al pagar', ()
   const estado = con({ cuentas: [banco, visa] });
   const titulos = [-3, -2, -1, 0, 1, 2, 3, 4].map((dias) => avisoDe(estado, sumarDias('2027-01-11', dias))?.titulo);
   assert.deepEqual(titulos, [undefined, 'Pago de Visa vence en 2 días', 'Pago de Visa vence mañana', 'Pago de Visa vence hoy',
-    'Pago de Visa venció ayer', 'Pago de Visa venció hace 2 días', 'Pago de Visa venció hace 3 días', undefined]);
+    'Pago de Visa venció ayer', 'Pago de Visa venció hace 2 días', 'Pago de Visa venció hace 3 días', 'Mira cómo te fue en la quincena']);
   const pago = { id: 'p', fecha: '2027-01-08T10:00', tipo: 'traslado', monto: 4500000, moneda: 'CRC', cuentaId: 'bac', destinoId: 'visa', montoDestino: 4500000, monedaDestino: 'CRC', estado: 'ok' };
   assert.equal(avisoDe({ ...estado, movimientos: [pago] }, HOY), null);
 });
@@ -73,8 +73,8 @@ test('nunca escribe montos', () => {
 
 test('las fechas para el servidor son justo las que tendrían aviso por fecha', () => {
   const estado = con({ cuentas: [banco, visa], movimientos: [suelto('a')] });
-  assert.deepEqual(fechasDeAviso(estado, '2027-01-01'), ['2027-01-09', '2027-01-10', '2027-01-11', '2027-01-12', '2027-01-13', '2027-01-14']);
-  assert.deepEqual(fechasDeAviso(con({ movimientos: [suelto('a')] }), HOY), []);
+  assert.deepEqual(fechasDeAviso(estado, '2027-01-01'), ['2027-01-09', '2027-01-10', '2027-01-11', '2027-01-12', '2027-01-13', '2027-01-14', '2027-01-15', '2027-01-29', '2027-01-30', '2027-01-31']);
+  assert.deepEqual(fechasDeAviso(con({ movimientos: [suelto('a')] }), HOY), ['2027-01-15', '2027-01-29', '2027-02-15']);
 });
 
 function telefono({ suscrito = true, viejos = 0 } = {}) {
@@ -258,4 +258,92 @@ test('si el cobro ya llegó por correo, de noche no dice que vence', async () =>
   const anterior = cobro({ id: 'anterior', fecha: `${sumarDias(hoy, -31)}T03:00`, fijoId: 'sp' });
   assert.equal(await titulo([anterior]), 'Spotify vence hoy');
   assert.equal(await titulo([anterior, cobro()]), 'Te aviso al guardar cada movimiento');
+});
+
+test('al día siguiente del corte recuerda cuadrar la tarjeta, hasta que se cuadra', () => {
+  const pagada = { ...visa, deudaInicial: [] };
+  const titulo = (hoy, extra) => avisoDe(con({ cuentas: [banco, { ...pagada, ...extra }] }), hoy);
+  assert.equal(titulo('2026-12-28'), null);
+  assert.deepEqual(titulo('2026-12-29'), { titulo: 'Cerró el corte de Visa: cuádralo', destino: 'cuadre' });
+  assert.equal(titulo('2026-12-31', {}).destino, 'cuadre');
+  assert.equal(titulo('2027-01-01'), null);
+  assert.equal(titulo('2026-12-29', { cuadrado: '2026-12-28' }), null);
+  assert.ok(fechasDeAviso(con({ cuentas: [banco, pagada] }), '2026-12-24').includes('2026-12-29'));
+});
+
+test('la noche del día de pago invita a ver cómo te fue, si la quincena estuvo completa', () => {
+  assert.equal(avisoDe(con({}), '2027-01-14'), null);
+  assert.deepEqual(avisoDe(con({}), '2027-01-15'), { titulo: 'Mira cómo te fue en la quincena', destino: 'cierre' });
+  assert.equal(avisoDe(con({}), '2027-01-16'), null);
+  assert.equal(avisoDe(con({ cuentas: [{ ...banco, fechaInicial: '2027-01-03T08:00' }] }), '2027-01-15'), null);
+});
+
+test('un cobro que parece doble se avisa como pregunta, con lo que se cobró', () => {
+  const cobro = (id, extra) => ({ ...suelto(id), comercio: 'SODA EJEMPLO', estado: 'ok', categoriaId: 'comida', ...extra });
+  const antes = con({ movimientos: [cobro('a')] });
+  const [aviso] = novedades(antes, con({ movimientos: [cobro('a'), cobro('b')] }), HOY);
+  assert.deepEqual(aviso, { titulo: '¿Te cobraron dos veces?', cuerpo: 'SODA EJEMPLO · ₡1.', destino: 'revisar/b' });
+});
+
+const APARATO = 'https://web.push.apple.com/x';
+const hace = (minutos) => new Date(Date.now() - minutos * 60000).toISOString();
+async function conRegistro(avisos, { recibido } = {}) {
+  const almacen = almacenFalso();
+  await renovarAvisos(telefono().registro, con({}), HOY, CONEXION, { almacen, enviar: async () => {} });
+  if (recibido) await almacen((_, meta) => ({ meta: { ...meta, recibido } }));
+  await sincronizar({ almacen, enviar: async () => ({ revision: 1, cambios: {}, avisos }) });
+  return (await cargar(almacen)).avisosApagados;
+}
+
+test('dice que los avisos se apagaron si el servidor ya no conoce este teléfono', async () => {
+  assert.equal(await conRegistro({ suscripcion: APARATO }), false);
+  assert.equal(await conRegistro({}), true);
+  assert.equal(await conRegistro({ suscripcion: 'https://web.push.apple.com/otro' }), true);
+  assert.equal(await conRegistro(undefined), false);
+});
+
+test('o si salió uno hace más de dos horas y nunca llegó', async () => {
+  const salio = (minutos, recibido) => conRegistro({ suscripcion: APARATO, ultimo: hace(minutos) }, { recibido });
+  assert.equal(await salio(119), false);
+  assert.equal(await salio(121), true);
+  assert.equal(await salio(121, hace(300)), true);
+  assert.equal(await salio(121, hace(120)), false);
+  assert.equal(await salio(121, hace(123)), false);
+});
+
+test('si el iPhone quitó el registro, se nota; al encenderlos de nuevo deja de decirlo', async () => {
+  const almacen = almacenFalso();
+  const apagados = async () => (await cargar(almacen)).avisosApagados;
+  const enviar = async () => {};
+  assert.equal(await apagados(), false);
+  await renovarAvisos(telefono({ suscrito: false }).registro, con({}), HOY, CONEXION, { almacen, enviar });
+  assert.equal(await apagados(), false);
+  await renovarAvisos(telefono().registro, con({}), HOY, CONEXION, { almacen, enviar });
+  await sincronizar({ almacen, enviar: async () => ({ revision: 1, cambios: {}, avisos: {} }) });
+  assert.equal(await apagados(), true);
+  await renovarAvisos(telefono({ suscrito: false }).registro, con({}), HOY, CONEXION, { almacen, enviar });
+  assert.equal(await apagados(), true);
+  await renovarAvisos(telefono().registro, con({}), HOY, CONEXION, { almacen, enviar, siempre: true });
+  assert.equal(await apagados(), false);
+});
+
+test('al recibir un aviso el teléfono anota cuándo llegó, aunque no haya red', async () => {
+  const { almacen } = await conMovimientoNuevo();
+  await avisar(telefono().registro, { almacen, enviar: async () => { throw new Error('sin red'); } });
+  assert.ok(Date.now() - Date.parse((await metaDe(almacen)).recibido) < 5000);
+});
+
+test('encender los avisos bota el registro viejo antes de pedir otro', async (t) => {
+  const pasos = [];
+  const viejo = { endpoint: 'https://web.push.apple.com/viejo', unsubscribe: async () => { pasos.push('cancelar'); } };
+  let actual = viejo;
+  const registro = { pushManager: {
+    getSubscription: async () => actual,
+    subscribe: async (opciones) => { pasos.push(['pedir', opciones]); actual = { endpoint: APARATO }; return actual; },
+  } };
+  const enviar = async (accion, datos) => { pasos.push([accion, datos?.suscripcion]); return { llave: 'L' }; };
+  globalThis.Notification = { requestPermission: async () => 'granted' };
+  t.after(() => { delete globalThis.Notification; });
+  await activarAvisos(con({}), HOY, { registro, conexion: CONEXION, almacen: almacenFalso(), enviar });
+  assert.deepEqual(pasos, [['llaveDeAvisos', undefined], 'cancelar', ['pedir', { userVisibleOnly: true, applicationServerKey: 'L' }], ['guardarAvisos', APARATO], ['probarAviso', undefined]]);
 });

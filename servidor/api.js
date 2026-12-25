@@ -2,7 +2,7 @@ const ACCIONES = new Map([
   ['ping', () => ({ ahora: new Date().toISOString() })],
   ['sincronizar', (peticion) => {
     const correo = PropertiesService.getScriptProperties().getProperty('correoRevisado');
-    return { ...sincronizar(peticion), ...(correo && { correo }) };
+    return { ...sincronizar(peticion), ...(correo && { correo }), avisos: estadoDeAvisos() };
   }],
   ['revisarCorreo', () => revisarCorreo()],
   ['copia', () => hacerCopia()],

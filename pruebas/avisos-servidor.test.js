@@ -11,11 +11,13 @@ const compra = (datos) => ({
   id: 'c1', actualizado, fecha: '2026-12-01T10:00', tipo: 'gasto', monto: 100, moneda: 'CRC', estado: 'por_revisar', ...datos,
 });
 
-function conAvisos({ fechas = [], movimientos = [], correos = [], leido = Date.now() } = {}) {
+const cuenta = { id: 'bac', actualizado, nombre: 'BAC', clase: 'debito', moneda: 'CRC', saldoInicial: 0, fechaInicial: '2026-12-01T08:00' };
+
+function conAvisos({ fechas = [], movimientos = [], correos = [], cuentas = [cuenta], leido = Date.now() } = {}) {
   const s = servidor();
   s.propiedades.set('correoRevisado', new Date(leido).toISOString());
   assert.deepEqual(s.pedir({ accion: 'guardarAvisos', suscripcion: APARATO, fechas }), { ok: true });
-  s.pedir({ cambios: { ...(movimientos.length && { movimientos }), ...(correos.length && { correos }) } });
+  s.pedir({ cambios: { cuentas, ...(movimientos.length && { movimientos }), ...(correos.length && { correos }) } });
   return s;
 }
 
@@ -95,6 +97,12 @@ test('de noche avisa una vez por cada motivo', () => {
   }
 });
 
+test('sin cuentas no hay correos que leer, así que de noche no dice que no se leen', () => {
+  const s = conAvisos({ cuentas: [{ ...cuenta, borrado: true }], leido: Date.now() - 25 * HORA });
+  s.contexto.avisarDeNoche();
+  assert.equal(s.apple.pedidos.length, 0);
+});
+
 test('sin teléfono registrado, de noche no hace nada y la prueba lo explica', () => {
   const s = servidor();
   s.contexto.avisarDeNoche();
@@ -122,4 +130,19 @@ test('activarAvisos deja un solo disparador de noche y no toca el de los correos
   assert.deepEqual(s.disparadores.map(({ getHandlerFunction, ...cuando }) => [getHandlerFunction(), cuando]), [
     ['revisarCorreo', { minutos: 5 }], ['avisarDeNoche', { dias: 1, hora: 20 }],
   ]);
+});
+
+test('al sincronizar dice a qué teléfono avisa y cuándo salió el último, sin contar los que Apple rechazó', () => {
+  const s = conAvisos();
+  assert.deepEqual(s.pedir({}).avisos, { suscripcion: APARATO });
+  s.apple.codigo = 500;
+  s.pedir({ accion: 'probarAviso' });
+  assert.equal(s.pedir({}).avisos.ultimo, undefined);
+  s.apple.codigo = 201;
+  s.pedir({ accion: 'probarAviso' });
+  assert.ok(Date.now() - Date.parse(s.pedir({}).avisos.ultimo) < 5000);
+  s.apple.codigo = 410;
+  s.pedir({ accion: 'probarAviso' });
+  assert.equal(s.pedir({}).avisos.suscripcion, undefined);
+  assert.deepEqual(servidor().pedir({}).avisos, {});
 });

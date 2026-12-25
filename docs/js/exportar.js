@@ -134,6 +134,12 @@ export function aCopia(estado, hoy) {
   return JSON.stringify({ app: APP, version: VERSION, fecha: hoy, huella: huella(JSON.stringify(tablas)), tablas });
 }
 
+export function paraVaciar(estado) {
+  const cambios = Object.entries(tablasDe(estado)).filter(([, objetos]) => objetos.length)
+    .map(([tabla, objetos]) => [tabla, tabla === 'config' ? [{ id: 'config', borrado: true }] : objetos.map((objeto) => ({ ...objeto, borrado: true }))]);
+  return Object.fromEntries(cambios);
+}
+
 export function deCopia(texto) {
   let copia;
   try {

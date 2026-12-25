@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { resumen } from '../docs/js/motor.js';
 import { tasaDeFlex } from '../docs/js/movimientos.js';
 import {
-  asignarDigitos, borrarRegla, clasificar, correoAtrasado, descartarDigitos, digitosSinCuenta, faltanPorRevisar, guardarRegla, pendientes, personaDe, responderDePaso, responderPrestamo, responderRepetido,
+  asignarDigitos, borrarRegla, clasificar, correoAtrasado, descartarDigitos, digitosSinCuenta, faltanPorRevisar, guardarRegla, pendientes, personaDe, responderDePaso, responderDoble, responderPrestamo, responderRepetido,
   nombreDeRegla, sePuedeRecordar, sinRecibo, tipoDeRegla,
 } from '../docs/js/revision.js';
 
@@ -30,7 +30,7 @@ const aMano = (extra) => ({
 const preguntas = (estado) => pendientes(estado).map(({ m, pregunta }) => `${m.id} ${pregunta}`);
 
 test('pregunta por lo pendiente, lo más nuevo primero', () => {
-  const estado = hacer([compra(), sinpe(), compra({ id: 'listo', estado: 'ok' }), compra({ id: 'no', estado: 'ignorado' })]);
+  const estado = hacer([compra(), sinpe(), compra({ id: 'listo', comercio: 'OTRA', estado: 'ok' }), compra({ id: 'no', estado: 'ignorado' })]);
   assert.deepEqual(preguntas(estado), ['sinpe-1 clasificar', 'bac-1 clasificar']);
 });
 
@@ -262,4 +262,30 @@ test('una regla se puede cambiar o borrar sin tocar las demás ni el resto de la
 test('una regla se lee como el tipo de movimiento que produce', () => {
   assert.deepEqual([{ accion: 'gasto' }, { accion: 'de_paso' }, { accion: 'prestamo' }, { accion: 'pago_prestamo' }, { categoriaId: 'comida' }].map(tipoDeRegla),
     ['gasto', 'de_paso_salida', 'presto', 'abono_mio', 'gasto']);
+});
+
+test('dos cobros iguales en menos de dos horas preguntan una vez, aunque ya estuvieran clasificados', () => {
+  const otra = (id, hora, extra) => compra({ id, fecha: `2026-03-10T${hora}`, estado: 'ok', categoriaId: 'comida', ...extra });
+  const primera = otra('bac-1', '10:26');
+  assert.deepEqual(preguntas(hacer([primera, otra('bac-2', '12:25')])), ['bac-2 doble']);
+  assert.deepEqual(preguntas(hacer([otra('bac-2', '10:26'), primera])), ['bac-2 doble']);
+  for (const distinta of [otra('bac-2', '12:26'), otra('bac-2', '10:40', { monto: 450001 }), otra('bac-2', '10:40', { comercio: 'OTRA' }), otra('bac-2', '10:40', { moneda: 'USD' }),
+    otra('bac-2', '10:40', { cuentaId: 'colones' }), otra('bac-2', '10:40', { estado: 'ignorado' }), otra('bac-2', '10:40', { tipo: 'ingreso' }), otra('bac-2', '10:40', { editado: true })]) {
+    assert.deepEqual(preguntas(hacer([primera, distinta])), [], JSON.stringify(distinta));
+  }
+  assert.deepEqual(preguntas(hacer([primera, otra('bac-2', '10:40', { origen: 'uber' })])), []);
+  assert.deepEqual(preguntas(hacer([sinpe({ estado: 'ok' }), sinpe({ id: 'sinpe-2', estado: 'ok' })])), []);
+});
+
+test('un cobro doble queda marcado para reclamar y sigue contando; si eran dos compras no vuelve a preguntar', () => {
+  const estado = hacer([compra({ estado: 'ok' }), compra({ id: 'bac-2', estado: 'ok' })]);
+  const [{ m, otro }] = pendientes(estado);
+  assert.equal(otro.id, 'bac-1');
+  const { movimientos: [doble] } = responderDoble(m);
+  assert.deepEqual([doble.descripcion, doble.estado, doble.editado], ['Cobro doble, por reclamar', 'ok', true]);
+  for (const { movimientos: [resuelto] } of [responderDoble(m), responderRepetido(m, false)]) {
+    assert.deepEqual(preguntas(hacer([otro, resuelto])), []);
+  }
+  const nueva = pendientes(hacer([compra(), compra({ id: 'bac-2' })]));
+  assert.deepEqual(nueva.map(({ m: { id }, pregunta }) => `${id} ${pregunta}`), ['bac-1 clasificar', 'bac-2 doble']);
 });

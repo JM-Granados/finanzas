@@ -29,7 +29,8 @@ function avisarDeNoche() {
 function hayQueAvisar({ fechas }, correoRevisado) {
   const libro = SpreadsheetApp.getActive();
   const hoy = horaLocal(new Date().toISOString()).slice(0, 10);
-  const sinLeer = Boolean(correoRevisado) && Date.now() - Date.parse(correoRevisado) > UN_DIA;
+  const sinLeer = Boolean(correoRevisado) && Date.now() - Date.parse(correoRevisado) > UN_DIA
+    && leerTabla(libro, 'cuentas').some(({ borrado }) => !borrado);
   return sinLeer || fechas.includes(hoy)
     || leerTabla(libro, 'movimientos').some(({ estado, borrado }) => estado === 'por_revisar' && !borrado)
     || leerTabla(libro, 'correos').some(({ resultado, borrado }) => resultado === 'no_entendido' && !borrado);
@@ -39,6 +40,13 @@ function guardarAvisos({ suscripcion, fechas }) {
   exigir(typeof suscripcion === 'string' && DIRECCION_DE_APPLE.test(suscripcion), 'avisos.suscripcion');
   exigir(Array.isArray(fechas) && fechas.length <= 60 && fechas.every((fecha) => /^\d{4}-\d{2}-\d{2}$/.test(fecha)), 'avisos.fechas');
   PropertiesService.getScriptProperties().setProperty('avisos', JSON.stringify({ suscripcion, fechas }));
+}
+
+function estadoDeAvisos() {
+  const propiedades = PropertiesService.getScriptProperties();
+  const guardado = propiedades.getProperty('avisos');
+  const ultimo = propiedades.getProperty('ultimoAviso');
+  return { ...(guardado && { suscripcion: JSON.parse(guardado).suscripcion }), ...(ultimo && { ultimo }) };
 }
 
 function empujarAviso() {
@@ -59,6 +67,7 @@ function empujarAviso() {
   const codigo = respuesta.getResponseCode();
   if (codigo === 404 || codigo === 410) propiedades.deleteProperty('avisos');
   if (codigo >= 300) throw Object.assign(new Error(`${codigo} ${respuesta.getContentText().slice(0, 200)}`), { codigo: 'aviso' });
+  propiedades.setProperty('ultimoAviso', new Date().toISOString());
 }
 
 function llaveDeAvisos() {

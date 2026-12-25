@@ -1,6 +1,7 @@
 import { almacenLocal } from './almacen.js';
 import { automaticos } from './automaticos.js';
-import { quincenasPendientes } from './cuadre.js';
+import { cierreReciente } from './cierre.js';
+import { quincenasPendientes, tocaCuadrar } from './cuadre.js';
 import { cargar, completar, leerConexion, llamar, sincronizar } from './datos.js';
 import { verDeuda } from './deudas.js';
 import { ahora, sumarDias } from './fechas.js';
@@ -8,7 +9,7 @@ import { rotulo, signo } from './pantallas/comunes.js';
 import { elegirPeriodo } from './periodos.js';
 import { umbrales } from './presupuesto.js';
 import { categoriasDe } from './registro.js';
-import { correoAtrasado, faltanPorRevisar } from './revision.js';
+import { correoAtrasado, faltanPorRevisar, pendientes } from './revision.js';
 import { resumenTarjeta } from './tarjeta.js';
 import { dinero, fecha } from './ui.js';
 
@@ -18,7 +19,7 @@ const HORIZONTE = 40;
 const CUANDO = { [-1]: 'venció ayer', 0: 'vence hoy', 1: 'vence mañana' };
 const SIN_DETALLES = { titulo: 'Tienes algo por ver', destino: 'inicio' };
 const TODO_AL_DIA = { titulo: 'Te aviso al guardar cada movimiento', destino: 'inicio' };
-const RECORDATORIOS = ['inicio', 'revisar', 'deudas'];
+const RECORDATORIOS = ['inicio', 'revisar', 'deudas', 'cuadre', 'cierre'];
 const CABEN = 3;
 
 const diasHasta = (hoy, dia) => (Date.parse(dia) - Date.parse(hoy)) / 86400000;
@@ -39,7 +40,13 @@ function asuntosConFecha(estado, hoy) {
     .sort((a, b) => a.dias - b.dias)
     .map(({ nombre, dias }) => ({ texto: `${nombre} ${cuando(dias)}`, destino: 'deudas' }));
   const quincena = quincenasPendientes(estado, hoy).some((dia) => diasHasta(hoy, dia) >= -DESPUES);
-  return [...pagos, ...(quincena ? [{ texto: '¿Ya entró tu quincena?', destino: 'inicio' }] : [])];
+  const cortes = cuentas.filter((cuenta) => cuenta.clase === 'credito' && diasHasta(hoy, tocaCuadrar(cuenta, hoy)) >= -DESPUES)
+    .map(({ nombre }) => ({ texto: `Cerró el corte de ${nombre}: cuádralo`, destino: 'cuadre' }));
+  const cierre = cierreReciente(estado, hoy)?.hasta === sumarDias(hoy, -1);
+  return [
+    ...pagos, ...(quincena ? [{ texto: '¿Ya entró tu quincena?', destino: 'inicio' }] : []), ...cortes,
+    ...(cierre ? [{ texto: 'Mira cómo te fue en la quincena', destino: 'cierre' }] : []),
+  ];
 }
 
 export function avisoDe(estado, hoy) {
@@ -61,6 +68,7 @@ function avisoDeGuardados(estado, nuevos) {
     return { titulo: `${nuevos.length} movimientos guardados`, cuerpo: `${new Intl.ListFormat('es').format(lista)}.`, destino: 'movimientos' };
   }
   const [{ id, estado: cual, categoriaId }] = nuevos;
+  if (pendientes(estado).some(({ m, pregunta }) => m.id === id && pregunta === 'doble')) return { titulo: '¿Te cobraron dos veces?', cuerpo: `${textos[0]}.`, destino: `revisar/${id}` };
   if (cual === 'por_revisar') return { titulo: textos[0], cuerpo: 'Guardado, falta que lo revises.', destino: `revisar/${id}` };
   const categoria = categoriasDe(estado.categorias).find((suya) => suya.id === categoriaId);
   return { titulo: textos[0], cuerpo: categoria ? `Guardado en ${categoria.nombre}.` : 'Guardado.', destino: `editar/${id}` };
@@ -102,25 +110,27 @@ export async function renovarAvisos(registro, estado, hoy, conexion, { almacen =
   let previo;
   await almacen((_, meta) => { previo = meta.avisos; });
   if (!suscripcion) {
-    if (previo) await almacen((_, { avisos, ...meta }) => ({ meta }));
+    if (previo) await almacen((_, { avisos, ...meta }) => ({ meta: { ...meta, avisosPerdidos: true } }));
     return;
   }
   const datos = { suscripcion: suscripcion.endpoint, fechas: fechasDeAviso(estado, hoy) };
   const avisos = { conexion, datos };
   if (!siempre && JSON.stringify(avisos) === JSON.stringify(previo)) return;
   await enviar('guardarAvisos', datos, conexion);
-  await almacen((_, meta) => ({ meta: { ...meta, avisos } }));
+  await almacen((_, { avisosPerdidos, registro: viejo, ...meta }) => ({ meta: { ...meta, avisos } }));
 }
 
-export async function activarAvisos(estado, hoy) {
+export async function activarAvisos(estado, hoy, { registro, conexion = leerConexion(), almacen = almacenLocal, enviar = llamar } = {}) {
   if (await Notification.requestPermission() !== 'granted') {
     throw new Error('Tu iPhone tiene apagados los avisos de Finanzas. Enciéndelos en Settings, Notifications, Finanzas.');
   }
-  const registro = await navigator.serviceWorker.ready;
-  const { llave } = await llamar('llaveDeAvisos');
-  await registro.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: llave });
-  await renovarAvisos(registro, estado, hoy, leerConexion(), { siempre: true });
-  await llamar('probarAviso');
+  const trabajador = registro ?? await navigator.serviceWorker.ready;
+  const { llave } = await enviar('llaveDeAvisos', {}, conexion);
+  const vieja = await trabajador.pushManager.getSubscription();
+  await vieja?.unsubscribe();
+  await trabajador.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: llave });
+  await renovarAvisos(trabajador, estado, hoy, conexion, { almacen, enviar, siempre: true });
+  await enviar('probarAviso', {}, conexion);
 }
 
 export async function avisar(registro, { almacen = almacenLocal, enviar = llamar, espera = 10000 } = {}) {
@@ -129,7 +139,10 @@ export async function avisar(registro, { almacen = almacenLocal, enviar = llamar
   let conexion;
   let estado;
   try {
-    await almacen((_, meta) => { conexion = meta.avisos?.conexion; });
+    await almacen((_, meta) => {
+      conexion = meta.avisos?.conexion;
+      return { meta: { ...meta, recibido: new Date().toISOString() } };
+    });
     const antes = completar(await cargar(almacen));
     const { error } = await Promise.race([
       sincronizar({ almacen, enviar: (datos) => enviar('sincronizar', datos, conexion) }),

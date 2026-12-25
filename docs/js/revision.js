@@ -59,13 +59,27 @@ export function descartarDigitos(estado, digitos) {
   return { movimientos: movimientos.map((m) => ({ ...m, estado: 'ignorado', editado: true })) };
 }
 
+const claveDeCobro = ({ cuentaId, ultimos4, comercio, monto, moneda }) => [cuentaId ?? ultimos4, slug(comercio), monto, moneda].join();
+
+function cobrosDobles({ movimientos }) {
+  const cobros = Map.groupBy(movimientos.filter((m) => m.origen === 'bac' && m.tipo === 'gasto' && m.comercio && m.estado !== 'ignorado'), claveDeCobro);
+  const dobles = new Map();
+  for (const iguales of cobros.values()) {
+    iguales.sort((a, b) => a.fecha.localeCompare(b.fecha) || a.id.localeCompare(b.id));
+    iguales.slice(1).forEach((m, i) => { if (!m.editado && instante(m) - instante(iguales[i]) < DOS_HORAS) dobles.set(m, iguales[i]); });
+  }
+  return dobles;
+}
+
 export function pendientes(estado) {
+  const dobles = cobrosDobles(estado);
   const sinCuenta = new Set(digitosSinCuenta(estado).flatMap(({ movimientos }) => movimientos));
   const anotados = estado.movimientos.filter((m) => m.origen === 'manual' && m.cuentaId && m.estado !== 'ignorado' && !m.tipo.startsWith('ajuste'));
   const preguntar = (m) => {
     const igual = !m.editado && m.origen !== 'manual' && m.estado !== 'ignorado' && anotados.find((otro) => mismoMonto(m, otro)
       && entra(m) === entraA(m.cuentaId, otro) && Math.abs(dia(m) - dia(otro)) <= DIA);
     if (igual) return { m, pregunta: 'repetido', otro: igual };
+    if (dobles.has(m)) return { m, pregunta: 'doble', otro: dobles.get(m) };
     const pendiente = m.estado === 'por_revisar';
     if (pendiente && (!m.cuentaId || m.tipo === 'traslado')) return { m, pregunta: 'completar' };
     if (esPrestamo(m) && !m.deudaId && m.estado !== 'ignorado') return { m, pregunta: 'prestamo' };
@@ -103,6 +117,8 @@ export const correosRaros = ({ correos }) => correos.filter(({ resultado }) => r
 export function responderRepetido(m, esElMismo) {
   return { movimientos: [{ ...m, editado: true, estado: esElMismo ? 'ignorado' : m.estado }] };
 }
+
+export const responderDoble = (m) => ({ movimientos: [{ ...m, editado: true, descripcion: 'Cobro doble, por reclamar' }] });
 
 export function responderDePaso(m, otro, si) {
   return {

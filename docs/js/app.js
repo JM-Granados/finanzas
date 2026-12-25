@@ -6,6 +6,7 @@ import { ahorros, moverAhorro } from './pantallas/ahorros.js';
 import { ajustes } from './pantallas/ajustes.js';
 import { analisis } from './pantallas/analisis.js';
 import { categoria, categorias } from './pantallas/categorias.js';
+import { cierre } from './pantallas/cierre.js';
 import { cuadre } from './pantallas/cuadre.js';
 import { deudas } from './pantallas/deudas.js';
 import { dividir } from './pantallas/dividir.js';
@@ -23,7 +24,7 @@ let estado;
 let tocado = false;
 let anterior;
 
-const PESTANA = { tarjeta: 'deudas', analisis: 'inicio', ahorros: 'inicio' };
+const PESTANA = { tarjeta: 'deudas', analisis: 'inicio', ahorros: 'inicio', cierre: 'inicio' };
 const HOJAS = ['nuevo', 'editar', 'pagar', 'prestamo', 'fijo', 'categoria', 'dividir', 'regla', 'ahorro'];
 
 function entrar() {
@@ -40,6 +41,7 @@ const PANTALLAS = {
   cuadre,
   ajustes,
   analisis,
+  cierre,
   categorias,
   categoria,
   reglas,
@@ -48,9 +50,9 @@ const PANTALLAS = {
   revisar,
   ahorros,
   ahorro: moverAhorro,
-  nuevo: (ctx) => editor(ctx, {}),
+  nuevo: (ctx, cuentaId, moneda, total, dia) => editor(ctx, cuentaId ? { cuentaId, moneda, total: Number(total), dia } : {}),
   editar: (ctx, id) => editor(ctx, { id }),
-  pagar: (ctx, destinoId, moneda, total) => editor(ctx, { destinoId, moneda, total: Number(total) }),
+  pagar: (ctx, destinoId, moneda, total, dia) => editor(ctx, { destinoId, moneda, total: Number(total), dia }),
   prestamo: (ctx, tipo, deudaId, cual) => editor(ctx, { tipo, deudaId, ...(cual === 'extra' ? { extra: true } : cual && { total: Number(cual) }) }),
   fijo: (ctx, fijoId, con) => editor(ctx, { fijoId, conApartado: con === 'apartado' }),
 };
@@ -119,7 +121,7 @@ async function anotarAutomaticos() {
 async function sincronizarAhora() {
   if (!leerConexion()) {
     if (await anotarAutomaticos()) repintar();
-    return;
+    return undefined;
   }
   let resultado = await sincronizar();
   await recargar();
@@ -133,6 +135,7 @@ async function sincronizarAhora() {
     : `Actualizado ${new Intl.DateTimeFormat('es-CR', { timeStyle: 'short' }).format(new Date(resultado.actualizado))}`;
   repintar();
   if (!resultado.error) ponerAlDiaLosAvisos().catch(console.error);
+  return resultado.error;
 }
 
 async function ponerAlDiaLosAvisos() {

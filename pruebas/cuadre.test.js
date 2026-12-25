@@ -27,6 +27,8 @@ test('señala un posible duplicado en menos de 24 horas', () => {
   assert.deepEqual(ver(estado(lejos), 995000).pistas, []);
   const otros = [mov({ id: 'a' }), mov({ id: 'b', comercio: 'Otro' })];
   assert.deepEqual(ver(estado(otros), 995000).pistas, []);
+  const devuelta = [mov({ id: 'a' }), mov({ id: 'b', tipo: 'ingreso', fecha: '2026-12-05T12:00' })];
+  assert.deepEqual(ver(estado(devuelta), 995000).pistas, []);
 });
 
 test('señala la quincena sin confirmar', () => {
