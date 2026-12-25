@@ -7,6 +7,7 @@ import { aCRC } from '../dinero.js';
 import { sumarDias } from '../fechas.js';
 import { icono } from '../iconos.js';
 import { puedoPagar, resumen, saldoBanco } from '../motor.js';
+import { objetivosVencidos } from '../objetivos.js';
 import { elegirPeriodo } from '../periodos.js';
 import { presupuestos } from '../presupuesto.js';
 import { categoriasDe, leerMonto } from '../registro.js';
@@ -58,7 +59,7 @@ function gastosDelPeriodo({ estado, hoy }) {
 function filaDeCuenta({ estado: { movimientos, planes, config }, hoy }, cuenta) {
   if (cuenta.clase === 'debito') {
     const saldo = saldoBanco(cuenta, movimientos, hoy);
-    return renglon({ icono: 'bank', color: 'menta', titulo: cuenta.nombre, valor: dinero(saldo, cuenta.moneda), clase: saldo < 0 ? 'mal' : '', href: `#movimientos/${cuenta.id}` });
+    return renglon({ ...(cuenta.efectivo ? { icono: 'wallet', color: 'verde' } : { icono: 'bank', color: 'menta' }), titulo: cuenta.nombre, valor: dinero(saldo, cuenta.moneda), clase: saldo < 0 ? 'mal' : '', href: `#movimientos/${cuenta.id}` });
   }
   const { cupo } = resumenTarjeta({ cuenta, movimientos, planes, hoy, tasa: config.tasaRef });
   const { parte, color, ...datos } = contraLimite(cuenta, cupo);
@@ -66,11 +67,9 @@ function filaDeCuenta({ estado: { movimientos, planes, config }, hoy }, cuenta) 
   return parte === undefined ? fila : conBarra(fila, parte, color);
 }
 
-const enOrden = (a, b) => (a.moneda ?? '').localeCompare(b.moneda ?? '') || a.nombre.localeCompare(b.nombre, 'es');
-
 const cuentas = (ctx) => [
   subtitulo('Cuentas'),
-  grupo(['debito', 'credito'].flatMap((clase) => ctx.estado.cuentas.filter((cuenta) => cuenta.clase === clase).sort(enOrden)).map((cuenta) => filaDeCuenta(ctx, cuenta))),
+  grupo(ctx.estado.cuentas.filter(({ clase }) => clase !== 'ahorro').map((cuenta) => filaDeCuenta(ctx, cuenta))),
 ];
 
 const sinDolar = (ctx) => [
@@ -94,7 +93,9 @@ const avisosApagados = (ctx) => ctx.estado.avisosApagados && 'PushManager' in wi
 function paraVer({ estado, hoy }) {
   const quincena = cierreReciente(estado, hoy);
   const cerradas = estado.cuentas.filter((cuenta) => cuenta.clase === 'credito' && sumarDias(tocaCuadrar(cuenta, hoy) ?? '2000-01-01', DIAS_A_LA_VISTA) >= hoy);
-  return (quincena || cerradas.length > 0) && grupo(
+  const vencidos = objetivosVencidos(estado, hoy);
+  return (quincena || cerradas.length > 0 || vencidos.length > 0) && grupo(
+    vencidos.map(({ nombre }) => renglon({ icono: 'piggy-bank', color: 'naranja', titulo: `Venció tu objetivo ${nombre}`, detalle: 'Ya no gana interés. Pásalo a tu cuenta', href: '#ahorros' })),
     quincena && renglon({ icono: 'chart-bar', color: 'morado', titulo: 'Así te fue en la quincena', detalle: `Del ${rangoDe(quincena)}`, href: `#cierre/${quincena.id}` }),
     cerradas.map(({ nombre }) => renglon({ icono: 'scales', color: 'azul', titulo: `Cerró el corte de ${nombre}`, detalle: 'Compáralo con tu estado de cuenta', href: '#cuadre' })));
 }
@@ -118,7 +119,9 @@ export function inicio(ctx) {
 function completo(ctx, conectada) {
   const { estado, hoy } = ctx;
   const r = resumen(estado, hoy);
-  const cuadrados = estado.cuentas.filter(({ clase }) => clase === 'debito').map(({ cuadrado }) => cuadrado);
+  const debitos = estado.cuentas.filter(({ clase }) => clase === 'debito');
+  const conEfectivo = debitos.some(({ efectivo }) => efectivo);
+  const cuadrados = debitos.filter(({ efectivo }) => !efectivo).map(({ cuadrado }) => cuadrado);
   const cuadrado = cuadrados.every(Boolean) && cuadrados.sort()[0];
   const ultimos = estado.movimientos.filter((m) => m.estado !== 'ignorado').sort((a, b) => b.fecha.localeCompare(a.fecha)).slice(0, 3);
   const resultado = h('div', { role: 'status' });
@@ -130,7 +133,7 @@ function completo(ctx, conectada) {
       h('div', null,
         h('small', null, 'Disponible'),
         cifra(r.disponible),
-        h('small', null, `de ${dinero(r.banco)} en el banco`),
+        h('small', null, `de ${dinero(r.banco)} ${conEfectivo ? 'que tienes' : 'en el banco'}`),
         h('a', { class: `sello ${cuadrado ? 'entra' : ''}`, href: '#cuadre' },
           cuadrado && icono('check-circle'), cuadrado ? `Cuadrado hasta el ${fecha(cuadrado)}` : 'Sin cuadrar con el banco'))),
     h('div', { class: 'fichero' },

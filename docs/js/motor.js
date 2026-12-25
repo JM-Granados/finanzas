@@ -35,7 +35,7 @@ export function resumen({ cuentas, movimientos, planes, apartados, deudas = [], 
   const horizonte = tarjetas
     .map(({ diaCorte, diaPago }) => venceDe(sumarMeses(corteDe(hoy, diaCorte), 1, diaCorte), diaPago))
     .reduce((mayor, fecha) => (fecha > mayor ? fecha : mayor), minimo);
-  const pagos = pagosPorVencer({ deudas, fijos, movimientos }, hoy, sumarDias(horizonte, 31))
+  const pagos = pagosPorVencer({ cuentas, deudas, fijos, movimientos }, hoy, sumarDias(horizonte, 31))
     .map(({ vence, monto, moneda }) => ({ vence, fecha: quincenaAntesDe(vence, feriados), monto: aCRC(monto, moneda, tasa) }));
   const compromisos = [...cortes.flatMap((corte) => porPagar(corte, feriados, tasa)), ...pagos];
   const confirmadas = new Set(movimientos

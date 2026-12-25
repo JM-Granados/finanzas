@@ -1,4 +1,4 @@
-import { cadaCuanto, enOrden, totales, usarApartado, verDeuda } from '../deudas.js';
+import { cadaCuanto, enOrden, siguePagandose, totales, usarApartado, verDeuda } from '../deudas.js';
 import { aCRC } from '../dinero.js';
 import { sumarMeses } from '../fechas.js';
 import { deudaDesde, fijoDesde, prestamoPerdido } from '../registro.js';
@@ -36,7 +36,7 @@ export function deudas(ctx) {
     h('div', { class: 'botones' }, enlace('Presté', '#prestamo/presto'), enlace('Me prestaron', '#prestamo/me_prestan')),
     subtitulo('Pagos fijos'),
     grupo(
-      enOrden(estado.fijos).map((fijo) => filaDeFijo(ctx, fijo)),
+      enOrden(estado.fijos).filter((fijo) => siguePagandose(fijo, estado.cuentas)).map((fijo) => filaDeFijo(ctx, fijo)),
       plegable({ icono: 'plus', color: 'menta', titulo: 'Agregar pago fijo', nuevo: true }, formFijo(ctx))),
     apartados.length > 0 && [subtitulo('Apartados'), grupo(apartados.map((apartado) => filaDeApartado(ctx, apartado)))],
   ];
@@ -120,7 +120,7 @@ function filaDeFijo(ctx, fijo) {
   const { estado, guardar } = ctx;
   const cuando = `${fecha(fijo.proximo)} · ${cadaCuanto(fijo)}`;
   if (fijo.destinoId) {
-    return renglon({ icono: 'piggy-bank', color: 'verde', titulo: `Ahorro en ${fijo.nombre}`, valor: dinero(fijo.monto, fijo.moneda), detalle: cuando, href: '#ahorros' });
+    return renglon({ icono: 'piggy-bank', color: 'verde', titulo: `Traspaso a ${fijo.nombre}`, valor: dinero(fijo.monto, fijo.moneda), detalle: cuando, href: '#ahorros' });
   }
   const apartado = estado.apartados.some(({ fijoId, estado: cual }) => fijoId === fijo.id && cual === 'activo');
   return plegable({

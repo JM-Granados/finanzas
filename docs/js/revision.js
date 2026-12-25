@@ -84,6 +84,8 @@ export function pendientes(estado) {
     if (pendiente && (!m.cuentaId || m.tipo === 'traslado')) return { m, pregunta: 'completar' };
     if (esPrestamo(m) && !m.deudaId && m.estado !== 'ignorado') return { m, pregunta: 'prestamo' };
     if (!pendiente) return null;
+    const posibles = m.directo && !m.editado && m.tipo === 'gasto' ? cuentasDeTraspaso(estado, m).filter(({ clase, vence }) => clase === 'ahorro' && !vence) : [];
+    if (posibles.length) return { m, pregunta: 'traspaso', posibles };
     if (!esDePaso(m)) return { m, pregunta: 'clasificar', cuotas: quizasTasaCero(estado, m) };
     const otro = parejaDe(estado, m);
     return otro && (m.tipo === 'de_paso_entrada' || !otro.cuentaId) ? null : { m, pregunta: 'de_paso', otro };
@@ -93,6 +95,9 @@ export function pendientes(estado) {
     .map(preguntar).filter(Boolean)
     .sort((a, b) => b.m.fecha.localeCompare(a.m.fecha));
 }
+
+export const cuentasDeTraspaso = ({ cuentas }, { cuentaId, moneda }) => cuentas
+  .filter((cuenta) => cuenta.clase !== 'credito' && cuenta.id !== cuentaId && cuenta.moneda === moneda && !cuenta.terminado);
 
 function parejaDe({ movimientos }, m) {
   const [desde, hasta] = m.tipo === 'de_paso_salida' ? [-DIA, 0] : [0, DIA];
@@ -203,15 +208,15 @@ export function nombreDeRegla({ comercio, concepto }) {
 
 const contiene = (texto, frase) => `-${slug(texto)}-`.includes(`-${slug(frase)}-`);
 
-function exigirAhorro({ cuentas }, ahorroId) {
-  if (!cuentas.some(({ id, clase }) => id === ahorroId && clase === 'ahorro')) throw new Error('Elige el ahorro.');
+function exigirCuenta(posibles, elegida) {
+  if (!posibles.some(({ id }) => id === elegida)) throw new Error('Elige la cuenta.');
 }
 
 export function clasificar(estado, m, { tipo: elegido = m.tipo, categoriaId, subtipoId, devuelveId, ahorroId, cuotas, siempre }, hoy) {
   const devuelve = elegido === 'me_devuelven';
   const ahorra = elegido === 'ahorro';
   if (devuelve && !devuelveId) throw new Error('Elige el gasto que te devuelven.');
-  if (ahorra) exigirAhorro(estado, ahorroId);
+  if (ahorra) exigirCuenta(cuentasDeTraspaso(estado, m), ahorroId);
   const tipo = devuelve ? 'ingreso' : ahorra ? 'traslado' : elegido;
   const lados = ahorra && (entra(m) ? { cuentaId: ahorroId, destinoId: m.cuentaId } : { destinoId: ahorroId });
   const conCategoria = !devuelve && ['gasto', 'ingreso'].includes(tipo);
@@ -236,7 +241,7 @@ export const tipoDeRegla = ({ accion = 'gasto' }) => Object.keys(ACCIONES).find(
 export function guardarRegla(estado, tabla, nombre, { tipo = 'gasto', categoriaId, subtipoId, ahorroId }) {
   const { config } = estado;
   if (tipo === 'gasto' && !categoriaId) throw new Error('Elige una categoría.');
-  if (tipo === 'ahorro') exigirAhorro(estado, ahorroId);
+  if (tipo === 'ahorro') exigirCuenta(estado.cuentas, ahorroId);
   const categoria = tipo === 'gasto' ? { categoriaId, ...(subtipoId && { subtipoId }) } : {};
   const regla = tabla === 'palabras' ? { accion: ACCIONES[tipo], ...categoria, ...(tipo === 'ahorro' && { destinoId: ahorroId }) } : categoria;
   const otras = Object.entries(config[tabla] ?? {}).filter(([otra]) => slug(otra) !== slug(nombre));

@@ -21,6 +21,8 @@ export function aCRC(monto, moneda, tasa) {
   return Math.round(monto * tasa);
 }
 
+export const convertir = (monto, de, a, tasa) => (de === a ? monto : a === 'CRC' ? aCRC(monto, de, tasa) : Math.round(monto / tasa));
+
 export function repartir(total, n) {
   const parte = Math.floor(total / n);
   return Array.from({ length: n }, (_, i) => (i === n - 1 ? total - parte * (n - 1) : parte));

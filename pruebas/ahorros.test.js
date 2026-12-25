@@ -182,9 +182,9 @@ test('el formulario de un pago fijo guarda cada quincena y si se cobra solo', ()
 
 test('el formulario del aporte', () => {
   const datos = (extra) => ({ monto: '20.000', cuentaId: 'bac', proximo: '2026-12-31', cadaMeses: 'quincena', ...extra });
-  assert.deepEqual(aporteDesde(datos(), multi, aporte({ monto: 1 }), HOY), aporte());
-  assert.throws(() => aporteDesde(datos({ cuentaId: undefined }), multi, undefined, HOY), /de cuál cuenta sale/i);
-  assert.throws(() => aporteDesde(datos({ proximo: '2026-12-19' }), multi, undefined, HOY), /hoy en adelante/);
+  assert.deepEqual(aporteDesde(hacer(), datos(), multi, aporte({ monto: 1 }), HOY), aporte());
+  assert.throws(() => aporteDesde(hacer(), datos({ cuentaId: undefined }), multi, undefined, HOY), /de cuál cuenta sale/i);
+  assert.throws(() => aporteDesde(hacer(), datos({ proximo: '2026-12-19' }), multi, undefined, HOY), /hoy en adelante/);
   assert.equal(saltar(aporte()).fijo.proximo, '2027-01-15');
 });
 
@@ -216,8 +216,8 @@ test('un SINPE a tu ahorro es un traslado y “Siempre igual” lo aprende', () 
   assert.deepEqual([m.id, m.tipo, m.cuentaId, m.destinoId, m.estado, m.categoriaId, m.concepto], ['sinpe-1', 'traslado', 'bac', 'multi', 'ok', undefined, 'multi']);
   assert.deepEqual(config[0].palabras, { multi: { accion: 'ahorro', destinoId: 'multi' } });
   assert.equal(tipoDeRegla(config[0].palabras.multi), 'ahorro');
-  assert.throws(() => clasificar(estado, sinpe(), { tipo: 'ahorro' }, HOY), /Elige el ahorro/);
-  assert.throws(() => guardarRegla(estado, 'palabras', 'multi', { tipo: 'ahorro' }), /Elige el ahorro/);
+  assert.throws(() => clasificar(estado, sinpe(), { tipo: 'ahorro' }, HOY), /Elige la cuenta/);
+  assert.throws(() => guardarRegla(estado, 'palabras', 'multi', { tipo: 'ahorro' }), /Elige la cuenta/);
 });
 
 test('un SINPE que viene de tu ahorro sale de esa cuenta', () => {
@@ -254,7 +254,7 @@ test('la hoja acepta el ahorro, el aporte y la regla', () => {
   const s = servidor();
   const cuenta = cuentaDesde({ nombre: 'Multimoney', clase: 'ahorro', moneda: 'CRC', saldo: '1', meta: '2', metaFecha: '2027-12-15' }, undefined, '2026-12-20T09:00');
   const lotes = [
-    { cuentas: [{ ...cuenta, id: 'multi' }], fijos: [aporteDesde({ monto: '1', cuentaId: 'bac', proximo: HOY, cadaMeses: 'quincena' }, multi, undefined, HOY), { ...spotify({ automatico: true }) }] },
+    { cuentas: [{ ...cuenta, id: 'multi' }], fijos: [aporteDesde(hacer(), { monto: '1', cuentaId: 'bac', proximo: HOY, cadaMeses: 'quincena' }, multi, undefined, HOY), { ...spotify({ automatico: true }) }] },
     automaticos(estado, '2027-02-10').cambios,
     clasificar(estado, sinpe(), { tipo: 'ahorro', ahorroId: 'multi', siempre: true }, HOY),
     { movimientos: actualizarSaldo(estado, multi, 1, '2026-12-20T09:00').movimientos.map((m) => ({ ...m, id: 'aj' })) },
@@ -268,7 +268,7 @@ test('la hoja acepta el ahorro, el aporte y la regla', () => {
 test('el resumen para tu IA dice los ahorros aparte', () => {
   const texto = resumenTexto(hacer({ cuentas: [bac, { ...multi, meta: { monto: 15000000 } }], fijos: [aporte(), spotify()] }), HOY);
   assert.match(texto, /Ahorros\n- Multimoney: ₡100\.000,00 de una meta de ₡150\.000,00/);
-  assert.match(texto, /Pagos fijos\n- Ahorro en Multimoney: ₡20\.000,00 el 2026-12-31, cada quincena\n- Spotify: ₡3\.500,00 el 2027-01-05, cada mes/);
+  assert.match(texto, /Pagos fijos\n- Traspaso a Multimoney: ₡20\.000,00 el 2026-12-31, cada quincena\n- Spotify: ₡3\.500,00 el 2027-01-05, cada mes/);
   assert.match(texto, /En el banco: ₡500\.000,00/);
 });
 

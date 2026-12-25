@@ -1,14 +1,14 @@
 import { categoriasDe, reglasDe } from '../registro.js';
 import { borrarRegla, guardarRegla, tipoDeRegla } from '../revision.js';
 import { accion, cabeceraHoja, fichas, formulario, grupo, h, renglon, subtitulo } from '../ui.js';
-import { eleccionDeAhorro, eleccionDeCategoria, iconoDeCategoria, nombreDeTipo } from './comunes.js';
+import { eleccionDeCategoria, eleccionDeCuenta, iconoDeCategoria, nombreDeTipo } from './comunes.js';
 import { SALE } from './revisar.js';
 
 const PARA = { reglasCategoria: ['Por comercio', 'Las compras de este comercio van en:'], palabras: ['Por lo que dice el SINPE', 'Los SINPE que digan esto son:'] };
 
 function aspecto({ categorias, cuentas }, regla) {
   if (regla.accion === 'ahorro') {
-    return { icono: 'piggy-bank', color: 'verde', detalle: `Ahorro en ${cuentas.find(({ id }) => id === regla.destinoId)?.nombre ?? 'una cuenta que ya no está'}` };
+    return { icono: 'arrows-left-right', color: 'azul', detalle: `Traspaso a ${cuentas.find(({ id }) => id === regla.destinoId)?.nombre ?? 'una cuenta que ya no está'}` };
   }
   const categoria = categoriasDe(categorias).find(({ id }) => id === regla.categoriaId);
   const [icono, color] = regla.categoriaId ? iconoDeCategoria(categoria) : ['users', 'gris'];
@@ -38,7 +38,7 @@ export function regla({ estado, guardar, volver }, tabla, codificado) {
   const cabeza = cabeceraHoja('Cambiar regla', volver, { icono: 'x', texto: 'Cancelar' });
   if (!actual) return [cabeza, h('p', { class: 'nota' }, 'Esta regla ya no existe.')];
   const categoria = eleccionDeCategoria(estado, actual);
-  const ahorro = eleccionDeAhorro(estado, 'CRC', actual.destinoId);
+  const ahorro = eleccionDeCuenta(estado, { moneda: 'CRC' }, actual.destinoId);
   const form = formulario('Guardar', async (datos) => {
     await guardar(guardarRegla(estado, tabla, nombre, datos));
     volver();

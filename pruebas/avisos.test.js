@@ -158,6 +158,15 @@ test('al llegar el aviso trae la compra nueva, la muestra una vez y no quita lo 
   assert.equal(visto.cerrados, 2, 'el recordatorio nuevo solo quita los recordatorios viejos');
 });
 
+test('el aviso de un objetivo vencido también reemplaza a los recordatorios viejos', async () => {
+  const almacen = almacenFalso();
+  const vence = sumarDias(ahora().slice(0, 10), -1);
+  await guardarLocal({ cuentas: [{ id: 'ob', nombre: 'Viaje', clase: 'ahorro', moneda: 'USD', saldoInicial: 0, fechaInicial: '2026-01-01T00:00', vence }] }, almacen);
+  const { registro, visto } = telefono({ viejos: 4 });
+  await avisar(registro, { almacen, enviar: async () => ({ revision: 1, cambios: {} }) });
+  assert.deepEqual([visto.avisos[0].data, visto.cerrados], ['ahorros', 2]);
+});
+
 const comida = { id: 'comida', nombre: 'Comida', subtipos: [], presupuesto: { monto: 1000000 } };
 const soda = (id, monto, extra) => ({ ...suelto(id), comercio: 'SODA EJEMPLO', monto, categoriaId: 'comida', estado: 'ok', ...extra });
 const llega = (antes, nuevos, datos) => novedades(con({ movimientos: antes, ...datos }), con({ movimientos: [...antes, ...nuevos], ...datos }), HOY);
@@ -169,6 +178,26 @@ test('cada compra guardada dice qué fue, cuánto y dónde quedó', () => {
   assert.deepEqual(llega([], [{ ...suelto('sinpe-1'), tipo: 'ingreso', monto: 800000 }]),
     [{ titulo: 'SINPE recibido · +₡8.000', cuerpo: 'Guardado, falta que lo revises.', destino: 'revisar/sinpe-1' }]);
   assert.deepEqual(llega([], [soda('a', 1250, { moneda: 'USD', montoCuenta: 625000 })])[0].titulo, 'SODA EJEMPLO · $12,50');
+});
+
+test('un traspaso que entra solo se puede corregir, y el que falta confirmar pregunta', () => {
+  const mm = { id: 'mm', nombre: 'Multimoney', clase: 'ahorro', moneda: 'USD', saldoInicial: 0, fechaInicial: '2026-12-20T08:00' };
+  const usd = { ...banco, id: 'usd', nombre: 'BAC $', moneda: 'USD' };
+  const cuentas = [banco, usd, mm];
+  const config = { feriados: [], tasaRef: 500 };
+  const directo = (extra) => ({ ...suelto('sinpe-1'), monto: 5000, moneda: 'USD', cuentaId: 'usd', directo: true, ...extra });
+  assert.deepEqual(llega([], [directo({ tipo: 'traslado', destinoId: 'mm', estado: 'ok' })], { cuentas, config }),
+    [{ titulo: 'Traspaso a Multimoney · $50', cuerpo: 'Si no fue eso, tócalo.', destino: 'editar/sinpe-1' }]);
+  assert.deepEqual(llega([], [directo()], { cuentas, config }), [{ titulo: '¿Lo pasaste a Multimoney?', cuerpo: 'Transferencia enviada · $50.', destino: 'revisar/sinpe-1' }]);
+  assert.equal(llega([], [directo({ tipo: 'traslado', destinoId: 'mm', estado: 'ok', directo: undefined })], { cuentas, config })[0].cuerpo, 'Guardado.');
+  assert.equal(llega([], [directo({ estado: 'ok', categoriaId: 'comida' })], { cuentas, config })[0].cuerpo, 'Guardado en Comida.');
+  assert.equal(llega([], [directo()], { config, cuentas: [...cuentas, { ...mm, id: 'otra' }] })[0].titulo, '¿A cuál de tus cuentas lo pasaste?');
+});
+
+test('lo que estaba esperando avisa cuando deja de estar ignorado', () => {
+  const espera = soda('a', 450000, { estado: 'ignorado' });
+  const ver = (estado) => novedades(con({ movimientos: [espera] }), con({ movimientos: [{ ...espera, estado }] }), HOY).map(({ destino }) => destino);
+  assert.deepEqual([ver('ok'), ver('por_revisar'), ver('ignorado')], [['editar/a'], ['revisar/a'], []]);
 });
 
 test('varias a la vez van en un solo aviso', () => {

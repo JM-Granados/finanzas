@@ -30,7 +30,7 @@ test('el CSV trae cada movimiento con nombres, no con códigos', () => {
     '2026-12-22 14:10,Gasto,sale,12345.67,CRC,,BAC ····,,,,Comida,Antojos,SODA EJEMPLO,Almuerzo,,listo',
   ]);
   const [, flex] = filasDe(mov({ tipo: 'traslado', monto: 1500, moneda: 'USD', cuentaId: 'usd', destinoId: 'bac', montoDestino: 660375, monedaDestino: 'CRC', categoriaId: undefined }));
-  assert.equal(flex, '2026-12-22 14:10,Traslado,sale,15.00,USD,,BAC $,BAC ····,6603.75,CRC,,,,,,listo');
+  assert.equal(flex, '2026-12-22 14:10,Traspaso,sale,15.00,USD,,BAC $,BAC ····,6603.75,CRC,,,,,,listo');
   const [, perdido] = filasDe(mov({ cuentaId: undefined, deudaId: 'ana', descripcion: 'Préstamo perdido', monto: 5, estado: 'por_revisar' }));
   assert.equal(perdido, '2026-12-22 14:10,Gasto,sin cuenta,0.05,CRC,,,,,,Comida,Antojos,,Préstamo perdido,Ana,por revisar');
 });

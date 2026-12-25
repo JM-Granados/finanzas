@@ -1,12 +1,11 @@
-import { ahorrosDe } from '../ahorros.js';
 import { gastosEn, ingresosEn } from '../analisis.js';
 import { quincenasPendientes } from '../cuadre.js';
 import { fijosPendientes, saltar, usarApartado } from '../deudas.js';
-import { costoDe, entra, esAutomatico, gastoDevuelto } from '../movimientos.js';
+import { costoDe, entra, esAutomatico, gastoDevuelto, ladosEn } from '../movimientos.js';
 import { INGRESOS } from '../presupuesto.js';
 import { proyectar } from '../proyeccion.js';
 import { categoriasDe, leerMonto, pagarFijo, quincenaConfirmada } from '../registro.js';
-import { correoAtrasado, esSinpe, faltanPorRevisar, gastosParaDevolver } from '../revision.js';
+import { correoAtrasado, cuentasDeTraspaso, esSinpe, faltanPorRevisar, gastosParaDevolver } from '../revision.js';
 import {
   accion, campo, dinero, enlace, fecha, fichas, formulario, grupo, h, momentoLocal, monto, plegable, renglon, rueda, segmentos, selector,
 } from '../ui.js';
@@ -14,7 +13,6 @@ import {
 const SIN_ICONO = ['tag', 'gris'];
 const DIVIDIDO = ['scissors', 'morado'];
 const AHORRO = ['piggy-bank', 'verde'];
-const HACIA = { credito: 'Pago de', ahorro: 'Ahorro en' };
 const POR_CATEGORIA = {
   transporte: ['car', 'azul'],
   comida: ['fork-knife', 'naranja'],
@@ -28,7 +26,7 @@ const POR_CATEGORIA = {
 const POR_TIPO = {
   gasto: ['Gasto', ...SIN_ICONO],
   ingreso: ['Ingreso', 'arrow-down-left', 'menta'],
-  traslado: ['Traslado', 'arrows-left-right', 'azul'],
+  traslado: ['Traspaso', 'arrows-left-right', 'azul'],
   de_paso_entrada: ['De paso', 'users', 'gris'],
   de_paso_salida: ['De paso', 'users', 'gris'],
   presto: ['Presté', 'users', 'amarillo'],
@@ -98,7 +96,17 @@ export const nombreDeTipo = (tipo) => POR_TIPO[tipo]?.[0] ?? tipo;
 
 export const signo = (m) => (entra(m) ? '+' : '');
 
-const nombreDe = (m) => (esSinpe(m) && { gasto: 'SINPE enviado', ingreso: 'SINPE recibido' }[m.tipo]) || nombreDeTipo(m.tipo);
+export function loQueMueve(m, cuenta) {
+  const lado = cuenta && ladosEn(cuenta, m)[0];
+  if (!lado) return { valor: `${signo(m)}${dinero(m.monto, m.moneda)}`, clase: entra(m) ? 'entra' : '' };
+  return { valor: `${lado.signo > 0 ? '+' : '−'}${dinero(lado.monto, lado.moneda)}`, clase: lado.signo > 0 ? 'entra' : '' };
+}
+
+const DE_SINPE = { gasto: 'SINPE enviado', ingreso: 'SINPE recibido' };
+const DIRECTOS = { gasto: 'Transferencia enviada', ingreso: 'Transferencia recibida' };
+const nombreDe = (m) => (esSinpe(m) && (m.directo ? DIRECTOS : DE_SINPE)[m.tipo]) || nombreDeTipo(m.tipo);
+
+export const preguntaDeTraspaso = ([{ nombre }, ...otras]) => (otras.length ? '¿A cuál de tus cuentas lo pasaste?' : `¿Lo pasaste a ${nombre}?`);
 
 export function eleccionDeCategoria({ cuentas, categorias }, { categoriaId, subtipoId }) {
   const todas = categoriasDe(categorias);
@@ -140,10 +148,10 @@ export function eleccionDeGasto(estado, m, vacio, elegido = m.devuelveId) {
   };
 }
 
-export function eleccionDeAhorro(estado, moneda, elegido) {
-  const cuentas = ahorrosDe(estado).filter((cuenta) => cuenta.moneda === moneda);
-  return cuentas.length ? grupo(campo('¿Cuál ahorro?', selector('ahorroId', cuentas.map(({ id, nombre }) => [id, nombre]), elegido)))
-    : h('div', null, h('p', { class: 'nota' }, `Primero agrega tu ahorro en ${moneda === 'CRC' ? 'colones' : 'dólares'}.`), enlace('Ir a Ahorros', '#ahorros'));
+export function eleccionDeCuenta(estado, m, elegida) {
+  const cuentas = cuentasDeTraspaso(estado, m);
+  return cuentas.length ? grupo(campo('¿Cuál cuenta?', selector('ahorroId', cuentas.map(({ id, nombre }) => [id, nombre]), elegida)))
+    : h('div', null, h('p', { class: 'nota' }, `Primero agrega esa cuenta en ${m.moneda === 'CRC' ? 'colones' : 'dólares'}, o tu ahorro.`), enlace('Ir a Ahorros', '#ahorros'));
 }
 
 function divisionDe({ tipo, monto, moneda, partes }) {
@@ -160,7 +168,7 @@ export function rotulo(estado, m) {
   const subtipo = categoria?.subtipos.find(({ id }) => id === m.subtipoId);
   const devuelto = gastoDevuelto(movimientos, m);
   const tipo = devuelto ? `Devolución de ${rotulo(estado, devuelto).titulo}`
-    : sacado ? `Sacado de ${cuenta.nombre}` : destino ? `${HACIA[destino.clase] ?? 'Traslado a'} ${destino.nombre}` : nombreDe(m);
+    : sacado ? `Traspaso desde ${cuenta.nombre}` : destino ? `${destino.clase === 'credito' ? 'Pago de' : 'Traspaso a'} ${destino.nombre}` : nombreDe(m);
   const persona = deudas.find(({ id }) => id === m.deudaId)?.persona;
   const [titulo, ...resto] = new Set([persona, m.comercio, m.descripcion, subtipo?.nombre, categoria?.nombre ?? tipo].filter(Boolean));
   const [icono, color] = m.partes ? DIVIDIDO : categoria ? iconoDeCategoria(categoria) : sacado || destino?.clase === 'ahorro' ? AHORRO : POR_TIPO[m.tipo]?.slice(1) ?? SIN_ICONO;
@@ -200,15 +208,14 @@ export function resumenDeCorreos(estado, conectada) {
   };
 }
 
-export function filaDeMovimiento(estado, m) {
+export function filaDeMovimiento(estado, m, cuenta) {
   const { detalle, ...resto } = rotulo(estado, m);
   const conDevolucion = m.tipo === 'gasto' && estado.movimientos.some((otro) => otro.devuelveId === m.id && gastoDevuelto([m], otro));
   return renglon({
     ...resto,
     detalle: conDevolucion ? `${detalle} · con devolución` : detalle,
     href: `#editar/${m.id}`,
-    valor: `${signo(m)}${dinero(m.monto, m.moneda)}`,
-    clase: entra(m) ? 'entra' : '',
+    ...loQueMueve(m, cuenta),
   });
 }
 

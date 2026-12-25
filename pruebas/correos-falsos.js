@@ -44,8 +44,8 @@ export const sinpeTiempoReal = () =>
 export const acreditada = ({ concepto = '_______________', cuando = '10/03/2026 02:08:51 p.m.' } = {}) =>
   sinpe(`BAC le comunica que la transferencia SINPE en tiempo real con el número de referencia 2026031000000000000000005, se acreditó en la cuenta IBAN CR9901XXXXXXXXXXXX3333 por un monto de 8,000.00 Colones, por concepto de ${concepto}.Día y hora ${cuando}`);
 
-export const debitada = () =>
-  sinpe('BAC le comunica que la transferencia SINPE en tiempo real con el número de referencia 2026031000000000000000006, debitando su cuenta IBAN CR9901XXXXXXXXXXXX4444 por un monto de 50.00 Dolares. Día y hora: 10/03/2026 04:28:57 p.m. fue aplicada correctamente.');
+export const debitada = ({ monto = '50.00 Dolares', referencia = '2026031000000000000000006', cuando = '10/03/2026 04:28:57 p.m.' } = {}) =>
+  sinpe(`BAC le comunica que la transferencia SINPE en tiempo real con el número de referencia ${referencia}, debitando su cuenta IBAN CR9901XXXXXXXXXXXX4444 por un monto de ${monto}. Día y hora: ${cuando} fue aplicada correctamente.`);
 
 export const flex = (extra) => correo('"atencionalcliente@flexbct.com"', 'atencionalcliente@flexbct.com', 'Transacción completada con éxito', [
   'Estimado/a: ANA MARIA PEREZ SOLIS', 'Compra/Venta de divisas', 'Tipo de transacción:', 'Venta',

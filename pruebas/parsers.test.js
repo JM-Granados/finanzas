@@ -120,6 +120,14 @@ test('transferencias acreditadas y debitadas', () => {
   assert.deepEqual([sale.tipo, sale.monto, sale.moneda, sale.fecha, sale.ultimos4], ['gasto', 5000, 'USD', '2026-03-10T16:28', '4444']);
 });
 
+test('solo una transferencia a la cuenta, y no un SINPE Móvil, queda marcada como directa', () => {
+  assert.deepEqual([debitada(), acreditada(), sinpeTiempoReal()].map((correo) => movimiento(correo).directo), [true, true, true]);
+  const alTelefono = sinpeRecibido();
+  const sinMovil = { ...alTelefono, texto: alTelefono.texto.replace('SINPE MOVIL', 'SINPE') };
+  assert.notEqual(sinMovil.texto, alTelefono.texto);
+  for (const correo of [sinpeEnviado(), alTelefono, sinMovil, compra(), flex()]) assert.ok(!('directo' in movimiento(correo)));
+});
+
 test('las doce del día y las doce de la noche', () => {
   assert.equal(movimiento(acreditada({ cuando: '10/03/2026 12:05:00 p.m.' })).fecha, '2026-03-10T12:05');
   assert.equal(movimiento(acreditada({ cuando: '10/03/2026 12:05:00 a.m.' })).fecha, '2026-03-10T00:05');

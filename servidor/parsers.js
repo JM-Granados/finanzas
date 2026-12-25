@@ -84,6 +84,7 @@ function leerSinpe({ texto }) {
       id: `sinpe-${referencia}`, fecha: armarFecha(cuando), tipo, ...leido,
       ...(limpio && !/^sin descripci[oó]n$/i.test(limpio) && { concepto: limpio, descripcion: limpio }),
       ...(ultimos4 && { ultimos4 }),
+      ...(ultimos4 && !/SINPE M[oó]vil/i.test(hallado[0]) && { directo: true }),
       origen: 'bac',
     };
   }

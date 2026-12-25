@@ -1,7 +1,7 @@
 import { ahorroDe, ahorrosDe } from './ahorros.js';
 import { porCategoria } from './analisis.js';
 import { TABLAS } from './datos.js';
-import { cadaCuanto, enOrden, totales, verDeuda } from './deudas.js';
+import { cadaCuanto, enOrden, siguePagandose, totales, verDeuda } from './deudas.js';
 import { formato } from './dinero.js';
 import { sumarMeses } from './fechas.js';
 import { resumen, saldoBanco } from './motor.js';
@@ -18,7 +18,7 @@ const COLUMNAS = ['fecha', 'movimiento', 'efecto', 'monto', 'moneda', 'monto_cue
   'categoria', 'tipo', 'comercio', 'descripcion', 'persona', 'estado'];
 const GUIA = [
   'Los montos del resumen usan punto para los miles y coma para los decimales. Los de la lista usan solo punto decimal.',
-  'Una compra con tarjeta de crédito es gasto el día de la compra. El pago de la tarjeta es un traslado, no otro gasto.',
+  'Una compra con tarjeta de crédito es gasto el día de la compra. El pago de la tarjeta es un traspaso entre mis cuentas, no otro gasto.',
   'En el gasto por categoría, una compra a tasa cero cuenta solo por la cuota de ese mes.',
   'El tope es mi presupuesto de esta quincena, de un día de pago al siguiente. Las deudas y los pagos fijos no lo gastan, salvo los de una vez al mes.',
   'De paso es dinero que entra y sale sin ser mío: no es gasto ni ingreso.',
@@ -91,7 +91,7 @@ export function resumenTexto(estado, hoy) {
     `Mis finanzas al ${new Intl.DateTimeFormat('es-CR', { dateStyle: 'long', timeZone: 'UTC' }).format(new Date(`${hoy}T00:00Z`))}`,
     ...seccion('Cómo leerlo', GUIA),
     ...seccion('Hoy', [
-      `En el banco: ${colones(r.banco)}`,
+      `En el banco${cuentas.some(({ efectivo }) => efectivo) ? ' y en efectivo' : ''}: ${colones(r.banco)}`,
       `Comprometido: ${colones(r.comprometido)}`,
       `Apartado: ${colones(r.apartado)}`,
       `Disponible: ${colones(r.disponible)}`,
@@ -111,10 +111,10 @@ export function resumenTexto(estado, hoy) {
     ...seccion('Cuentas', cuentas.filter(({ clase }) => clase === 'debito')
       .map((cuenta) => `${sinNumeros(cuenta.nombre)}: ${formato(saldoBanco(cuenta, movimientos, hoy), cuenta.moneda)}`)),
     ...seccion('Ahorros', ahorrosDe(estado).map((cuenta) => `${sinNumeros(cuenta.nombre)}: ${formato(ahorroDe(estado, cuenta, hoy).saldo, cuenta.moneda)}${
-      cuenta.meta ? ` de una meta de ${formato(cuenta.meta.monto, cuenta.moneda)}${cuenta.meta.fecha ? ` para el ${cuenta.meta.fecha}` : ''}` : ''}`)),
+      cuenta.meta ? ` de una meta de ${formato(cuenta.meta.monto, cuenta.moneda)}${cuenta.meta.fecha ? ` para el ${cuenta.meta.fecha}` : ''}` : ''}${cuenta.vence ? `, vence el ${cuenta.vence}` : ''}`)),
     ...seccion('Tarjetas', cuentas.filter(({ clase }) => clase === 'credito').flatMap(deTarjeta)),
     ...seccion('Préstamos', deudas.flatMap(dePrestamo)),
-    ...seccion('Pagos fijos', enOrden(fijos).map((fijo) => `${fijo.destinoId ? 'Ahorro en ' : ''}${sinNumeros(fijo.nombre)}: ${formato(fijo.monto, fijo.moneda)} el ${fijo.proximo}, ${cadaCuanto(fijo)}`)),
+    ...seccion('Pagos fijos', enOrden(fijos).filter((fijo) => siguePagandose(fijo, cuentas)).map((fijo) => `${fijo.destinoId ? 'Traspaso a ' : ''}${sinNumeros(fijo.nombre)}: ${formato(fijo.monto, fijo.moneda)} el ${fijo.proximo}, ${cadaCuanto(fijo)}`)),
     ...seccion('Apartados', apartados.filter(({ estado: cual }) => ['activo', 'ahorro'].includes(cual))
       .map((a) => `${sinNumeros(a.nombre) || 'Apartado'}: ${formato(a.monto, a.moneda)}${a.estado === 'ahorro' ? ' en ahorro' : ''}`)),
     `Todos los movimientos, en CSV\n${aCSV(estado)}`,

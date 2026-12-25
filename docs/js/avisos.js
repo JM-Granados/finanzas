@@ -5,7 +5,8 @@ import { quincenasPendientes, tocaCuadrar } from './cuadre.js';
 import { cargar, completar, leerConexion, llamar, sincronizar } from './datos.js';
 import { verDeuda } from './deudas.js';
 import { ahora, sumarDias } from './fechas.js';
-import { rotulo, signo } from './pantallas/comunes.js';
+import { preguntaDeTraspaso, rotulo, signo } from './pantallas/comunes.js';
+import { objetivosVencidos } from './objetivos.js';
 import { elegirPeriodo } from './periodos.js';
 import { umbrales } from './presupuesto.js';
 import { categoriasDe } from './registro.js';
@@ -19,7 +20,7 @@ const HORIZONTE = 40;
 const CUANDO = { [-1]: 'venció ayer', 0: 'vence hoy', 1: 'vence mañana' };
 const SIN_DETALLES = { titulo: 'Tienes algo por ver', destino: 'inicio' };
 const TODO_AL_DIA = { titulo: 'Te aviso al guardar cada movimiento', destino: 'inicio' };
-const RECORDATORIOS = ['inicio', 'revisar', 'deudas', 'cuadre', 'cierre'];
+const RECORDATORIOS = ['inicio', 'revisar', 'deudas', 'cuadre', 'cierre', 'ahorros'];
 const CABEN = 3;
 
 const diasHasta = (hoy, dia) => (Date.parse(dia) - Date.parse(hoy)) / 86400000;
@@ -42,9 +43,11 @@ function asuntosConFecha(estado, hoy) {
   const quincena = quincenasPendientes(estado, hoy).some((dia) => diasHasta(hoy, dia) >= -DESPUES);
   const cortes = cuentas.filter((cuenta) => cuenta.clase === 'credito' && diasHasta(hoy, tocaCuadrar(cuenta, hoy)) >= -DESPUES)
     .map(({ nombre }) => ({ texto: `Cerró el corte de ${nombre}: cuádralo`, destino: 'cuadre' }));
+  const vencidos = objetivosVencidos(estado, hoy).filter(({ vence }) => diasHasta(hoy, vence) >= -DESPUES)
+    .map(({ nombre }) => ({ texto: `Venció tu objetivo ${nombre}: pásalo a tu cuenta`, destino: 'ahorros' }));
   const cierre = cierreReciente(estado, hoy)?.hasta === sumarDias(hoy, -1);
   return [
-    ...pagos, ...(quincena ? [{ texto: '¿Ya entró tu quincena?', destino: 'inicio' }] : []), ...cortes,
+    ...pagos, ...(quincena ? [{ texto: '¿Ya entró tu quincena?', destino: 'inicio' }] : []), ...cortes, ...vencidos,
     ...(cierre ? [{ texto: 'Mira cómo te fue en la quincena', destino: 'cierre' }] : []),
   ];
 }
@@ -67,9 +70,12 @@ function avisoDeGuardados(estado, nuevos) {
     const lista = nuevos.length > CABEN ? [...textos.slice(0, CABEN), `${nuevos.length - CABEN} más`] : textos;
     return { titulo: `${nuevos.length} movimientos guardados`, cuerpo: `${new Intl.ListFormat('es').format(lista)}.`, destino: 'movimientos' };
   }
-  const [{ id, estado: cual, categoriaId }] = nuevos;
-  if (pendientes(estado).some(({ m, pregunta }) => m.id === id && pregunta === 'doble')) return { titulo: '¿Te cobraron dos veces?', cuerpo: `${textos[0]}.`, destino: `revisar/${id}` };
+  const [{ id, estado: cual, categoriaId, directo, tipo }] = nuevos;
+  const duda = pendientes(estado).find(({ m }) => m.id === id);
+  if (duda?.pregunta === 'doble') return { titulo: '¿Te cobraron dos veces?', cuerpo: `${textos[0]}.`, destino: `revisar/${id}` };
+  if (duda?.pregunta === 'traspaso') return { titulo: preguntaDeTraspaso(duda.posibles), cuerpo: `${textos[0]}.`, destino: `revisar/${id}` };
   if (cual === 'por_revisar') return { titulo: textos[0], cuerpo: 'Guardado, falta que lo revises.', destino: `revisar/${id}` };
+  if (directo && tipo === 'traslado') return { titulo: textos[0], cuerpo: 'Si no fue eso, tócalo.', destino: `editar/${id}` };
   const categoria = categoriasDe(estado.categorias).find((suya) => suya.id === categoriaId);
   return { titulo: textos[0], cuerpo: categoria ? `Guardado en ${categoria.nombre}.` : 'Guardado.', destino: `editar/${id}` };
 }
@@ -96,7 +102,7 @@ function avisoDeTopes(antes, estado, hoy) {
 
 export function novedades(previo, actual, hoy) {
   const [antes, estado] = [previo, actual].map((cual) => automaticos(cual, hoy).estado);
-  const vistos = new Set(antes.movimientos.map(({ id }) => id));
+  const vistos = new Set(antes.movimientos.filter((m) => m.estado !== 'ignorado').map(({ id }) => id));
   const nuevos = estado.movimientos.filter((m) => !vistos.has(m.id) && m.origen !== 'manual' && m.estado !== 'ignorado')
     .sort((a, b) => a.fecha.localeCompare(b.fecha));
   return [nuevos.length > 0 && avisoDeGuardados(estado, nuevos), avisoDeTopes(antes, estado, hoy)].filter(Boolean);

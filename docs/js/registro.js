@@ -89,6 +89,7 @@ export function movimientoDesde(estado, datos, hoy) {
     interes: esPrestamo({ tipo }) ? previo.interes : undefined,
     extra: esPrestamo({ tipo }) && datos.extra ? true : undefined,
     fijoId: previo.fijoId,
+    directo: previo.directo,
     partes,
     devuelveId: tipo === 'ingreso' ? devuelveId : undefined,
     corte: mismaCompra ? previo.corte : undefined,
@@ -176,20 +177,30 @@ function leerDigitos(texto) {
   return digitos.match(/\d{4}/g) ?? [];
 }
 
+function leerTasa(texto) {
+  const tasa = texto?.trim() ? Number(texto.trim().replace(',', '.')) : 0;
+  exigir(tasa >= 0 && tasa <= 100, 'La tasa va de 0 a 100.');
+  return tasa;
+}
+
 export function cuentaDesde(datos, previa, momento) {
   const nombre = datos.nombre.trim();
   exigir(nombre, 'Escribe el nombre.');
   const base = { ...previa, nombre, clase: datos.clase, fechaInicial: previa?.fechaInicial ?? momento };
+  if (datos.clase === 'efectivo') return { ...base, clase: 'debito', efectivo: true, moneda: datos.moneda, saldoInicial: leerMonto(datos.saldo) };
   if (datos.ultimos4 !== undefined) base.ultimos4 = leerDigitos(datos.ultimos4);
   if (datos.clase === 'debito') {
     return { ...base, moneda: datos.moneda, saldoInicial: leerMonto(datos.saldo) };
   }
   if (datos.clase === 'ahorro') {
-    const { meta, ...ahorro } = base;
+    const { meta, tasaAnual, ...ahorro } = base;
     const monto = opcional(datos.meta);
+    const tasa = leerTasa(datos.tasa);
+    const { vence } = datos;
+    exigir(!vence || vence === previa?.vence || vence > momento.slice(0, 10), 'La fecha en que vence va después de hoy.');
     return {
       ...ahorro, moneda: previa?.moneda ?? datos.moneda, saldoInicial: previa?.saldoInicial ?? leerMonto(datos.saldo),
-      ...(monto && { meta: sinVacios({ monto, fecha: datos.metaFecha }) }),
+      ...(monto && { meta: sinVacios({ monto, fecha: datos.metaFecha }) }), ...(tasa && { tasaAnual: tasa }), ...(vence && { vence }),
     };
   }
   const diaCorte = Number(datos.diaCorte);
@@ -210,12 +221,11 @@ export function deudaDesde({ movimientos }, datos, previa, momento) {
   const { clase, moneda } = previa ?? datos;
   const persona = datos.persona.trim();
   const cuota = opcional(datos.cuota);
-  const tasaAnual = datos.tasa?.trim() ? Number(datos.tasa.trim().replace(',', '.')) : 0;
+  const tasaAnual = leerTasa(datos.tasa);
   const proximo = cuota ? datos.proximo : undefined;
   exigir(persona, 'Escribe el nombre.');
   exigir(clase !== 'banco' || cuota, 'Escribe la cuota.');
   exigir(!cuota || proximo, 'Elige la fecha de la próxima cuota.');
-  exigir(tasaAnual >= 0 && tasaAnual <= 100, 'La tasa va de 0 a 100.');
   const saldo = leerMonto(datos.saldo);
   const hoy = momento.slice(0, 10);
   const actual = previa && verDeuda(previa, movimientos, hoy, sumarMeses(hoy, 2, 31));

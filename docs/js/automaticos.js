@@ -1,4 +1,5 @@
-import { avanzar, cobrosPosibles, ultimoCobro } from './deudas.js';
+import { avanzar, cobrosPosibles, siguePagandose, ultimoCobro } from './deudas.js';
+import { convertir } from './dinero.js';
 import { idAutomatico } from './movimientos.js';
 import { pagarFijo } from './registro.js';
 import { clasificar, pendientes } from './revision.js';
@@ -11,14 +12,17 @@ const aplicar = (estado, cambios) => ({
   ...estado, ...Object.fromEntries(Object.entries(cambios).map(([tabla, nuevos]) => [tabla, juntar(estado[tabla], nuevos)])),
 });
 
-function anotarAporte({ cuentas, movimientos }, fijo, hoy) {
+function anotarAporte({ cuentas, movimientos, config: { tasaRef } }, fijo, hoy) {
   const { id: fijoId, proximo, monto, moneda, cuentaId, destinoId } = fijo;
-  if (proximo > hoy || ![cuentaId, destinoId].every((id) => cuentas.some((cuenta) => cuenta.id === id))) return undefined;
+  const origen = cuentas.find((cuenta) => cuenta.id === cuentaId);
+  if (proximo > hoy || !origen || !cuentas.some((cuenta) => cuenta.id === destinoId) || !siguePagandose(fijo, cuentas)) return undefined;
+  if (origen.moneda !== moneda && !tasaRef) return undefined;
+  const sale = { monto: convertir(monto, moneda, origen.moneda, tasaRef), moneda: origen.moneda };
   const id = idAutomatico(fijo);
   return {
     fijos: [avanzar(fijo)],
     movimientos: movimientos.some((m) => m.id === id) ? [] : [{
-      id, tipo: 'traslado', fecha: `${proximo}T23:59`, monto, moneda, cuentaId, destinoId, fijoId, estado: 'ok', origen: 'manual',
+      id, tipo: 'traslado', fecha: `${proximo}T23:59`, ...sale, ...(sale.moneda !== moneda && { montoDestino: monto, monedaDestino: moneda }), cuentaId, destinoId, fijoId, estado: 'ok', origen: 'manual',
     }],
   };
 }

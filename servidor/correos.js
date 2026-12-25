@@ -110,7 +110,7 @@ function guardarLeidos(libro, leidos) {
   if (movimientos.length || correos.length) {
     aplicar(0, { ...(movimientos.length && { movimientos }), ...(correos.length && { correos }) });
   }
-  return movimientos.some(({ id, estado }) => !porId.has(id) && estado !== 'ignorado');
+  return movimientos.some(({ id, estado }) => estado !== 'ignorado' && (!porId.has(id) || porId.get(id).estado === 'ignorado'));
 }
 
 function leerCorreos(consulta, maximo) {

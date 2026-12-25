@@ -6,6 +6,9 @@ import { cuentaDesde, leerMonto, planDesde, reglasDe, reglasIniciales } from '..
 import { accion, cabeceraHoja, campo, comoTexto, dinero, entrada, fecha, formulario, grupo, h, monto, plegable, renglon, selector, subtitulo } from '../ui.js';
 
 const MONEDAS = [['CRC', 'Colones'], ['USD', 'Dólares']];
+const CLASES = { debito: 'Cuenta de débito', credito: 'Tarjeta de crédito', efectivo: 'Efectivo' };
+const ASPECTO = { debito: { icono: 'bank', color: 'menta' }, credito: { icono: 'credit-card', color: 'azul' }, efectivo: { icono: 'wallet', color: 'verde' } };
+const claseDe = ({ clase, efectivo }) => (efectivo ? 'efectivo' : clase);
 const agregar = (titulo) => ({ icono: 'plus', color: 'menta', titulo, nuevo: true });
 
 export function ajustes(ctx) {
@@ -20,8 +23,7 @@ export function ajustes(ctx) {
     subtitulo('Cuentas y tarjetas'),
     grupo(
       estado.cuentas.filter(({ clase }) => clase !== 'ahorro').map((c) => plegable({
-        icono: c.clase === 'credito' ? 'credit-card' : 'bank', color: c.clase === 'credito' ? 'azul' : 'menta',
-        titulo: c.nombre, detalle: c.clase === 'credito' ? 'Tarjeta de crédito' : 'Cuenta de débito',
+        ...ASPECTO[claseDe(c)], titulo: c.nombre, detalle: CLASES[claseDe(c)],
       }, formCuenta(ctx, c))),
       plegable(agregar('Agregar cuenta o tarjeta'), formCuenta(ctx)),
       renglon({ icono: 'piggy-bank', color: 'verde', titulo: 'Ahorros', detalle: 'Cuentas aparte de tu disponible', href: '#ahorros' })),
@@ -62,7 +64,7 @@ export function ajustes(ctx) {
       return 'Guardado.';
     }, grupo(
     campo('Quincena', monto('quincena', { value: comoTexto(config.quincena?.monto), placeholder: '0' }), { icono: 'arrow-down-left', color: 'menta' }),
-    campo('Entra a la cuenta', selector('cuentaId', estado.cuentas.filter(({ clase }) => clase === 'debito').map((c) => [c.id, c.nombre]), config.quincena?.cuentaId), { icono: 'bank', color: 'azul' }),
+    campo('Entra a la cuenta', selector('cuentaId', estado.cuentas.filter((c) => claseDe(c) === 'debito').map((c) => [c.id, c.nombre]), config.quincena?.cuentaId), { icono: 'bank', color: 'azul' }),
     tasaDeFlex(estado.movimientos)
       ? renglon({ icono: 'currency-dollar', color: 'verde', titulo: 'Dólar', detalle: 'De tu último cambio en Flex', valor: dinero(Math.round(config.tasaRef * 100)) })
       : campo('Dólar en colones', monto('tasa', { value: config.tasaRef && comoTexto(Math.round(config.tasaRef * 100)), placeholder: '0' }), { icono: 'currency-dollar', color: 'verde' }),
@@ -180,14 +182,18 @@ function formCuenta({ estado, momento, guardar, pintar }, c) {
     campo('Corte ya cerrado, $', monto('cerradoUSD', { value: deuda('cerrado', 'USD'), placeholder: '0' })),
     campo('Corte abierto, ₡', monto('abiertoCRC', { value: deuda('abierto', 'CRC'), placeholder: '0' })),
     campo('Corte abierto, $', monto('abiertoUSD', { value: deuda('abierto', 'USD'), placeholder: '0' })));
+  const digitos = h('div', { class: 'juntos' },
+    campo('Últimos 4 dígitos', entrada('ultimos4', { inputmode: 'numeric', value: c?.ultimos4?.join(' ') ?? '', placeholder: '1234 5678' })),
+    h('p', { class: 'nota renglon' }, 'De la cuenta IBAN y de cada tarjeta, para reconocer tus correos.'));
+  const deEfectivo = h('p', { class: 'nota renglon' }, 'Cuando saques del cajero, anótalo como traspaso hacia aquí: no es un gasto.');
   const debito = h('div', { class: 'juntos' },
     campo('Moneda', selector('moneda', MONEDAS, c?.moneda)),
-    campo(c ? 'Saldo inicial' : 'Saldo en el banco hoy', monto('saldo', { value: comoTexto(c?.saldoInicial), placeholder: '0' })));
-  const clase = selector('clase', [['debito', 'Cuenta de débito'], ['credito', 'Tarjeta de crédito']], c?.clase, {
+    campo(c ? 'Saldo inicial' : 'Saldo de hoy', monto('saldo', { value: comoTexto(c?.saldoInicial), placeholder: '0' })));
+  const clase = selector('clase', Object.entries(CLASES), c && claseDe(c), {
     disabled: Boolean(c),
     onchange: () => ver(),
   });
-  const ver = () => { credito.hidden = clase.value !== 'credito'; debito.hidden = clase.value === 'credito'; };
+  const ver = () => { credito.hidden = clase.value !== 'credito'; debito.hidden = clase.value === 'credito'; digitos.hidden = clase.value === 'efectivo'; deEfectivo.hidden = !digitos.hidden; };
   ver();
   const usada = c && [...estado.movimientos, ...estado.fijos].some((m) => m.cuentaId === c.id || m.destinoId === c.id);
 
@@ -197,9 +203,7 @@ function formCuenta({ estado, momento, guardar, pintar }, c) {
   }, grupo(
   campo('Nombre', entrada('nombre', { value: c?.nombre ?? '', required: true, placeholder: 'BAC' })),
   campo('Clase', clase),
-  campo('Últimos 4 dígitos', entrada('ultimos4', { inputmode: 'numeric', value: c?.ultimos4?.join(' ') ?? '', placeholder: '1234 5678' })),
-  h('p', { class: 'nota renglon' }, 'De la cuenta IBAN y de cada tarjeta, para reconocer tus correos.'),
-  debito, credito)),
+  digitos, debito, deEfectivo, credito)),
   c && !usada && accion('Eliminar cuenta', async () => {
     await guardar({ cuentas: [{ ...c, borrado: true }] });
     pintar();

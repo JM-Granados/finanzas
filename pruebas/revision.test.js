@@ -4,7 +4,7 @@ import { resumen } from '../docs/js/motor.js';
 import { tasaDeFlex } from '../docs/js/movimientos.js';
 import {
   asignarDigitos, borrarRegla, clasificar, correoAtrasado, descartarDigitos, digitosSinCuenta, faltanPorRevisar, guardarRegla, pendientes, personaDe, responderDePaso, responderDoble, responderPrestamo, responderRepetido,
-  nombreDeRegla, sePuedeRecordar, sinRecibo, tipoDeRegla,
+  cuentasDeTraspaso, nombreDeRegla, sePuedeRecordar, sinRecibo, tipoDeRegla,
 } from '../docs/js/revision.js';
 
 const HOY = '2026-03-12';
@@ -43,6 +43,40 @@ test('una compra a crédito grande pregunta también por las cuotas', () => {
   assert.equal(cuotas({ monto: 100, moneda: 'USD' }, {}), true);
   assert.equal(cuotas({ monto: 5000000, cuentaId: 'colones' }), false);
   assert.equal(cuotas({ monto: 5000000 }, { umbralTasaCero: 6000000 }), false);
+});
+
+const MULTIMONEY = { id: 'mm', nombre: 'Multimoney', clase: 'ahorro', moneda: 'USD', saldoInicial: 0, fechaInicial: '2026-03-01T08:00' };
+const directo = (extra) => sinpe({ cuentaId: 'dolares', ultimos4: '4444', monto: 5000, moneda: 'USD', directo: true, ...extra });
+
+test('un débito directo pregunta si lo pasaste a tu cuenta de afuera', () => {
+  const ver = (m, cuentas = [...CUENTAS, MULTIMONEY]) => pendientes(hacer([m], { cuentas })).map(({ pregunta, posibles }) => [pregunta, posibles?.map(({ id }) => id)])[0];
+  assert.deepEqual(ver(directo()), ['traspaso', ['mm']]);
+  assert.deepEqual(ver(directo(), [...CUENTAS, MULTIMONEY, { ...MULTIMONEY, id: 'otra' }]), ['traspaso', ['mm', 'otra']]);
+  for (const extra of [{ vence: '2027-01-01' }, { terminado: '2026-03-01' }, { moneda: 'CRC' }]) assert.deepEqual(ver(directo(), [...CUENTAS, { ...MULTIMONEY, ...extra }]), ['clasificar', undefined]);
+  assert.equal(ver(directo(), [...CUENTAS, { ...MULTIMONEY, id: 'otro-banco', clase: 'debito' }])[0], 'clasificar');
+  assert.equal(ver(directo({ directo: undefined }))[0], 'clasificar');
+  assert.equal(ver(directo({ tipo: 'ingreso' }))[0], 'clasificar');
+  assert.equal(ver(directo({ cuentaId: undefined }), [...CUENTAS.map((c) => ({ ...c, ultimos4: ['4444'] })), MULTIMONEY])[0], 'completar');
+  assert.equal(ver(directo({ tipo: 'traslado', destinoId: 'mm', estado: 'ok' })), undefined);
+});
+
+test('decir que sí lo deja como traspaso, y decir que no pregunta qué fue', () => {
+  const cuentas = [...CUENTAS, MULTIMONEY];
+  const estado = hacer([directo()], { cuentas });
+  const { movimientos: [si] } = clasificar(estado, directo(), { tipo: 'ahorro', ahorroId: 'mm' }, HOY);
+  assert.deepEqual([si.tipo, si.cuentaId, si.destinoId, si.estado, si.editado, si.directo], ['traslado', 'dolares', 'mm', 'ok', true, true]);
+  const { movimientos: [no] } = responderRepetido(directo(), false);
+  assert.deepEqual(pendientes(hacer([no], { cuentas })).map(({ pregunta }) => pregunta), ['clasificar']);
+});
+
+test('un SINPE puede ser un traspaso a cualquier cuenta tuya, menos a la misma o a una tarjeta', () => {
+  const cuentas = [...CUENTAS, MULTIMONEY, { ...MULTIMONEY, id: 'era-debito', clase: 'credito', moneda: 'CRC' }, { id: 'efectivo', nombre: 'Efectivo', clase: 'debito', moneda: 'CRC', efectivo: true }, { ...MULTIMONEY, id: 'viejo', moneda: 'CRC', terminado: '2026-03-01' }];
+  const estado = hacer([sinpe()], { cuentas });
+  assert.deepEqual(cuentasDeTraspaso(estado, sinpe()).map(({ id }) => id), ['efectivo']);
+  assert.deepEqual(cuentasDeTraspaso(estado, directo()).map(({ id }) => id), ['mm']);
+  const { movimientos: [m] } = clasificar(estado, sinpe(), { tipo: 'ahorro', ahorroId: 'efectivo' }, HOY);
+  assert.deepEqual([m.tipo, m.destinoId], ['traslado', 'efectivo']);
+  for (const ahorroId of ['colones', 'visa', 'mm', 'viejo', undefined]) assert.throws(() => clasificar(estado, sinpe(), { tipo: 'ahorro', ahorroId }, HOY), /Elige la cuenta/, ahorroId);
 });
 
 test('los dígitos desconocidos se preguntan una vez, no por cada movimiento', () => {

@@ -27,7 +27,7 @@ const TABLAS = new Map(Object.entries({
     campos: {
       nombre: TEXTO, clase: opcion('debito', 'credito', 'ahorro'), moneda: MONEDA, ultimos4: OBJETO, saldoInicial: ENTERO,
       fechaInicial: FECHA, diaCorte: DIA, diaPago: DIA, limite: OBJETO, deudaInicial: OBJETO, cuadrado: FECHA,
-      meta: OBJETO,
+      meta: OBJETO, tasaAnual: NUMERO, efectivo: SI_NO, vence: FECHA, terminado: FECHA,
     },
   },
   movimientos: {
@@ -41,7 +41,7 @@ const TABLAS = new Map(Object.entries({
       estado: opcion('ok', 'por_revisar', 'ignorado'), planId: ID, deudaId: ID, corte: FECHA, quincena: FECHA,
       asignacion: OBJETO, origen: opcion('manual', 'bac', 'uber', 'flex'), editado: SI_NO,
       ultimos4: TEXTO, ultimos4Destino: TEXTO, fijoId: ID, extra: SI_NO, interes: MONTO,
-      partes: OBJETO, devuelveId: ID,
+      partes: OBJETO, devuelveId: ID, directo: SI_NO,
     },
   },
   planes: {

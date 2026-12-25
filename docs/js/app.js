@@ -12,6 +12,7 @@ import { deudas } from './pantallas/deudas.js';
 import { dividir } from './pantallas/dividir.js';
 import { inicio } from './pantallas/inicio.js';
 import { editor, movimientos } from './pantallas/movimientos.js';
+import { objetivo } from './pantallas/objetivos.js';
 import { regla, reglas } from './pantallas/reglas.js';
 import { revisar } from './pantallas/revisar.js';
 import { tarjeta } from './pantallas/tarjeta.js';
@@ -25,7 +26,7 @@ let tocado = false;
 let anterior;
 
 const PESTANA = { tarjeta: 'deudas', analisis: 'inicio', ahorros: 'inicio', cierre: 'inicio' };
-const HOJAS = ['nuevo', 'editar', 'pagar', 'prestamo', 'fijo', 'categoria', 'dividir', 'regla', 'ahorro'];
+const HOJAS = ['nuevo', 'editar', 'pagar', 'prestamo', 'fijo', 'categoria', 'dividir', 'regla', 'ahorro', 'objetivo'];
 
 function entrar() {
   const quieto = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -50,6 +51,7 @@ const PANTALLAS = {
   revisar,
   ahorros,
   ahorro: moverAhorro,
+  objetivo,
   nuevo: (ctx, cuentaId, moneda, total, dia) => editor(ctx, cuentaId ? { cuentaId, moneda, total: Number(total), dia } : {}),
   editar: (ctx, id) => editor(ctx, { id }),
   pagar: (ctx, destinoId, moneda, total, dia) => editor(ctx, { destinoId, moneda, total: Number(total), dia }),

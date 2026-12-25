@@ -1,9 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { contraLimite, contraTope, efectoDeAbonar, gastoDelDia, ingresoDe, iconoDeCategoria, rangoDe, resumenDeCorreos, rotulo } from '../docs/js/pantallas/comunes.js';
+import { contraLimite, contraTope, efectoDeAbonar, gastoDelDia, ingresoDe, iconoDeCategoria, loQueMueve, rangoDe, resumenDeCorreos, rotulo } from '../docs/js/pantallas/comunes.js';
 import { sumarMeses } from '../docs/js/fechas.js';
 import { leerMonto } from '../docs/js/registro.js';
-import { comoTexto, dinero, momentoLocal } from '../docs/js/ui.js';
+import { comoTexto, dinero, elDia, momentoLocal } from '../docs/js/ui.js';
 
 test('un monto escrito en un campo se vuelve a leer igual', () => {
   assert.equal(comoTexto(1500000), '15.000');
@@ -80,7 +80,7 @@ test('cada movimiento se titula con lo más concreto que se sabe', () => {
   assert.equal(rotulo(estado, { tipo: 'gasto', cuentaId: 'bac' }).titulo, 'Gasto');
   assert.equal(rotulo(estado, { tipo: 'ajuste_menos', cuentaId: 'bac', descripcion: 'Ajuste sin explicar' }).detalle, 'Ajuste · BAC');
   assert.equal(rotulo(estado, { tipo: 'traslado', cuentaId: 'bac', destinoId: 'visa' }).titulo, 'Pago de Visa');
-  assert.equal(rotulo(estado, { tipo: 'traslado', cuentaId: 'visa', destinoId: 'bac' }).titulo, 'Traslado a BAC');
+  assert.equal(rotulo(estado, { tipo: 'traslado', cuentaId: 'visa', destinoId: 'bac' }).titulo, 'Traspaso a BAC');
   assert.equal(rotulo(estado, { ...base, estado: 'por_revisar' }).detalle, 'Transporte · Visa · por revisar');
 });
 
@@ -171,8 +171,23 @@ test('sin tipo de cambio, un total con dólares no se inventa', () => {
 test('lo que va y viene del ahorro se lee por su nombre, y dice si se anotó solo', () => {
   const estado = { cuentas: [{ id: 'bac', nombre: 'BAC', clase: 'debito' }, { id: 'multi', nombre: 'Multimoney', clase: 'ahorro' }], categorias: [] };
   const ver = (m) => rotulo(estado, { tipo: 'traslado', monto: 100, moneda: 'CRC', estado: 'ok', ...m });
-  assert.deepEqual(ver({ id: 'fijo-a-2026-12-31', cuentaId: 'bac', destinoId: 'multi' }), { titulo: 'Ahorro en Multimoney', detalle: 'BAC · anotado solo', icono: 'piggy-bank', color: 'verde' });
-  assert.deepEqual(ver({ id: 'x', cuentaId: 'multi', destinoId: 'bac' }), { titulo: 'Sacado de Multimoney', detalle: 'BAC', icono: 'piggy-bank', color: 'verde' });
+  assert.deepEqual(ver({ id: 'fijo-a-2026-12-31', cuentaId: 'bac', destinoId: 'multi' }), { titulo: 'Traspaso a Multimoney', detalle: 'BAC · anotado solo', icono: 'piggy-bank', color: 'verde' });
+  assert.deepEqual(ver({ id: 'x', cuentaId: 'multi', destinoId: 'bac' }), { titulo: 'Traspaso desde Multimoney', detalle: 'BAC', icono: 'piggy-bank', color: 'verde' });
+});
+
+test('en una cuenta se ve lo que salió y lo que entró; en la lista general, como siempre', () => {
+  const [bac, mm] = [{ id: 'usd', moneda: 'USD' }, { id: 'mm', moneda: 'USD' }];
+  const pase = { tipo: 'traslado', cuentaId: 'usd', destinoId: 'mm', monto: 5000, moneda: 'USD' };
+  assert.deepEqual([loQueMueve(pase, bac), loQueMueve(pase, mm), loQueMueve(pase)], [{ valor: '−$50', clase: '' }, { valor: '+$50', clase: 'entra' }, { valor: '$50', clase: '' }]);
+  const deColones = { ...pase, cuentaId: 'crc', monto: 2500000, moneda: 'CRC', montoDestino: 5000, monedaDestino: 'USD' };
+  assert.deepEqual([loQueMueve(deColones, { id: 'crc', moneda: 'CRC' }).valor, loQueMueve(deColones, mm).valor], ['−₡25.000', '+$50']);
+  assert.equal(loQueMueve({ tipo: 'gasto', cuentaId: 'crc', monto: 1000, moneda: 'USD', montoCuenta: 450000 }, { id: 'crc', moneda: 'CRC' }).valor, '−₡4.500');
+  assert.deepEqual(loQueMueve({ tipo: 'ingreso', cuentaId: 'usd', monto: 100, moneda: 'USD' }), { valor: '+$1', clase: 'entra' });
+});
+
+test('una transferencia a la cuenta no se llama igual que un SINPE Móvil', () => {
+  const ver = (tipo, directo) => rotulo(estado, { id: 'sinpe-1', tipo, cuentaId: 'bac', directo }).titulo;
+  assert.deepEqual([ver('gasto'), ver('gasto', true), ver('ingreso'), ver('ingreso', true)], ['SINPE enviado', 'Transferencia enviada', 'SINPE recibido', 'Transferencia recibida']);
 });
 
 test('el simulador dice cuánto antes terminas, cuánto queda y cuánto ahorras', () => {
@@ -198,4 +213,12 @@ test('el simulador dice cuánto antes terminas, cuánto queda y cuánto ahorras'
   const corto = { ...banco, cuota: 900000 };
   assert.deepEqual(ver(corto, 100000, 'mes'), [['Así no terminas de pagarlo', 'La cuota no alcanza para bajar la deuda. Revisa la cuota y el interés.', undefined]]);
   assert.deepEqual(ver(corto, 50000000, 'mes'), [['Terminas en 2 meses', 'En febrero de 2027. Solo con la cuota no terminas.', undefined]]);
+});
+
+test('una fecha dentro de una frase dice hoy, ayer o el día', () => {
+  assert.equal(elDia('2026-12-25', '2026-12-25'), 'hoy');
+  assert.equal(elDia('2026-12-24', '2026-12-25'), 'ayer');
+  assert.equal(elDia('2026-12-31', '2027-01-01'), 'ayer');
+  assert.match(elDia('2026-12-20', '2026-12-25'), /^el 20 dic/);
+  assert.match(elDia('2027-07-13', '2026-12-25'), /^el 13 jul.* 2027$/);
 });

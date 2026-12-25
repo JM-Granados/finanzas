@@ -32,9 +32,11 @@ export const momentoLocal = (iso) => new Intl.DateTimeFormat('es-CR', {
   day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', timeZone: 'America/Costa_Rica',
 }).format(new Date(iso));
 
-const conAnio = (dia, hoy) => (dia.slice(0, 4) === hoy.slice(0, 4) ? diaCercano(dia, hoy) : `${fecha(dia)} ${dia.slice(0, 4)}`);
+export const conAnio = (dia, hoy) => (dia.slice(0, 4) === hoy.slice(0, 4) ? diaCercano(dia, hoy) : `${fecha(dia)} ${dia.slice(0, 4)}`);
 
 export const diaCercano = (dia, hoy) => ({ [hoy]: 'Hoy', [sumarDias(hoy, -1)]: 'Ayer' })[dia] ?? fecha(dia);
+
+export const elDia = (dia, hoy) => (dia === hoy || dia === sumarDias(hoy, -1) ? diaCercano(dia, hoy).toLowerCase() : `el ${conAnio(dia, hoy)}`);
 
 export const insignia = (nombre, color = 'gris') => h('span', { class: `insignia ${color}` }, icono(nombre));
 

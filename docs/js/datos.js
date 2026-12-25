@@ -81,9 +81,13 @@ export async function cargar(almacen = almacenLocal) {
   return { ...estado, config: estado.config[0] ?? {} };
 }
 
+const CLASES = ['debito', 'efectivo', 'credito', 'ahorro'];
+const lugar = ({ clase, efectivo }) => CLASES.indexOf(efectivo ? 'efectivo' : clase);
+const enOrden = (a, b) => lugar(a) - lugar(b) || (a.moneda ?? '').localeCompare(b.moneda ?? '') || a.nombre.localeCompare(b.nombre, 'es');
+
 export function completar(guardado) {
   const tasaRef = tasaDeFlex(guardado.movimientos) ?? guardado.config.tasaRef;
-  return { ...guardado, guardado, config: { feriados: FERIADOS, ...guardado.config, ...(tasaRef && { tasaRef }) } };
+  return { ...guardado, guardado, cuentas: guardado.cuentas.toSorted(enOrden), config: { feriados: FERIADOS, ...guardado.config, ...(tasaRef && { tasaRef }) } };
 }
 
 export async function guardarLocal(cambios, almacen = almacenLocal) {

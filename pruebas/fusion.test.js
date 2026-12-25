@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { categoriasDe, reglasIniciales } from '../docs/js/registro.js';
 import { resumen } from '../docs/js/motor.js';
 import { cargarServidor } from './cargar.js';
-import { compra, debitada, flex, sinpeTiempoReal, uber } from './correos-falsos.js';
+import { acreditada, compra, debitada, flex, sinpeTiempoReal, uber } from './correos-falsos.js';
 
 const s = cargarServidor(['api.js', 'hoja.js', 'correos.js', 'parsers.js', 'fusion.js']);
 
@@ -277,6 +277,126 @@ test('un segundo Flex igual no se queda sin su aviso', () => {
   const primero = fusionar([cambio, aviso]);
   const todos = fusionar([...primero, { ...aviso, id: 'sinpe-b', fecha: '2026-03-10T17:00' }, { ...cambio, id: 'flex-2', fecha: '2026-03-10T17:01' }]);
   assert.deepEqual(todos.map(({ estado }) => estado), ['ok', 'ignorado', 'ignorado', 'ok']);
+});
+
+const MULTIMONEY = { id: 'mm', nombre: 'Multimoney', clase: 'ahorro', moneda: 'USD', saldoInicial: 0, fechaInicial: '2026-01-01T00:00' };
+const CON_MULTIMONEY = [...CUENTAS, MULTIMONEY];
+const DESPUES = '2026-03-10T16:58';
+const debito = (extra) => ({ ...leer(debitada()), ...extra });
+const decidido = (extra) => debito({ id: 'sinpe-antes', fecha: '2026-02-10T09:00', estado: 'ok', editado: true, tipo: 'traslado', cuentaId: 'dolares', destinoId: 'mm', ...extra });
+const ultimo = (lista, opciones) => ver(fusionar(lista, { cuentas: CON_MULTIMONEY, ...opciones }).at(-1), 'tipo', 'cuentaId', 'destinoId', 'estado');
+const PREGUNTA = ['gasto', 'dolares', undefined, 'por_revisar'];
+const SOLO = ['traslado', 'dolares', 'mm', 'ok'];
+
+test('un débito directo espera media hora por si llega Flex, y la primera vez pregunta', () => {
+  assert.equal(ultimo([debito()], { ahora: '2026-03-10T16:57' })[3], 'ignorado');
+  assert.deepEqual(ultimo([debito()], { ahora: DESPUES }), PREGUNTA);
+  const esperando = fusionar([debito()], { cuentas: CON_MULTIMONEY, ahora: '2026-03-10T16:30' });
+  assert.deepEqual(ultimo(esperando, { ahora: DESPUES }), PREGUNTA);
+  assert.equal(una(leer(acreditada()), { ahora: '2026-03-10T14:09' }).estado, 'por_revisar', 'lo que entra no espera');
+  for (const extra of [{ editado: true }, { borrado: true }]) assert.equal(una(debito({ estado: 'ignorado', ...extra }), { ahora: DESPUES }).estado, 'ignorado', 'lo que tocaste no vuelve');
+});
+
+test('después de decir que sí una vez, el siguiente débito directo entra solo como traspaso', () => {
+  assert.deepEqual(ultimo([decidido(), debito()]), SOLO);
+  assert.equal(ultimo([decidido(), debito()], { ahora: '2026-03-10T16:57' })[3], 'ignorado');
+  const automatico = decidido();
+  delete automatico.editado;
+  assert.deepEqual(ultimo([automatico, debito()]), SOLO);
+});
+
+test('si corregiste o borraste el último, el siguiente vuelve a preguntar', () => {
+  const viejo = decidido({ id: 'sinpe-viejo', fecha: '2026-01-10T09:00' });
+  assert.deepEqual(ultimo([viejo, decidido({ tipo: 'gasto', categoriaId: 'compras', destinoId: undefined }), debito()]), PREGUNTA);
+  assert.deepEqual(ultimo([viejo, decidido({ borrado: true }), debito()]), PREGUNTA);
+  assert.deepEqual(ultimo([viejo, decidido({ borrado: true, editado: undefined, estado: 'por_revisar', tipo: 'gasto', destinoId: undefined }), debito()]), PREGUNTA);
+  assert.deepEqual(ultimo([decidido({ tipo: 'gasto', destinoId: undefined }), viejo, debito()]), PREGUNTA, 'cuenta la fecha, no el orden de la hoja');
+  assert.deepEqual(ultimo([viejo, decidido({ tipo: 'gasto', destinoId: undefined, estado: 'por_revisar' }), debito()]), PREGUNTA);
+  assert.deepEqual(ultimo([viejo, decidido({ estado: 'ignorado', editado: undefined, tipo: 'gasto', destinoId: undefined }), debito()]), SOLO, 'uno que era de Flex no cuenta');
+  assert.deepEqual(ultimo([viejo, decidido({ moneda: 'CRC', cuentaId: 'colones', tipo: 'gasto', destinoId: undefined }), debito()]), SOLO, 'otra moneda no cuenta');
+});
+
+test('sin una sola cuenta posible siempre pregunta', () => {
+  assert.deepEqual(ultimo([decidido(), debito()], { cuentas: CUENTAS }), PREGUNTA);
+  assert.deepEqual(ultimo([decidido(), debito()], { cuentas: [...CON_MULTIMONEY, { ...MULTIMONEY, id: 'otra' }] }), PREGUNTA);
+  assert.deepEqual(ultimo([decidido(), debito()], { cuentas: [...CON_MULTIMONEY, { ...MULTIMONEY, id: 'objetivo', vence: '2026-12-01' }] }), SOLO, 'un objetivo del BAC no recibe transferencias');
+  assert.deepEqual(ultimo([decidido(), debito()], { cuentas: [...CON_MULTIMONEY, { ...MULTIMONEY, id: 'cerrada', terminado: '2026-02-01' }] }), SOLO);
+  assert.deepEqual(ultimo([decidido({ destinoId: 'cerrada' }), debito()], { cuentas: [...CON_MULTIMONEY, { ...MULTIMONEY, id: 'cerrada', terminado: '2026-02-01' }] }), PREGUNTA);
+  assert.deepEqual(ultimo([decidido(), debito()], { cuentas: [...CON_MULTIMONEY, { ...MULTIMONEY, id: 'colones-mm', moneda: 'CRC' }] }), SOLO);
+  assert.deepEqual(ultimo([decidido(), debito({ ultimos4: '9999' })]), ['gasto', undefined, undefined, 'por_revisar']);
+});
+
+test('un débito con Flex nunca queda también como traspaso, aunque Flex llegue después', () => {
+  const cambio = leer(flex());
+  const estados = (lista) => lista.map(({ estado }) => estado);
+  const opciones = { cuentas: CON_MULTIMONEY };
+  assert.deepEqual(estados(fusionar([decidido(), debito(), cambio], opciones)), ['ok', 'ignorado', 'ok']);
+  const solo = fusionar([decidido(), debito()], opciones);
+  assert.deepEqual(estados(solo), ['ok', 'ok']);
+  assert.deepEqual(estados(fusionar([...solo, cambio], opciones)), ['ok', 'ignorado', 'ok']);
+  const tuyo = solo.map((m) => ({ ...m, editado: true }));
+  assert.deepEqual(estados(fusionar([...tuyo, cambio], opciones)), ['ok', 'ok', 'ok'], 'lo que tú confirmaste no se toca');
+  assert.deepEqual(estados(fusionar([debito({ id: 'sinpe-otro', borrado: true, estado: 'por_revisar' }), debito(), cambio], opciones)), ['por_revisar', 'ignorado', 'ok'], 'uno que borraste no toma el lugar del otro');
+  const borrado = fusionar([debito(), cambio], opciones).map((m) => (m.origen === 'flex' ? { ...m, borrado: true } : m));
+  assert.deepEqual(estados(fusionar(borrado, opciones)), ['ignorado', 'ok'], 'si borras el cambio, su débito no regresa');
+});
+
+test('lo que vuelve de Multimoney es un traspaso; lo que manda otra persona, no', () => {
+  const vuelve = (concepto, extra) => ({ ...leer(acreditada({ concepto })), moneda: 'USD', ultimos4: '4444', monto: 5000, ...extra });
+  const visto = (m, cuentas = CON_MULTIMONEY) => ver(una(m, { cuentas }), 'tipo', 'cuentaId', 'destinoId', 'estado');
+  assert.deepEqual(visto(vuelve('RETIRO MULTIMONEY')), ['traslado', 'mm', 'dolares', 'ok']);
+  assert.deepEqual(visto(vuelve('Inversion Vista Smart Dol')), ['traslado', 'mm', 'dolares', 'ok']);
+  const INGRESO = ['ingreso', 'dolares', undefined, 'por_revisar'];
+  assert.deepEqual(visto(vuelve('almuerzo')), INGRESO);
+  assert.deepEqual(visto(vuelve('smartphone')), INGRESO);
+  assert.deepEqual(visto(vuelve('multimoney', { directo: undefined })), INGRESO);
+  assert.deepEqual(visto(vuelve('multimoney'), CUENTAS), INGRESO);
+  assert.deepEqual(visto(vuelve('multimoney'), [CUENTAS[0], { ...MULTIMONEY, ultimos4: ['4444'] }]), ['ingreso', 'mm', undefined, 'por_revisar']);
+  assert.deepEqual(visto(vuelve('multimoney', { ultimos4: '9999' })), ['ingreso', undefined, undefined, 'por_revisar']);
+});
+
+test('sacar de Multimoney no cambia si el siguiente envío entra solo', () => {
+  const retiro = decidido({ id: 'sinpe-retiro', fecha: '2026-03-01T09:00', cuentaId: 'mm', destinoId: 'dolares' });
+  assert.deepEqual(ultimo([decidido(), retiro, debito()]), SOLO);
+});
+
+test('lo que sale de una cuenta tuya y entra igual en otra tuya es un solo traspaso', () => {
+  const cuentas = [...CUENTAS, { id: 'otra', clase: 'debito', moneda: 'CRC', ultimos4: ['7777'] }];
+  const llega = (extra) => entra('', { fecha: '2026-03-10T14:12', ultimos4: '7777', ...extra });
+  const vistos = (...lista) => fusionar(lista, { cuentas }).map((m) => ver(m, 'tipo', 'cuentaId', 'destinoId', 'estado'));
+  assert.deepEqual(vistos(sale(''), llega()), [['traslado', 'colones', 'otra', 'ok'], ['ingreso', 'otra', undefined, 'ignorado']]);
+  assert.deepEqual(vistos(sale(''), llega({ fecha: '2026-03-10T14:09' }))[0], ['traslado', 'colones', 'otra', 'ok']);
+  const SUELTO = ['gasto', 'colones', undefined, 'por_revisar'];
+  assert.deepEqual(vistos(sale(''), llega({ fecha: '2026-03-10T14:21' }))[0], SUELTO);
+  assert.deepEqual(vistos(sale(''), llega({ fecha: '2026-03-10T13:59' }))[0].slice(1), SUELTO.slice(1));
+  assert.deepEqual(vistos(sale(''), llega({ monto: 800001 }))[0], SUELTO);
+  assert.deepEqual(vistos(sale(''), llega({ ultimos4: '3333' }))[0], SUELTO);
+  assert.deepEqual(vistos(sale(''), llega({ moneda: 'USD', ultimos4: '4444' }))[0], SUELTO);
+  assert.deepEqual(vistos(sale(''), sale(''), llega()).map(([tipo]) => tipo), ['traslado', 'gasto', 'ingreso']);
+  assert.equal(vistos(sale('bus'), llega())[0][0], 'gasto');
+  assert.equal(vistos(sale(''), llega(), llega()).filter(([, , , estado]) => estado === 'ignorado').length, 1);
+});
+
+test('un débito directo nunca se propone como de paso', () => {
+  const recibido = entra('', { fecha: '2026-03-10T14:08', moneda: 'USD', monto: 5000, ultimos4: '4444' });
+  assert.deepEqual(fusionar([recibido, debito()]).map(({ tipo }) => tipo), ['ingreso', 'gasto']);
+});
+
+test('el efectivo nunca recibe un SINPE', () => {
+  const m = entra('almuerzo');
+  delete m.ultimos4;
+  const cuentas = [...CUENTAS, { id: 'efectivo', clase: 'debito', moneda: 'CRC', efectivo: true }];
+  assert.equal(una(m, { cuentas }).cuentaId, 'colones');
+  assert.equal(una(m, { cuentas: cuentas.slice(1) }).cuentaId, undefined);
+});
+
+test('una palabra puede llevar a cualquier cuenta tuya, menos a la misma de donde sale', () => {
+  const config = { palabras: { billetera: { accion: 'ahorro', destinoId: 'efectivo' }, colones: { accion: 'ahorro', destinoId: 'colones' }, vieja: { accion: 'ahorro', destinoId: 'cerrada' } } };
+  const cuentas = [...CUENTAS, { id: 'efectivo', clase: 'debito', moneda: 'CRC', efectivo: true }, { ...MULTI, id: 'cerrada', terminado: '2026-02-01' }];
+  const visto = (concepto) => ver(una(sale(concepto), { cuentas, config }), 'tipo', 'destinoId', 'estado');
+  assert.deepEqual(visto('billetera'), ['traslado', 'efectivo', 'ok']);
+  assert.deepEqual(visto('colones'), ['gasto', undefined, 'por_revisar']);
+  assert.deepEqual(visto('vieja'), ['gasto', undefined, 'por_revisar']);
 });
 
 test('de paso: entra y sale lo mismo con "mami"', () => {

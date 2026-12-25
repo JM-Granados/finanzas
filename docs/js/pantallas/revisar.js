@@ -8,10 +8,10 @@ import {
 import {
   accion, cabecera, campo, diaCercano, dinero, enlace, entrada, fichas, formulario, grupo, h, insignia, interruptor, momentoLocal, plegable, renglon, segmentos, subtitulo,
 } from '../ui.js';
-import { eleccionDeAhorro, eleccionDeCategoria, eleccionDeGasto, rotulo, signo } from './comunes.js';
+import { eleccionDeCategoria, eleccionDeCuenta, eleccionDeGasto, preguntaDeTraspaso, rotulo, signo } from './comunes.js';
 
-export const SALE = [['gasto', 'Gasto'], ['de_paso_salida', 'De paso'], ['presto', 'Presté'], ['abono_mio', 'Aboné'], ['ahorro', 'Ahorro']];
-const ENTRA = [['ingreso', 'Ingreso'], ['me_devuelven', 'Me devuelven'], ['de_paso_entrada', 'De paso'], ['me_prestan', 'Préstamo'], ['abono_recibido', 'Me abonan'], ['ahorro', 'De mi ahorro']];
+export const SALE = [['gasto', 'Gasto'], ['de_paso_salida', 'De paso'], ['presto', 'Presté'], ['abono_mio', 'Aboné'], ['ahorro', 'Traspaso']];
+const ENTRA = [['ingreso', 'Ingreso'], ['me_devuelven', 'Me devuelven'], ['de_paso_entrada', 'De paso'], ['me_prestan', 'Préstamo'], ['abono_recibido', 'Me abonan'], ['ahorro', 'Traspaso']];
 const PLAZOS = [['', 'No'], ['3', '3'], ['6', '6'], ['12', '12'], ['24', '24']];
 const DE_QUIEN = { presto: '¿A quién le prestaste?', me_prestan: '¿Quién te prestó?', abono_mio: '¿Cuál préstamo pagaste?', abono_recibido: '¿Quién te abonó?' };
 
@@ -57,7 +57,7 @@ export function revisar(ctx, id) {
 
 function preguntarCuenta({ estado }, { digitos, movimientos }, responder) {
   const nombres = [...new Set(movimientos.map((m) => rotulo(estado, { ...m, estado: 'ok' }).titulo))].slice(0, 3).join(', ');
-  const opciones = estado.cuentas.map((c) => [c.nombre, asignarDigitos(estado, digitos, c.id)]).filter(([, cambios]) => cambios.movimientos.length);
+  const opciones = estado.cuentas.filter(({ efectivo, terminado }) => !efectivo && !terminado).map((c) => [c.nombre, asignarDigitos(estado, digitos, c.id)]).filter(([, cambios]) => cambios.movimientos.length);
   return [
     subtitulo(`¿De qué cuenta es la terminación ${digitos}?`),
     grupo(
@@ -71,7 +71,7 @@ function preguntarCuenta({ estado }, { digitos, movimientos }, responder) {
   ];
 }
 
-function preguntar(ctx, { m, pregunta, otro, cuotas }, { fila, responder }) {
+function preguntar(ctx, { m, pregunta, otro, cuotas, posibles }, { fila, responder }) {
   const { estado, hoy } = ctx;
   const masOpciones = enlace('Más opciones', `#editar/${m.id}`);
   const entro = sugerirDivision(estado, m);
@@ -94,6 +94,16 @@ function preguntar(ctx, { m, pregunta, otro, cuotas }, { fila, responder }) {
       accion('Son dos compras', () => responder(responderRepetido(m, false)), 'principal'),
       accion('Me cobraron doble', () => responder(responderDoble(m))),
       h('p', { class: 'nota' }, 'Si fue doble, queda marcado para que lo reclames. Sigue contando hasta que el banco te lo devuelva.'),
+    ];
+  }
+  if (pregunta === 'traspaso') {
+    const pasar = ({ id }) => () => responder(clasificar(estado, m, { tipo: 'ahorro', ahorroId: id }, hoy));
+    return [
+      subtitulo(preguntaDeTraspaso(posibles)),
+      grupo(fila(m)),
+      posibles.length === 1 ? accion(`Sí, a ${posibles[0].nombre}`, pasar(posibles[0]), 'principal') : posibles.map((cuenta) => accion(cuenta.nombre, pasar(cuenta))),
+      accion('No, fue otra cosa', () => responder(responderRepetido(m, false))),
+      h('p', { class: 'nota' }, `Pasar plata entre tus cuentas no es un gasto.${posibles.length === 1 ? ' Si dices que sí, los próximos los anoto solo y te aviso.' : ''}`),
     ];
   }
   if (pregunta === 'completar') {
@@ -119,7 +129,7 @@ function preguntar(ctx, { m, pregunta, otro, cuotas }, { fila, responder }) {
 
   const categoria = eleccionDeCategoria(estado, m);
   const gasto = entra(m) && eleccionDeGasto(estado, m, esSinpe(m) ? 'Elige' : 'No está aquí', gastoParecido(estado, m));
-  const ahorro = eleccionDeAhorro(estado, m.moneda);
+  const ahorro = eleccionDeCuenta(estado, m);
   const tipoDe = ({ tipo = m.tipo, devuelveId }) => (!esSinpe(m) && devuelveId ? 'me_devuelven' : tipo);
   const form = formulario('Guardar', (datos) => responder(clasificar(estado, m, {
     ...datos, tipo: tipoDe(datos), cuotas: Number(datos.cuotas || 0), siempre: datos.siempre === 'on',

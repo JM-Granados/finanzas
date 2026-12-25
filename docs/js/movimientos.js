@@ -43,19 +43,21 @@ export function tasaDeFlex(movimientos) {
   return Math.round((colones / dolares) * 100) / 100;
 }
 
+export function ladosEn(cuenta, m) {
+  const cobrado = m.montoCuenta ? { monto: m.montoCuenta, moneda: cuenta.moneda } : { monto: m.monto, moneda: m.moneda };
+  return [
+    m.cuentaId === cuenta.id && { signo: SIGNO[m.tipo], ...cobrado },
+    m.tipo === 'traslado' && m.destinoId === cuenta.id && { signo: 1, monto: m.montoDestino || m.monto, moneda: m.monedaDestino || m.moneda },
+  ].filter(Boolean);
+}
+
 export function cambiosDe(cuenta, movimientos, hasta) {
   const cambios = [];
   for (const m of movimientos) {
     if (m.borrado || m.estado === 'ignorado') continue;
     if (m.fecha < cuenta.fechaInicial || m.fecha.slice(0, 10) > hasta) continue;
     if (!SIGNO[m.tipo]) throw new Error(`Tipo de movimiento desconocido: ${m.tipo}`);
-    if (m.cuentaId === cuenta.id) {
-      const cobrado = m.montoCuenta ? { monto: m.montoCuenta, moneda: cuenta.moneda } : { monto: m.monto, moneda: m.moneda };
-      cambios.push({ m, signo: SIGNO[m.tipo], ...cobrado });
-    }
-    if (m.tipo === 'traslado' && m.destinoId === cuenta.id) {
-      cambios.push({ m, signo: 1, monto: m.montoDestino || m.monto, moneda: m.monedaDestino || m.moneda });
-    }
+    cambios.push(...ladosEn(cuenta, m).map((lado) => ({ m, ...lado })));
   }
   return cambios;
 }

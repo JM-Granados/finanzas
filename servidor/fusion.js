@@ -36,6 +36,7 @@ function fusionar(movimientos, cuentas, deudas, config, ahora = horaLocal(new Da
     else if (m.origen === 'uber' && !previo.editado && !previo.borrado) porId.set(m.id, { ...previo, ...m });
   }
   buscarRecibosDeUber(porId, ahora);
+  esperarAFlex(porId, ahora);
   const contexto = {
     cuentas: cuentas.filter(({ borrado }) => !borrado),
     deudas: deudas.filter((deuda) => !deuda.borrado && deuda.clase !== 'preste' && saldoDe(deuda, porId) > 0),
@@ -43,9 +44,11 @@ function fusionar(movimientos, cuentas, deudas, config, ahora = horaLocal(new Da
     comercios: porNombre(COMERCIOS, config.reglasCategoria),
     tasa: tasaDeFlex(porId) || config.tasaRef,
     umbral: config.umbralTasaCero || UMBRAL_TASA_CERO,
+    directos: [...porId.values()].filter((m) => saleDirecto(m) && (m.borrado || m.editado || m.estado === 'ok')).sort(porFecha),
   };
   for (const m of porId.values()) if (estaPendiente(m)) porId.set(m.id, clasificar(m, contexto));
   ignorarAvisosDeFlex(porId);
+  unirPropias(porId);
   unirDePaso(porId);
   return [...porId.values()];
 }
@@ -67,6 +70,18 @@ function buscarRecibosDeUber(porId, ahora) {
   }
 }
 
+function saleDirecto({ directo, tipo }) {
+  return Boolean(directo) && !TIPOS_QUE_ENTRAN.includes(tipo);
+}
+
+function esperarAFlex(porId, ahora) {
+  for (const m of porId.values()) {
+    if (!saleDirecto(m) || m.editado || m.borrado || m.estado === 'ok') continue;
+    const estado = instante({ fecha: ahora }) - instante(m) < HORA / 2 ? 'ignorado' : 'por_revisar';
+    if (estado !== m.estado) porId.set(m.id, { ...m, estado });
+  }
+}
+
 function saldoDe({ id, saldo, fecha = '' }, porId) {
   return [...porId.values()]
     .filter((m) => m.deudaId === id && !estaPendiente(m) && !m.borrado && m.estado !== 'ignorado' && m.interes === undefined && m.fecha >= fecha)
@@ -81,12 +96,12 @@ function clasificar(movimiento, contexto) {
   const { cuentaId, destinoId, categoriaId, subtipoId, deudaId, ...m } = movimiento;
   const cuenta = cuentaPara(contexto.cuentas, m.ultimos4, m.moneda);
   const { listo, ...datos } = m.origen === 'flex' ? clasificarFlex(m, contexto)
-    : esSinpe(m) ? clasificarSinpe(m, contexto) : clasificarCompra(m, cuenta, contexto);
-  return { ...m, ...datos, ...(cuenta && { cuentaId: cuenta.id }), estado: cuenta && listo ? 'ok' : 'por_revisar' };
+    : esSinpe(m) ? clasificarSinpe(m, cuenta, contexto) : clasificarCompra(m, cuenta, contexto);
+  return { ...m, ...(cuenta && { cuentaId: cuenta.id }), ...datos, estado: cuenta && listo ? 'ok' : 'por_revisar' };
 }
 
 function cuentaPara(cuentas, ultimos4, moneda) {
-  const posibles = cuentas.filter((cuenta) => (cuenta.clase === 'debito' ? cuenta.moneda === moneda : ultimos4)
+  const posibles = cuentas.filter((cuenta) => !cuenta.efectivo && (cuenta.clase === 'debito' ? cuenta.moneda === moneda : ultimos4)
     && (!ultimos4 || (cuenta.ultimos4 || []).includes(ultimos4)));
   return posibles.length === 1 ? posibles[0] : null;
 }
@@ -110,7 +125,21 @@ function tasaDeFlex(porId) {
   return ultimo.moneda === 'USD' ? ultimo.montoDestino / ultimo.monto : ultimo.monto / ultimo.montoDestino;
 }
 
-function clasificarSinpe({ tipo, concepto, moneda }, { cuentas, palabras, deudas }) {
+function traspasoDirecto({ tipo, concepto, moneda, directo }, cuenta, { cuentas, directos }) {
+  const [candidata, ...otras] = cuentas.filter(({ clase, vence, terminado, moneda: suya }) => clase === 'ahorro' && !vence && !terminado && suya === moneda);
+  if (!directo || !cuenta || !candidata || otras.length || cuenta === candidata) return null;
+  if (TIPOS_QUE_ENTRAN.includes(tipo)) {
+    return / (multimoney|smart) /.test(` ${normalizar(concepto)} `) ? { tipo: 'traslado', cuentaId: candidata.id, destinoId: cuenta.id, listo: true } : null;
+  }
+  const ultimo = directos.filter((m) => m.moneda === moneda && m.cuentaId !== candidata.id).pop();
+  return ultimo && !ultimo.borrado && ultimo.destinoId === candidata.id ? { tipo: 'traslado', destinoId: candidata.id, listo: true } : null;
+}
+
+function clasificarSinpe(m, cuenta, contexto) {
+  const { tipo, concepto, moneda } = m;
+  const { cuentas, palabras, deudas } = contexto;
+  const directo = traspasoDirecto(m, cuenta, contexto);
+  if (directo) return directo;
   const texto = ` ${normalizar(concepto)} `;
   const sentido = TIPOS_QUE_ENTRAN.includes(tipo) ? 'entra' : 'sale';
   const base = { tipo: sentido === 'entra' ? 'ingreso' : 'gasto' };
@@ -119,8 +148,8 @@ function clasificarSinpe({ tipo, concepto, moneda }, { cuentas, palabras, deudas
   const regla = palabras.get(frase);
   if (regla.accion === 'gasto') return sentido === 'entra' ? base : { ...base, ...categoriaDe(regla), listo: true };
   if (regla.accion === 'ahorro') {
-    const ahorro = cuentas.find((cuenta) => cuenta.id === regla.destinoId && cuenta.moneda === moneda);
-    return sentido === 'sale' && ahorro ? { tipo: 'traslado', destinoId: ahorro.id, listo: true } : base;
+    const destino = cuentas.find((otra) => otra.id === regla.destinoId && otra !== cuenta && otra.moneda === moneda && !otra.terminado);
+    return sentido === 'sale' && destino ? { tipo: 'traslado', destinoId: destino.id, listo: true } : base;
   }
   const propuesta = { tipo: TIPO_POR_ACCION[regla.accion][sentido] };
   if (sentido === 'entra' || regla.accion === 'de_paso') return propuesta;
@@ -142,8 +171,8 @@ function deudaPara(deudas, texto) {
 
 function ignorarAvisosDeFlex(porId) {
   const todos = [...porId.values()];
-  const avisos = new Set(todos.filter((m) => esSinpe(m) && (estaPendiente(m) || (m.estado === 'ignorado' && !m.editado && !m.borrado))));
-  for (const cambio of todos.filter(({ origen, borrado }) => origen === 'flex' && !borrado).sort(porFecha)) {
+  const avisos = new Set(todos.filter((m) => esSinpe(m) && !m.editado && !m.borrado && (m.estado !== 'ok' || saleDirecto(m))));
+  for (const cambio of todos.filter(({ origen }) => origen === 'flex').sort(porFecha)) {
     for (const [entra, monto, moneda] of [[false, cambio.monto, cambio.moneda], [true, cambio.montoDestino, cambio.monedaDestino]]) {
       const iguales = [...avisos].filter((m) => TIPOS_QUE_ENTRAN.includes(m.tipo) === entra && m.monto === monto && m.moneda === moneda);
       const aviso = masCercano(iguales, (m) => Math.abs(instante(m) - instante(cambio)), 2 * HORA);
@@ -154,8 +183,21 @@ function ignorarAvisosDeFlex(porId) {
   }
 }
 
+function unirPropias(porId) {
+  const sueltos = [...porId.values()].filter((m) => esSinpe(m) && estaPendiente(m) && m.cuentaId);
+  const entradas = new Set(sueltos.filter(({ tipo }) => tipo === 'ingreso'));
+  for (const salida of sueltos.filter(({ tipo }) => tipo === 'gasto').sort(porFecha)) {
+    const iguales = [...entradas].filter((m) => m.monto === salida.monto && m.moneda === salida.moneda && m.cuentaId !== salida.cuentaId);
+    const entrada = masCercano(iguales, (m) => Math.abs(instante(salida) - instante(m)), HORA / 6);
+    if (!entrada) continue;
+    entradas.delete(entrada);
+    porId.set(entrada.id, { ...entrada, estado: 'ignorado' });
+    porId.set(salida.id, { ...salida, tipo: 'traslado', destinoId: entrada.cuentaId, estado: 'ok' });
+  }
+}
+
 function unirDePaso(porId) {
-  const sueltos = [...porId.values()].filter((m) => esSinpe(m) && estaPendiente(m) && !m.categoriaId);
+  const sueltos = [...porId.values()].filter((m) => esSinpe(m) && estaPendiente(m) && !m.categoriaId && !saleDirecto(m));
   const entradas = new Set(sueltos.filter(({ tipo }) => ['ingreso', 'de_paso_entrada'].includes(tipo)));
   const salidas = sueltos.filter(({ tipo }) => ['gasto', 'de_paso_salida'].includes(tipo)).sort(porFecha);
   const dicho = ({ tipo }) => tipo.startsWith('de_paso');

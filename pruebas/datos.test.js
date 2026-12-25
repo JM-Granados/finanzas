@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { cargar, guardarLocal, llamar, sincronizar, validarConexion } from '../docs/js/datos.js';
+import { cargar, completar, guardarLocal, llamar, sincronizar, validarConexion } from '../docs/js/datos.js';
 import { almacenFalso } from './almacen-falso.js';
 
 const conexion = { direccion: 'https://script.google.com/macros/s/ABC_def-1/exec', clave: 'b'.repeat(64) };
@@ -192,4 +192,17 @@ test('guarda cuándo se revisó el correo y no se cae con una tabla que no conoc
   await sincronizar({ almacen, enviar: async () => ({ revision: 1, correo: actualizado, cambios: { futura: [{ id: 'a', actualizado }], correos: [{ id: 'c', actualizado, resultado: 'visto' }] } }) });
   const estado = await cargar(almacen);
   assert.deepEqual([estado.correo, estado.correos.length], [actualizado, 1]);
+});
+
+test('las cuentas salen en orden: banco, efectivo, tarjetas y ahorros', () => {
+  const cuentas = [
+    { id: '1', nombre: 'Efectivo', clase: 'debito', efectivo: true, moneda: 'CRC' },
+    { id: '2', nombre: 'Multimoney', clase: 'ahorro', moneda: 'USD' },
+    { id: '3', nombre: 'Visa', clase: 'credito' },
+    { id: '4', nombre: 'Ahorro en dólares', clase: 'debito', moneda: 'USD' },
+    { id: '5', nombre: 'Amex', clase: 'credito' },
+    { id: '6', nombre: 'BAC colones', clase: 'debito', moneda: 'CRC' },
+  ];
+  assert.deepEqual(completar({ cuentas, movimientos: [], config: {} }).cuentas.map(({ nombre }) => nombre),
+    ['BAC colones', 'Ahorro en dólares', 'Efectivo', 'Amex', 'Visa', 'Multimoney']);
 });

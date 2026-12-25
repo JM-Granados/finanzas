@@ -16,6 +16,7 @@ export function cuadre(ctx) {
   if (!cuentas.length && !tarjetas.length) return [cabecera('Cuadre'), h('p', { class: 'nota' }, 'Agrega tu cuenta en Ajustes.')];
 
   return [cabecera('Cuadre'), h('p', { class: 'nota' }, 'Compara lo que dice la app con el saldo real de tu banco.'), avisosDeQuincena(ctx), cuentas.map((cuenta) => {
+    const { efectivo } = cuenta;
     const resultado = h('div', { role: 'status' });
     const marcar = (extra = {}) => guardar({ cuentas: [{ ...cuenta, cuadrado: hoy }], ...extra });
     return h('section', null,
@@ -24,22 +25,23 @@ export function cuadre(ctx) {
         const saldoReal = leerMonto(datos.saldo);
         const { diferencia, pistas } = cuadrar({ estado, cuentaId: cuenta.id, saldoReal, hoy });
         if (!diferencia) {
-          resultado.replaceChildren(grupo(renglon({ icono: 'check-circle', color: 'menta', titulo: 'Cuadra', detalle: 'La app y el banco dicen lo mismo' })),
+          resultado.replaceChildren(grupo(renglon({ icono: 'check-circle', color: 'menta', titulo: 'Cuadra', detalle: efectivo ? 'La app dice lo mismo que contaste' : 'La app y el banco dicen lo mismo' })),
             accion('Marcar como cuadrado', () => marcar(), 'principal'));
           return;
         }
         resultado.replaceChildren(
           grupo(
-            renglon({ icono: 'x-circle', color: 'rojo', titulo: 'No cuadra', detalle: diferencia > 0 ? 'El banco tiene de más' : 'El banco tiene de menos',
+            renglon({ icono: 'x-circle', color: 'rojo', titulo: 'No cuadra', detalle: `${efectivo ? 'Tienes' : 'El banco tiene'} de ${diferencia > 0 ? 'más' : 'menos'}`,
               valor: dinero(Math.abs(diferencia), cuenta.moneda), clase: 'mal' }),
-            pistas.map((p) => renglon({ icono: 'magnifying-glass', color: 'amarillo', titulo: 'Revisa esto', detalle: p.texto, href: p.movimientoId && `#editar/${p.movimientoId}` }))),
+            pistas.map((p) => renglon({ icono: 'magnifying-glass', color: 'amarillo', titulo: 'Revisa esto', detalle: p.texto, href: p.movimientoId && `#editar/${p.movimientoId}` })),
+            efectivo && diferencia < 0 && renglon({ icono: 'shopping-bag', color: 'rosa', titulo: 'Falta un gasto', detalle: 'Anota en qué se fue', href: `#nuevo/${cuenta.id}/${cuenta.moneda}/${-diferencia}/${hoy}` })),
           accion('Crear ajuste sin explicar', () => marcar({ movimientos: [{
             tipo: diferencia > 0 ? 'ajuste_mas' : 'ajuste_menos', monto: Math.abs(diferencia), moneda: cuenta.moneda,
             cuentaId: cuenta.id, fecha: momento(), estado: 'ok', origen: 'manual', descripcion: 'Ajuste sin explicar',
           }] })));
       }, grupo(
         renglon({ icono: 'wallet', color: 'menta', titulo: 'Según la app', valor: dinero(saldoBanco(cuenta, estado.movimientos, hoy), cuenta.moneda) }),
-        campo('Según el banco', monto('saldo', { required: true, placeholder: '0' }), { icono: 'bank', color: 'azul' }))),
+        campo(efectivo ? 'Lo que contaste' : 'Según el banco', monto('saldo', { required: true, placeholder: '0' }), { icono: efectivo ? 'coins' : 'bank', color: 'azul' }))),
       resultado);
   }), tarjetas.map((cuenta) => cuadreDeTarjeta(ctx, cuenta))];
 }

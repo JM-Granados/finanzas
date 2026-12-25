@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { aCentimos, aCRC, formato, repartir } from '../docs/js/dinero.js';
+import { aCentimos, aCRC, convertir, formato, repartir } from '../docs/js/dinero.js';
 
 test('lee montos sin perder céntimos', () => {
   assert.equal(aCentimos('292,678.99'), 29267899);
@@ -39,4 +39,10 @@ test('muestra los montos como se escriben en Costa Rica', () => {
   assert.equal(formato(4988, 'USD'), '$49,88');
   assert.equal(formato(5, 'CRC'), '₡0,05');
   assert.equal(formato(-150000000, 'CRC'), '-₡1.500.000,00');
+});
+
+test('convertir va en los dos sentidos y siempre da céntimos enteros', () => {
+  assert.equal(convertir(1000, 'USD', 'CRC', 442.75), 442750);
+  assert.equal(convertir(500000, 'CRC', 'USD', 442.75), 1129);
+  assert.equal(convertir(1000, 'USD', 'USD'), 1000);
 });

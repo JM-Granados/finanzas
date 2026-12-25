@@ -10,7 +10,7 @@ import {
   eleccionDeCategoria, eleccionDeGasto, filaDeMovimiento, gastoDelDia, ingresoDe, modoDePeriodo, nombreDePeriodo, nombreDeTipo, rotulo,
 } from './comunes.js';
 
-const TIPOS = [['gasto', 'Gasto'], ['ingreso', 'Ingreso'], ['traslado', 'Traslado'], ['de_paso', 'De paso']];
+const TIPOS = [['gasto', 'Gasto'], ['ingreso', 'Ingreso'], ['traslado', 'Traspaso'], ['de_paso', 'De paso']];
 const SENTIDOS = [['de_paso_entrada', 'Entra'], ['de_paso_salida', 'Sale']];
 
 const PAGINA = 100;
@@ -44,6 +44,7 @@ export function movimientos({ estado, hoy, pintar: repintar }, cuentaId) {
     const periodo = elegida('periodo') && periodos.find(({ id }) => id === vista.periodo);
     const [categoria] = elegida('categoria') ?? [];
     const [cuenta] = elegida('cuenta') ?? [];
+    const suya = estado.cuentas.find(({ id }) => id === cuenta);
     const filtrado = [periodo, categoria, cuenta].some(Boolean);
     const encontrados = estado.movimientos
       .filter((m) => {
@@ -72,7 +73,7 @@ export function movimientos({ estado, hoy, pintar: repintar }, cuentaId) {
         const gastado = gastoDelDia(estado, encontrados.filter((m) => m.fecha.startsWith(dia)), intereses, categoria);
         return [
           subtitulo(diaCercano(dia, hoy), gastado > 0 && h('span', null, dinero(gastado))),
-          grupo(delDia.flatMap((m) => (categoria ? enCategoria(m, categoria) : [m])).map((m) => filaDeMovimiento(estado, m))),
+          grupo(delDia.flatMap((m) => (categoria ? enCategoria(m, categoria) : [m])).map((m) => filaDeMovimiento(estado, m, suya))),
         ];
       }),
       faltan > 0 && accion(`Mostrar más (quedan ${faltan})`, () => cambiar({ limite: vista.limite + PAGINA })),
@@ -173,12 +174,12 @@ export function editor(ctx, { id, titulo, cuentaId, destinoId, moneda: monedaIni
   const m = previo ? { ...valoresDe(estado, previo), cuentaId: previo.cuentaId ?? deSusDigitos?.id } : {
     tipo: destinoId ? 'traslado' : tipo ?? 'gasto',
     cuentaId: cuentaId ?? (deDebito ? debito?.id : pagoAnterior?.cuentaId ?? (estado.cuentas.find((c) => c.id === localStorage.getItem('cuenta')) ?? estado.cuentas.find(({ clase }) => clase !== 'ahorro') ?? estado.cuentas[0]).id),
-    destinoId, moneda: monedaInicial ?? deuda?.moneda ?? fijo?.moneda ?? 'CRC', monto: total ?? fijo?.monto, fecha: dia ? `${dia}T12:00` : momento(),
+    destinoId, moneda: monedaInicial ?? deuda?.moneda ?? fijo?.moneda ?? 'CRC', monto: total ?? fijo?.monto, fecha: dia && dia !== hoy ? `${dia}T12:00` : momento(),
     deudaId, extra, descripcion: fijo?.nombre, categoriaId: pagoAnterior?.categoriaId, subtipoId: pagoAnterior?.subtipoId,
   };
   const dePaso = SENTIDOS.some(([valor]) => valor === m.tipo);
   const tipos = dePaso || TIPOS.some(([valor]) => valor === m.tipo) ? TIPOS : [...TIPOS, [m.tipo, nombreDeTipo(m.tipo)]];
-  const cuentas = estado.cuentas.map((c) => [c.id, c.nombre]);
+  const cuentas = estado.cuentas.filter(({ id: suya, terminado }) => !terminado || [m.cuentaId, m.destinoId].includes(suya)).map((c) => [c.id, c.nombre]);
 
   const sentido = segmentos('sentido', SENTIDOS, dePaso ? m.tipo : 'de_paso_entrada');
   const categoria = eleccionDeCategoria(estado, m);

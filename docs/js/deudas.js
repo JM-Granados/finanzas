@@ -104,12 +104,14 @@ export function cadaCuanto({ quincenal, cadaMeses }) {
   return { 1: 'cada mes', 12: 'cada año' }[cadaMeses] ?? `cada ${cadaMeses} meses`;
 }
 
-export function pagosPorVencer({ deudas = [], fijos = [], movimientos }, hoy, hasta) {
+export const siguePagandose = ({ proximo, destinoId }, cuentas = []) => !(proximo >= cuentas.find(({ id }) => id === destinoId)?.vence);
+
+export function pagosPorVencer({ cuentas, deudas = [], fijos = [], movimientos }, hoy, hasta) {
   const cuotas = deudas.filter(({ clase }) => clase !== 'preste')
     .flatMap((deuda) => verDeuda(deuda, movimientos, hoy, hasta).cuotas.map((cuota) => ({ ...cuota, moneda: deuda.moneda })));
   const deFijos = fijos.flatMap((fijo) => {
     const pagos = [];
-    for (let cada = fijo; cada.proximo <= hasta; cada = avanzar(cada)) pagos.push({ vence: cada.proximo, monto: fijo.monto, moneda: fijo.moneda });
+    for (let cada = fijo; cada.proximo <= hasta && siguePagandose(cada, cuentas); cada = avanzar(cada)) pagos.push({ vence: cada.proximo, monto: fijo.monto, moneda: fijo.moneda });
     return pagos;
   });
   return [...cuotas, ...deFijos];

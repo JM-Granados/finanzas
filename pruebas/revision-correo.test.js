@@ -214,6 +214,23 @@ test('los tres correos de un cambio en Flex dan un solo aviso', () => {
   assert.equal(tarde.apple.pedidos.length, 1, 'el aviso del banco que llega después se ignora y no suena');
 });
 
+const enCostaRica = (haceMinutos) => {
+  const [fecha, hora] = new Date(Date.now() - 6 * 60 * 60 * 1000 - haceMinutos * 60 * 1000).toISOString().split('T');
+  return `${fecha.split('-').reverse().join('/')} ${hora.slice(0, 5)}`;
+};
+
+test('un débito directo avisa cuando termina la espera, una sola vez', () => {
+  const s = conTelefono([debitada({ cuando: enCostaRica(5) })]);
+  s.contexto.revisarCorreo(RELOJ);
+  assert.deepEqual([s.movimientos()[0].estado, s.apple.pedidos.length], ['ignorado', 0]);
+  const [m] = s.movimientos();
+  s.pedir({ cambios: { movimientos: [{ ...m, fecha: '2026-03-10T09:00', actualizado: new Date(Date.parse(m.actualizado) + 1).toISOString() }] } });
+  s.contexto.revisarCorreo(RELOJ);
+  assert.deepEqual([s.movimientos()[0].estado, s.apple.pedidos.length], ['por_revisar', 1]);
+  s.contexto.revisarCorreo(RELOJ);
+  assert.equal(s.apple.pedidos.length, 1);
+});
+
 test('si la app pide leer los correos no avisa, porque ya la tienes abierta', () => {
   const s = conTelefono([compra()]);
   assert.deepEqual(s.pedir({ accion: 'revisarCorreo' }), { ok: true, nuevos: 1, quedan: false });
