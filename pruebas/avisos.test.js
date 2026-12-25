@@ -185,3 +185,19 @@ test('si ya no queda nada, lo dice', async () => {
   await avisar(registro, { almacen, enviar: async () => ({ revision: 2, cambios: {} }) });
   assert.deepEqual(visto.avisos, [{ titulo: 'Te aviso de noche solo si hace falta', body: undefined, data: 'inicio' }]);
 });
+
+test('si el cobro ya llegó por correo, de noche no dice que vence', async () => {
+  const { almacen } = await conMovimientoNuevo();
+  const hoy = ahora().slice(0, 10);
+  const actualizado = '2026-12-24T00:00:00.000Z';
+  const cobro = (extra) => ({ ...suelto('cobro'), tipo: 'gasto', comercio: 'SPOTIFY', monto: 350000, categoriaId: 'casa', estado: 'ok', fecha: `${hoy}T03:00`, actualizado, ...extra });
+  const fijos = [{ id: 'sp', nombre: 'Spotify', monto: 350000, moneda: 'CRC', dia: 5, cadaMeses: 1, proximo: hoy, actualizado }];
+  const titulo = async (movimientos) => {
+    const { registro, visto } = telefono();
+    await avisar(registro, { almacen, enviar: async () => ({ revision: 2, cambios: { fijos, movimientos } }) });
+    return visto.avisos[0].titulo;
+  };
+  const anterior = cobro({ id: 'anterior', fecha: `${sumarDias(hoy, -31)}T03:00`, fijoId: 'sp' });
+  assert.equal(await titulo([anterior]), 'Spotify vence hoy');
+  assert.equal(await titulo([anterior, cobro()]), 'Te aviso de noche solo si hace falta');
+});

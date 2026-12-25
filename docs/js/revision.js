@@ -10,7 +10,7 @@ const DOS_HORAS = 2 * 60 * 60 * 1000;
 const UMBRAL_TASA_CERO = 5000000;
 const ACCIONES = {
   gasto: 'gasto', de_paso_salida: 'de_paso', de_paso_entrada: 'de_paso',
-  presto: 'prestamo', me_prestan: 'prestamo', abono_mio: 'pago_prestamo', abono_recibido: 'pago_prestamo',
+  presto: 'prestamo', me_prestan: 'prestamo', abono_mio: 'pago_prestamo', abono_recibido: 'pago_prestamo', ahorro: 'ahorro',
 };
 
 export const esSinpe = ({ id }) => Boolean(id?.startsWith('sinpe-'));
@@ -19,6 +19,7 @@ const instante = ({ fecha }) => Date.parse(`${fecha}:00Z`);
 const dia = ({ fecha }) => Date.parse(fecha.slice(0, 10));
 const mismoMonto = (a, b) => a.monto === b.monto && a.moneda === b.moneda;
 const esDePaso = ({ tipo }) => tipo.startsWith('de_paso');
+const entraA = (cuentaId, m) => entra(m) || (m.tipo === 'traslado' && m.destinoId === cuentaId);
 const cuentaDe = ({ cuentas }, id) => cuentas.find((cuenta) => cuenta.id === id);
 
 export function correoAtrasado({ correo, sincronizado }) {
@@ -63,7 +64,7 @@ export function pendientes(estado) {
   const anotados = estado.movimientos.filter((m) => m.origen === 'manual' && m.cuentaId && m.estado !== 'ignorado' && !m.tipo.startsWith('ajuste'));
   const preguntar = (m) => {
     const igual = !m.editado && m.origen !== 'manual' && m.estado !== 'ignorado' && anotados.find((otro) => mismoMonto(m, otro)
-      && entra(m) === entra(otro) && Math.abs(dia(m) - dia(otro)) <= DIA);
+      && entra(m) === entraA(m.cuentaId, otro) && Math.abs(dia(m) - dia(otro)) <= DIA);
     if (igual) return { m, pregunta: 'repetido', otro: igual };
     const pendiente = m.estado === 'por_revisar';
     if (pendiente && (!m.cuentaId || m.tipo === 'traslado')) return { m, pregunta: 'completar' };
@@ -113,7 +114,7 @@ export function responderDePaso(m, otro, si) {
 
 export function sePuedeDividir(estado, m) {
   const cuenta = cuentaDe(estado, m.cuentaId);
-  return Boolean(cuenta) && !m.planId && ['gasto', 'ingreso', 'de_paso_salida', 'de_paso_entrada'].includes(m.tipo) && (cuenta.clase === 'debito' || !entra(m));
+  return Boolean(cuenta) && !m.planId && ['gasto', 'ingreso', 'de_paso_salida', 'de_paso_entrada'].includes(m.tipo) && (cuenta.clase !== 'credito' || !entra(m));
 }
 
 export function sugerirDivision({ movimientos }, m) {
@@ -175,19 +176,26 @@ export function responderPrestamo(estado, m, respuesta) {
 
 export const sePuedeRecordar = (m) => Boolean(!entra(m) && (m.comercio || (esSinpe(m) && m.concepto)));
 
-export function clasificar(estado, m, { tipo: elegido = m.tipo, categoriaId, subtipoId, devuelveId, cuotas, siempre }, hoy) {
+function exigirAhorro({ cuentas }, ahorroId) {
+  if (!cuentas.some(({ id, clase }) => id === ahorroId && clase === 'ahorro')) throw new Error('Elige el ahorro.');
+}
+
+export function clasificar(estado, m, { tipo: elegido = m.tipo, categoriaId, subtipoId, devuelveId, ahorroId, cuotas, siempre }, hoy) {
   const devuelve = elegido === 'me_devuelven';
+  const ahorra = elegido === 'ahorro';
   if (devuelve && !devuelveId) throw new Error('Elige el gasto que te devuelven.');
-  const tipo = devuelve ? 'ingreso' : elegido;
+  if (ahorra) exigirAhorro(estado, ahorroId);
+  const tipo = devuelve ? 'ingreso' : ahorra ? 'traslado' : elegido;
+  const lados = ahorra && (entra(m) ? { cuentaId: ahorroId, destinoId: m.cuentaId } : { destinoId: ahorroId });
   const conCategoria = !devuelve && ['gasto', 'ingreso'].includes(tipo);
   if (conCategoria && !categoriaId) throw new Error('Elige una categoría.');
   const categoria = conCategoria ? { categoriaId, ...(subtipoId && { subtipoId }) } : {};
   const resolver = (movimiento, extra) => movimientoDesde(estado, {
-    ...movimiento, categoriaId: undefined, subtipoId: undefined, devuelveId: devuelve ? devuelveId : undefined, tipo, ...categoria, ...extra,
+    ...movimiento, categoriaId: undefined, subtipoId: undefined, devuelveId: devuelve ? devuelveId : undefined, tipo, ...categoria, ...lados, ...extra,
   }, hoy);
   const cambios = resolver(m, { cuotas });
   if (!siempre || !sePuedeRecordar(m)) return cambios;
-  Object.assign(cambios, guardarRegla(estado, m.comercio ? 'reglasCategoria' : 'palabras', m.comercio ?? m.concepto, { tipo, ...categoria }));
+  Object.assign(cambios, guardarRegla(estado, m.comercio ? 'reglasCategoria' : 'palabras', m.comercio ?? m.concepto, { tipo: elegido, ahorroId, ...categoria }));
   if (m.comercio) {
     const iguales = pendientes(estado).filter((p) => p.m !== m && p.pregunta === 'clasificar' && !p.cuotas && p.m.comercio === m.comercio);
     cambios.movimientos.push(...iguales.flatMap((p) => resolver(p.m).movimientos));
@@ -197,10 +205,12 @@ export function clasificar(estado, m, { tipo: elegido = m.tipo, categoriaId, sub
 
 export const tipoDeRegla = ({ accion = 'gasto' }) => Object.keys(ACCIONES).find((tipo) => ACCIONES[tipo] === accion);
 
-export function guardarRegla({ config }, tabla, nombre, { tipo = 'gasto', categoriaId, subtipoId }) {
+export function guardarRegla(estado, tabla, nombre, { tipo = 'gasto', categoriaId, subtipoId, ahorroId }) {
+  const { config } = estado;
   if (tipo === 'gasto' && !categoriaId) throw new Error('Elige una categoría.');
+  if (tipo === 'ahorro') exigirAhorro(estado, ahorroId);
   const categoria = tipo === 'gasto' ? { categoriaId, ...(subtipoId && { subtipoId }) } : {};
-  const regla = tabla === 'palabras' ? { accion: ACCIONES[tipo], ...categoria } : categoria;
+  const regla = tabla === 'palabras' ? { accion: ACCIONES[tipo], ...categoria, ...(tipo === 'ahorro' && { destinoId: ahorroId }) } : categoria;
   return { config: [{ ...config, id: 'config', [tabla]: { ...config[tabla], [nombre]: regla } }] };
 }
 

@@ -8,10 +8,10 @@ import {
 import {
   accion, cabecera, campo, diaCercano, dinero, enlace, entrada, fichas, formulario, grupo, h, insignia, interruptor, momentoLocal, plegable, renglon, segmentos, subtitulo,
 } from '../ui.js';
-import { eleccionDeCategoria, eleccionDeGasto, rotulo, signo } from './comunes.js';
+import { eleccionDeAhorro, eleccionDeCategoria, eleccionDeGasto, rotulo, signo } from './comunes.js';
 
-export const SALE = [['gasto', 'Gasto'], ['de_paso_salida', 'De paso'], ['presto', 'Presté'], ['abono_mio', 'Aboné']];
-const ENTRA = [['ingreso', 'Ingreso'], ['me_devuelven', 'Me devuelven'], ['de_paso_entrada', 'De paso'], ['me_prestan', 'Préstamo'], ['abono_recibido', 'Me abonan']];
+export const SALE = [['gasto', 'Gasto'], ['de_paso_salida', 'De paso'], ['presto', 'Presté'], ['abono_mio', 'Aboné'], ['ahorro', 'Ahorro']];
+const ENTRA = [['ingreso', 'Ingreso'], ['me_devuelven', 'Me devuelven'], ['de_paso_entrada', 'De paso'], ['me_prestan', 'Préstamo'], ['abono_recibido', 'Me abonan'], ['ahorro', 'De mi ahorro']];
 const PLAZOS = [['', 'No'], ['3', '3'], ['6', '6'], ['12', '12'], ['24', '24']];
 const DE_QUIEN = { presto: '¿A quién le prestaste?', me_prestan: '¿Quién te prestó?', abono_mio: '¿Cuál préstamo pagaste?', abono_recibido: '¿Quién te abonó?' };
 
@@ -109,18 +109,21 @@ function preguntar(ctx, { m, pregunta, otro, cuotas }, { fila, responder }) {
 
   const categoria = eleccionDeCategoria(estado, m);
   const gasto = entra(m) && eleccionDeGasto(estado, m, esSinpe(m) ? 'Elige' : 'No está aquí', gastoParecido(estado, m));
+  const ahorro = eleccionDeAhorro(estado, m.moneda);
   const tipoDe = ({ tipo = m.tipo, devuelveId }) => (!esSinpe(m) && devuelveId ? 'me_devuelven' : tipo);
   const form = formulario('Guardar', (datos) => responder(clasificar(estado, m, {
     ...datos, tipo: tipoDe(datos), cuotas: Number(datos.cuotas || 0), siempre: datos.siempre === 'on',
   }, hoy)),
   esSinpe(m) && fichas('tipo', entra(m) ? ENTRA : SALE, m.tipo),
   gasto && gasto.nodo,
+  ahorro,
   categoria.nodo,
   cuotas && [h('p', { class: 'nota' }, '¿La pasaste a tasa cero? ¿A cuántas cuotas?'), segmentos('cuotas', PLAZOS, '')],
   sePuedeRecordar(m) && grupo(interruptor(`Siempre igual para ${m.comercio ?? `“${m.concepto}”`}`, 'siempre', Boolean(m.comercio))));
   const ajustar = () => {
     const tipo = tipoDe(Object.fromEntries(new FormData(form)));
     if (gasto) gasto.nodo.hidden = esSinpe(m) ? tipo !== 'me_devuelven' : !gasto.gastos.length;
+    ahorro.hidden = tipo !== 'ahorro';
     categoria.ajustar({ ...m, tipo });
   };
   form.addEventListener('change', ajustar);

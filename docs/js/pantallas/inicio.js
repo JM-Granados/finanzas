@@ -1,3 +1,4 @@
+import { ahorrosDe, totalAhorrado } from '../ahorros.js';
 import { porCategoria } from '../analisis.js';
 import { leerConexion } from '../datos.js';
 import { aCRC } from '../dinero.js';
@@ -10,6 +11,7 @@ import { cabecera, campo, cifra, dinero, fecha, ficha, formulario, grupo, h, ins
 import {
   avisosDeFijos, avisosDeQuincena, conBarra, contraTope, filaDeMovimiento, iconoDeCategoria, modoDePeriodo, rangoDe, resumenDeCorreos,
 } from './comunes.js';
+import { montos } from './tarjeta.js';
 
 const SVG = 'http://www.w3.org/2000/svg';
 
@@ -45,6 +47,14 @@ function gastosDelPeriodo({ estado, hoy }) {
       }),
       !categorias.length && renglon({ icono: 'plus', color: 'menta', titulo: 'Poner un presupuesto', detalle: 'Cuánto quieres gastar por quincena en cada cosa', href: '#categorias' })),
   ];
+}
+
+function filaDeAhorros({ estado, hoy }) {
+  const apartado = estado.apartados.some(({ estado: cual }) => cual === 'ahorro');
+  const donde = [...ahorrosDe(estado).map(({ nombre }) => nombre), apartado && 'apartado en tu banco'].filter(Boolean);
+  return renglon(donde.length
+    ? { icono: 'piggy-bank', color: 'verde', titulo: 'Ahorros', detalle: donde.join(', '), valor: montos(totalAhorrado(estado, hoy)), href: '#ahorros' }
+    : { icono: 'piggy-bank', color: 'verde', titulo: 'Anotar tus ahorros', detalle: 'Aparte de tu disponible, con meta y aportes', href: '#ahorros' });
 }
 
 export function inicio(ctx) {
@@ -84,6 +94,8 @@ export function inicio(ctx) {
     avisosDeFijos(ctx),
     grupo(renglon(resumenDeCorreos(estado, conectada))),
     gastosDelPeriodo(ctx),
+    subtitulo('Lo que guardas'),
+    grupo(filaDeAhorros(ctx)),
     ultimos.length > 0 && [
       subtitulo('Últimos movimientos', h('a', { href: '#movimientos' }, 'Ver todos')),
       grupo(ultimos.map((m) => filaDeMovimiento(estado, m))),
@@ -108,7 +120,7 @@ export function inicio(ctx) {
     }, grupo(
       campo('Monto', monto('monto', { required: true, placeholder: '0' })),
       campo('Moneda', selector('moneda', [['CRC', 'Colones'], ['USD', 'Dólares']])),
-      campo('Con', selector('cuentaId', estado.cuentas.map((c) => [c.id, c.nombre]))))),
+      campo('Con', selector('cuentaId', estado.cuentas.filter(({ clase }) => clase !== 'ahorro').map((c) => [c.id, c.nombre]))))),
     resultado,
   ];
 }

@@ -1,6 +1,8 @@
+import { automaticos } from './automaticos.js';
 import { renovarAvisos } from './avisos.js';
 import { cargar, completar, guardarLocal, leerConexion, llamar, sincronizar } from './datos.js';
 import { ahora } from './fechas.js';
+import { ahorros, moverAhorro } from './pantallas/ahorros.js';
 import { ajustes } from './pantallas/ajustes.js';
 import { analisis } from './pantallas/analisis.js';
 import { categoria, categorias } from './pantallas/categorias.js';
@@ -21,8 +23,8 @@ let estado;
 let tocado = false;
 let anterior;
 
-const PESTANA = { tarjeta: 'deudas', analisis: 'inicio' };
-const HOJAS = ['nuevo', 'editar', 'pagar', 'prestamo', 'fijo', 'categoria', 'dividir', 'regla'];
+const PESTANA = { tarjeta: 'deudas', analisis: 'inicio', ahorros: 'inicio' };
+const HOJAS = ['nuevo', 'editar', 'pagar', 'prestamo', 'fijo', 'categoria', 'dividir', 'regla', 'ahorro'];
 
 function entrar() {
   const quieto = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -44,6 +46,8 @@ const PANTALLAS = {
   regla,
   dividir,
   revisar,
+  ahorros,
+  ahorro: moverAhorro,
   nuevo: (ctx) => editor(ctx, {}),
   editar: (ctx, id) => editor(ctx, { id }),
   pagar: (ctx, destinoId, moneda, total) => editor(ctx, { destinoId, moneda, total: Number(total) }),
@@ -99,10 +103,30 @@ function repintar() {
   if (!tocado && ![...HOJAS, 'ajustes'].includes(ruta()[0])) pintar();
 }
 
+async function anotarAutomaticos() {
+  try {
+    const { cambios } = automaticos(estado, contexto().hoy);
+    if (!cambios.fijos.length) return false;
+    await guardarLocal(cambios);
+    await recargar();
+    return true;
+  } catch (error) {
+    console.error(error);
+    return false;
+  }
+}
+
 async function sincronizarAhora() {
-  if (!leerConexion()) return;
-  const resultado = await sincronizar();
+  if (!leerConexion()) {
+    if (await anotarAutomaticos()) repintar();
+    return;
+  }
+  let resultado = await sincronizar();
   await recargar();
+  if (!resultado.error && await anotarAutomaticos()) {
+    resultado = await sincronizar();
+    await recargar();
+  }
   estadoRed.classList.toggle('mal', Boolean(resultado.error));
   estadoRed.textContent = resultado.error
     ? `Sin sincronizar: ${resultado.error}`

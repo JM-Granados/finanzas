@@ -1,7 +1,8 @@
+import { ahorrosDe } from '../ahorros.js';
 import { gastosEn, ingresosEn } from '../analisis.js';
 import { quincenasPendientes } from '../cuadre.js';
 import { fijosPendientes, saltar, usarApartado } from '../deudas.js';
-import { costoDe, entra, gastoDevuelto } from '../movimientos.js';
+import { costoDe, entra, esAutomatico, gastoDevuelto } from '../movimientos.js';
 import { INGRESOS } from '../presupuesto.js';
 import { categoriasDe, pagarFijo, quincenaConfirmada } from '../registro.js';
 import { correoAtrasado, esSinpe, faltanPorRevisar, gastosParaDevolver } from '../revision.js';
@@ -9,6 +10,8 @@ import { accion, campo, dinero, enlace, fecha, fichas, grupo, h, momentoLocal, p
 
 const SIN_ICONO = ['tag', 'gris'];
 const DIVIDIDO = ['scissors', 'morado'];
+const AHORRO = ['piggy-bank', 'verde'];
+const HACIA = { credito: 'Pago de', ahorro: 'Ahorro en' };
 const POR_CATEGORIA = {
   transporte: ['car', 'azul'],
   comida: ['fork-knife', 'naranja'],
@@ -123,6 +126,12 @@ export function eleccionDeGasto(estado, m, vacio, elegido = m.devuelveId) {
   };
 }
 
+export function eleccionDeAhorro(estado, moneda, elegido) {
+  const cuentas = ahorrosDe(estado).filter((cuenta) => cuenta.moneda === moneda);
+  return cuentas.length ? grupo(campo('¿Cuál ahorro?', selector('ahorroId', cuentas.map(({ id, nombre }) => [id, nombre]), elegido)))
+    : h('div', null, h('p', { class: 'nota' }, `Primero agrega tu ahorro en ${moneda === 'CRC' ? 'colones' : 'dólares'}.`), enlace('Ir a Ahorros', '#ahorros'));
+}
+
 function divisionDe({ tipo, monto, moneda, partes }) {
   const tuyo = partes.reduce((total, parte) => total + (parte.tipo === tipo ? parte.monto : 0), 0);
   return `Dividido en ${partes.length}${tuyo < monto ? `, ${dinero(tuyo, moneda)} tuyos` : ''}`;
@@ -132,15 +141,16 @@ export function rotulo(estado, m) {
   const { cuentas, categorias, deudas = [], movimientos = [] } = estado;
   const cuenta = cuentas.find(({ id }) => id === m.cuentaId);
   const destino = m.tipo === 'traslado' && cuentas.find(({ id }) => id === m.destinoId);
+  const sacado = destino && cuenta?.clase === 'ahorro';
   const categoria = categoriasDe(categorias).find(({ id }) => id === m.categoriaId);
   const subtipo = categoria?.subtipos.find(({ id }) => id === m.subtipoId);
   const devuelto = gastoDevuelto(movimientos, m);
   const tipo = devuelto ? `Devolución de ${rotulo(estado, devuelto).titulo}`
-    : destino ? `${destino.clase === 'credito' ? 'Pago de' : 'Traslado a'} ${destino.nombre}` : nombreDe(m);
+    : sacado ? `Sacado de ${cuenta.nombre}` : destino ? `${HACIA[destino.clase] ?? 'Traslado a'} ${destino.nombre}` : nombreDe(m);
   const persona = deudas.find(({ id }) => id === m.deudaId)?.persona;
   const [titulo, ...resto] = new Set([persona, m.comercio, m.descripcion, subtipo?.nombre, categoria?.nombre ?? tipo].filter(Boolean));
-  const [icono, color] = m.partes ? DIVIDIDO : categoria ? iconoDeCategoria(categoria) : POR_TIPO[m.tipo]?.slice(1) ?? SIN_ICONO;
-  const detalle = [m.partes && divisionDe(m), ...resto.reverse(), cuenta?.nombre, m.estado === 'por_revisar' && 'por revisar', m.estado === 'ignorado' && 'ignorado'];
+  const [icono, color] = m.partes ? DIVIDIDO : categoria ? iconoDeCategoria(categoria) : sacado || destino?.clase === 'ahorro' ? AHORRO : POR_TIPO[m.tipo]?.slice(1) ?? SIN_ICONO;
+  const detalle = [m.partes && divisionDe(m), ...resto.reverse(), (sacado ? destino : cuenta)?.nombre, esAutomatico(m) && 'anotado solo', m.estado === 'por_revisar' && 'por revisar', m.estado === 'ignorado' && 'ignorado'];
   return { titulo, detalle: detalle.filter(Boolean).join(' · '), icono, color };
 }
 
@@ -205,14 +215,18 @@ export function opcionesDeSaltar({ guardar }, original) {
   ];
 }
 
+const cambioDePrecio = ({ monto, moneda }, posible) => posible && posible.monto !== monto
+  && `${posible.monto > monto ? 'subió' : 'bajó'} ${dinero(Math.abs(posible.monto - monto), moneda)}`;
+
 export const avisosDeFijos = (ctx) => fijosPendientes(ctx.estado.fijos, ctx.estado.movimientos, ctx.hoy).map(({ fijo, posible }) => grupo(
   renglon({
     icono: 'calendar-blank', color: 'azul', titulo: `¿Ya pagaste ${fijo.nombre}?`,
-    detalle: fijo.proximo === ctx.hoy ? 'Vence hoy' : `${fijo.proximo < ctx.hoy ? 'Vencía' : 'Vence'} el ${fecha(fijo.proximo)}`, valor: dinero(fijo.monto, fijo.moneda),
+    detalle: [fijo.proximo === ctx.hoy ? 'Vence hoy' : `${fijo.proximo < ctx.hoy ? 'Vencía' : 'Vence'} el ${fecha(fijo.proximo)}`, cambioDePrecio(fijo, posible)].filter(Boolean).join(' · '),
+    valor: dinero(fijo.monto, fijo.moneda),
   }),
   posible && filaDeMovimiento(ctx.estado, posible),
   posible
-    ? accion('Sí, fue este', () => ctx.guardar(pagarFijo(ctx.estado, fijo, posible)), 'principal')
+    ? accion('Sí, fue este', () => ctx.guardar(pagarFijo(ctx.estado, { ...fijo, monto: posible.monto }, posible)), 'principal')
     : enlace('Sí, anotarlo', `#fijo/${fijo.id}`, 'principal'),
   plegable({ titulo: posible ? 'No fue ese' : 'Esta vez no lo pago' },
     posible && enlace('Anotar otro pago', `#fijo/${fijo.id}`),

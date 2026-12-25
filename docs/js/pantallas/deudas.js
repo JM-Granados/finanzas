@@ -1,17 +1,19 @@
-import { enOrden, totales, usarApartado, verDeuda } from '../deudas.js';
+import { cadaCuanto, enOrden, totales, usarApartado, verDeuda } from '../deudas.js';
 import { aCRC } from '../dinero.js';
 import { sumarMeses } from '../fechas.js';
 import { deudaDesde, fijoDesde, prestamoPerdido } from '../registro.js';
 import { resumenTarjeta } from '../tarjeta.js';
 import {
-  accion, cabecera, campo, comoTexto, dinero, enlace, entrada, fecha, ficha, formulario, grupo, h, monto, plegable, renglon, selector, subtitulo,
+  accion, cabecera, campo, comoTexto, dinero, enlace, entrada, fecha, ficha, formulario, grupo, h, interruptor, monto, plegable, renglon, selector, subtitulo,
 } from '../ui.js';
 import { opcionesDeSaltar } from './comunes.js';
 import { montos } from './tarjeta.js';
 
 const MONEDAS = [['CRC', 'Colones'], ['USD', 'Dólares']];
 const CLASES = [['banco', 'Le debo a un banco'], ['me_prestaron', 'Le debo a una persona'], ['preste', 'Me deben']];
-const CADA = [['1', 'Cada mes'], ['2', 'Cada 2 meses'], ['3', 'Cada 3 meses'], ['6', 'Cada 6 meses'], ['12', 'Cada año']];
+export const CADA = [['1', 'Cada mes'], ['quincena', 'Cada quincena'], ['2', 'Cada 2 meses'], ['3', 'Cada 3 meses'], ['6', 'Cada 6 meses'], ['12', 'Cada año']];
+
+export const elegidoDeCada = (fijo) => fijo && (fijo.quincenal ? 'quincena' : String(fijo.cadaMeses));
 
 export function deudas(ctx) {
   const { estado, hoy } = ctx;
@@ -21,7 +23,7 @@ export function deudas(ctx) {
     .map((deuda) => ({ deuda, ...verDeuda(deuda, estado.movimientos, hoy, sumarMeses(hoy, 2, 31)) }))
     .filter(({ saldo }) => saldo !== 0)
     .sort((a, b) => a.deuda.persona.localeCompare(b.deuda.persona));
-  const apartados = estado.apartados.filter(({ estado: cual }) => ['activo', 'ahorro'].includes(cual));
+  const apartados = estado.apartados.filter(({ estado: cual }) => cual === 'activo');
 
   return [
     cabecera('Deudas'),
@@ -104,10 +106,14 @@ function formDeuda({ estado, hoy, momento, guardar }, deuda, saldo, cuota) {
 
 function filaDeFijo(ctx, fijo) {
   const { estado, guardar } = ctx;
+  const cuando = `${fecha(fijo.proximo)} · ${cadaCuanto(fijo)}`;
+  if (fijo.destinoId) {
+    return renglon({ icono: 'piggy-bank', color: 'verde', titulo: `Ahorro en ${fijo.nombre}`, valor: dinero(fijo.monto, fijo.moneda), detalle: cuando, href: '#ahorros' });
+  }
   const apartado = estado.apartados.some(({ fijoId, estado: cual }) => fijoId === fijo.id && cual === 'activo');
   return plegable({
     icono: 'calendar-blank', color: 'azul', titulo: fijo.nombre, valor: dinero(fijo.monto, fijo.moneda),
-    detalle: `${fecha(fijo.proximo)} · ${CADA.find(([meses]) => meses === String(fijo.cadaMeses))?.[1].toLowerCase() ?? `cada ${fijo.cadaMeses} meses`}`,
+    detalle: `${cuando}${fijo.automatico ? ' · se cobra solo' : ''}`,
   },
   enlace('Ya lo pagué', `#fijo/${fijo.id}`, 'principal'),
   apartado && enlace('Lo pagué con lo apartado', `#fijo/${fijo.id}/apartado`),
@@ -121,9 +127,11 @@ const formFijo = ({ guardar, hoy }, fijo) => formulario('Guardar', (datos) => gu
   campo('Monto', monto('monto', { value: comoTexto(fijo?.monto), required: true, placeholder: '0' })),
   campo('Moneda', selector('moneda', MONEDAS, fijo?.moneda)),
   campo('Próximo pago', entrada('proximo', { type: 'date', value: fijo?.proximo ?? '' }), { hoy }),
-  campo('Se paga', selector('cadaMeses', CADA, fijo && String(fijo.cadaMeses)))));
+  campo('Se paga', selector('cadaMeses', CADA, elegidoDeCada(fijo))),
+  interruptor('Se cobra solo', 'automatico', Boolean(fijo?.automatico)),
+  h('p', { class: 'nota renglon' }, 'Como Spotify o iCloud: no te lo recuerdo. Solo pregunto si el precio cambia o si no llega el cobro.')));
 
-function filaDeApartado({ guardar }, apartado) {
+export function filaDeApartado({ guardar }, apartado) {
   const activo = apartado.estado === 'activo';
   const pasar = (destino) => () => guardar({ apartados: [usarApartado(apartado, destino)] });
   return plegable({

@@ -7,6 +7,10 @@ const SIGNO = {
 
 export const entra = ({ tipo }) => SIGNO[tipo] > 0;
 
+export const idAutomatico = ({ id, proximo }) => `fijo-${id}-${proximo}`;
+
+export const esAutomatico = ({ id }) => Boolean(id?.startsWith('fijo-'));
+
 export function partesDe(m) {
   if (!m.partes) return [m];
   const { partes, categoriaId, subtipoId, montoCuenta, ...resto } = m;

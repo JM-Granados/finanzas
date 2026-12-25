@@ -1,6 +1,7 @@
+import { ahorroDe, ahorrosDe } from './ahorros.js';
 import { porCategoria } from './analisis.js';
 import { TABLAS } from './datos.js';
-import { enOrden, totales, verDeuda } from './deudas.js';
+import { cadaCuanto, enOrden, totales, verDeuda } from './deudas.js';
 import { formato } from './dinero.js';
 import { sumarMeses } from './fechas.js';
 import { resumen, saldoBanco } from './motor.js';
@@ -21,6 +22,7 @@ const GUIA = [
   'En el gasto por categoría, una compra a tasa cero cuenta solo por la cuota de ese mes.',
   'El tope es mi presupuesto de esta quincena, de un día de pago al siguiente. Las deudas y los pagos fijos no lo gastan, salvo los de una vez al mes.',
   'De paso es dinero que entra y sale sin ser mío: no es gasto ni ingreso.',
+  'Los ahorros son cuentas aparte: no cuentan en el banco ni en lo disponible, y pasar plata ahí no es un gasto.',
   'Una devolución baja el gasto que me devolvieron: no es ingreso. Un movimiento dividido sale en una fila por cada parte.',
   'Comprometido es lo que ya debo separar para la tarjeta y para los pagos que vencen antes de la próxima quincena.',
   'Sin riesgo es lo que puedo gastar contando las quincenas que faltan y lo que vence antes.',
@@ -108,9 +110,11 @@ export function resumenTexto(estado, hoy) {
     })),
     ...seccion('Cuentas', cuentas.filter(({ clase }) => clase === 'debito')
       .map((cuenta) => `${sinNumeros(cuenta.nombre)}: ${formato(saldoBanco(cuenta, movimientos, hoy), cuenta.moneda)}`)),
+    ...seccion('Ahorros', ahorrosDe(estado).map((cuenta) => `${sinNumeros(cuenta.nombre)}: ${formato(ahorroDe(estado, cuenta, hoy).saldo, cuenta.moneda)}${
+      cuenta.meta ? ` de una meta de ${formato(cuenta.meta.monto, cuenta.moneda)}${cuenta.meta.fecha ? ` para el ${cuenta.meta.fecha}` : ''}` : ''}`)),
     ...seccion('Tarjetas', cuentas.filter(({ clase }) => clase === 'credito').flatMap(deTarjeta)),
     ...seccion('Préstamos', deudas.flatMap(dePrestamo)),
-    ...seccion('Pagos fijos', enOrden(fijos).map((fijo) => `${sinNumeros(fijo.nombre)}: ${formato(fijo.monto, fijo.moneda)} el ${fijo.proximo}, cada ${fijo.cadaMeses === 1 ? 'mes' : `${fijo.cadaMeses} meses`}`)),
+    ...seccion('Pagos fijos', enOrden(fijos).map((fijo) => `${fijo.destinoId ? 'Ahorro en ' : ''}${sinNumeros(fijo.nombre)}: ${formato(fijo.monto, fijo.moneda)} el ${fijo.proximo}, ${cadaCuanto(fijo)}`)),
     ...seccion('Apartados', apartados.filter(({ estado: cual }) => ['activo', 'ahorro'].includes(cual))
       .map((a) => `${sinNumeros(a.nombre) || 'Apartado'}: ${formato(a.monto, a.moneda)}${a.estado === 'ahorro' ? ' en ahorro' : ''}`)),
     `Todos los movimientos, en CSV\n${aCSV(estado)}`,

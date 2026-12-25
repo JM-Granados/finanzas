@@ -2,6 +2,7 @@ import { avanzar, deudasPara, esPrestamo, movimientosDe, usarApartado, verDeuda 
 import { aCentimos, aCRC } from './dinero.js';
 import { corteDe, sumarMeses, venceDe } from './fechas.js';
 import { asignacionInicial, resumen } from './motor.js';
+import { esAutomatico } from './movimientos.js';
 
 const slug = (texto) => texto.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 
@@ -71,14 +72,14 @@ export function movimientoDesde(estado, datos, hoy) {
     exigir(destino && destino !== cuenta, 'Elige la cuenta de destino.');
     movimiento.destinoId = destinoId;
     movimiento.planId = planId;
-    if (moneda !== cuenta.moneda && cuenta.clase === 'debito') {
+    if (moneda !== cuenta.moneda && cuenta.clase !== 'credito') {
       exigir(montoCuenta > 0, `Escribe cuánto salió en ${cuenta.moneda}.`);
       Object.assign(movimiento, { monto: montoCuenta, moneda: cuenta.moneda, montoDestino: monto, monedaDestino: moneda });
-    } else if (destino.clase === 'debito' && destino.moneda !== moneda) {
+    } else if (destino.clase !== 'credito' && destino.moneda !== moneda) {
       exigir(montoCuenta > 0, `Escribe cuánto entró en ${destino.moneda}.`);
       Object.assign(movimiento, { montoDestino: montoCuenta, monedaDestino: destino.moneda });
     }
-  } else if (cuenta.clase === 'debito') {
+  } else if (cuenta.clase !== 'credito') {
     if (moneda !== cuenta.moneda) {
       exigir(montoCuenta > 0, `Escribe cuánto fue en ${cuenta.moneda}.`);
       movimiento.montoCuenta = montoCuenta;
@@ -122,7 +123,7 @@ export function borrarMovimiento({ movimientos, planes, fijos = [] }, id) {
   const cambios = { movimientos: [{ ...movimiento, borrado: true }] };
   const plan = movimiento.tipo === 'gasto' && planes.find((p) => p.id === movimiento.planId);
   if (plan) cambios.planes = [{ ...plan, borrado: true }];
-  const fijo = fijos.find((f) => f.id === movimiento.fijoId);
+  const fijo = !esAutomatico(movimiento) && fijos.find((f) => f.id === movimiento.fijoId);
   if (fijo) cambios.fijos = [avanzar(fijo, -1)];
   return cambios;
 }
@@ -150,6 +151,14 @@ export function cuentaDesde(datos, previa, momento) {
   if (datos.ultimos4 !== undefined) base.ultimos4 = leerDigitos(datos.ultimos4);
   if (datos.clase === 'debito') {
     return { ...base, moneda: datos.moneda, saldoInicial: leerMonto(datos.saldo) };
+  }
+  if (datos.clase === 'ahorro') {
+    const { meta, ...ahorro } = base;
+    const monto = opcional(datos.meta);
+    return {
+      ...ahorro, moneda: previa?.moneda ?? datos.moneda, saldoInicial: previa?.saldoInicial ?? leerMonto(datos.saldo),
+      ...(monto && { meta: sinVacios({ monto, fecha: datos.metaFecha }) }),
+    };
   }
   const diaCorte = Number(datos.diaCorte);
   const diaPago = Number(datos.diaPago);
@@ -225,12 +234,16 @@ export function prestamoPerdido({ id, moneda }, monto, momento) {
 export function fijoDesde(datos, previo) {
   const nombre = datos.nombre.trim();
   const monto = leerMonto(datos.monto);
-  const { moneda, proximo } = datos;
+  const { moneda, proximo, cuentaId, destinoId } = datos;
+  const quincenal = datos.cadaMeses === 'quincena' || undefined;
   exigir(nombre, 'Escribe el nombre.');
   exigir(monto > 0, 'Escribe un monto mayor que cero.');
   exigir(proximo, 'Elige la fecha del próximo pago.');
   const dia = proximo === previo?.proximo ? previo.dia : Number(proximo.slice(8));
-  return { id: previo?.id ?? crypto.randomUUID(), nombre, monto, moneda, dia, cadaMeses: Number(datos.cadaMeses), proximo };
+  return sinVacios({
+    id: previo?.id ?? crypto.randomUUID(), nombre, monto, moneda, dia, cadaMeses: quincenal ? 1 : Number(datos.cadaMeses), quincenal, proximo,
+    automatico: datos.automatico ? true : undefined, cuentaId, destinoId,
+  });
 }
 
 export function pagarFijo({ apartados }, fijo, movimiento, conApartado) {

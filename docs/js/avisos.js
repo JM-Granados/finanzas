@@ -1,4 +1,5 @@
 import { almacenLocal } from './almacen.js';
+import { automaticos } from './automaticos.js';
 import { quincenasPendientes } from './cuadre.js';
 import { cargar, completar, leerConexion, llamar, sincronizar } from './datos.js';
 import { verDeuda } from './deudas.js';
@@ -25,7 +26,7 @@ function asuntosConFecha(estado, hoy) {
     .map(({ vence }) => ({ nombre: `Pago de ${cuenta.nombre}`, vence })));
   const cuotas = deudas.filter(({ clase }) => clase !== 'preste').flatMap((deuda) => verDeuda(deuda, movimientos, hoy, sumarDias(hoy, ANTES))
     .cuotas.map(({ vence }) => ({ nombre: `Cuota de ${deuda.persona}`, vence })));
-  const pagos = [...tarjetas, ...cuotas, ...fijos.map(({ nombre, proximo }) => ({ nombre, vence: proximo }))]
+  const pagos = [...tarjetas, ...cuotas, ...fijos.filter(({ automatico, destinoId }) => !automatico && !destinoId).map(({ nombre, proximo }) => ({ nombre, vence: proximo }))]
     .map((pago) => ({ ...pago, dias: diasHasta(hoy, pago.vence) }))
     .filter(({ dias }) => dias <= ANTES && dias >= -DESPUES)
     .sort((a, b) => a.dias - b.dias)
@@ -86,7 +87,7 @@ export async function avisar(registro, { almacen = almacenLocal, enviar = llamar
       sincronizar({ almacen, enviar: (datos) => enviar('sincronizar', datos, conexion) }),
       new Promise((resolver) => { setTimeout(resolver, espera, { error: 'tarde' }); }),
     ]);
-    estado = completar(await cargar(almacen));
+    ({ estado } = automaticos(completar(await cargar(almacen)), hoy));
     aviso = avisoDe(estado, hoy) ?? (error ? SIN_DETALLES : TODO_AL_DIA);
   } catch (error) {
     console.error(error);

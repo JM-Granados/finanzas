@@ -151,3 +151,10 @@ test('sin tipo de cambio, un total con dólares no se inventa', () => {
   assert.equal(ingresoDe(estado, [m]), 50000);
   assert.equal(ingresoDe(estado, [m], 'comida'), 0);
 });
+
+test('lo que va y viene del ahorro se lee por su nombre, y dice si se anotó solo', () => {
+  const estado = { cuentas: [{ id: 'bac', nombre: 'BAC', clase: 'debito' }, { id: 'multi', nombre: 'Multimoney', clase: 'ahorro' }], categorias: [] };
+  const ver = (m) => rotulo(estado, { tipo: 'traslado', monto: 100, moneda: 'CRC', estado: 'ok', ...m });
+  assert.deepEqual(ver({ id: 'fijo-a-2026-12-31', cuentaId: 'bac', destinoId: 'multi' }), { titulo: 'Ahorro en Multimoney', detalle: 'BAC · anotado solo', icono: 'piggy-bank', color: 'verde' });
+  assert.deepEqual(ver({ id: 'x', cuentaId: 'multi', destinoId: 'bac' }), { titulo: 'Sacado de Multimoney', detalle: 'BAC', icono: 'piggy-bank', color: 'verde' });
+});

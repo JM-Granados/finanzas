@@ -18,11 +18,12 @@ export function ajustes(ctx) {
     cabeceraHoja('Ajustes', volver, { icono: 'caret-left', texto: 'Volver' }),
     subtitulo('Cuentas y tarjetas'),
     grupo(
-      estado.cuentas.map((c) => plegable({
+      estado.cuentas.filter(({ clase }) => clase !== 'ahorro').map((c) => plegable({
         icono: c.clase === 'credito' ? 'credit-card' : 'bank', color: c.clase === 'credito' ? 'azul' : 'menta',
         titulo: c.nombre, detalle: c.clase === 'credito' ? 'Tarjeta de crédito' : 'Cuenta de débito',
       }, formCuenta(ctx, c))),
-      plegable(agregar('Agregar cuenta o tarjeta'), formCuenta(ctx))),
+      plegable(agregar('Agregar cuenta o tarjeta'), formCuenta(ctx)),
+      renglon({ icono: 'piggy-bank', color: 'verde', titulo: 'Ahorros', detalle: 'Cuentas aparte de tu disponible', href: '#ahorros' })),
     (tarjetas.length > 0 || estado.planes.length > 0) && subtitulo('Compras a tasa cero'),
     (tarjetas.length > 0 || estado.planes.length > 0) && grupo(
       estado.planes.map((p) => plegable({
@@ -164,7 +165,7 @@ function formCuenta({ estado, momento, guardar, pintar }, c) {
   });
   const ver = () => { credito.hidden = clase.value !== 'credito'; debito.hidden = clase.value === 'credito'; };
   ver();
-  const usada = c && estado.movimientos.some((m) => m.cuentaId === c.id || m.destinoId === c.id);
+  const usada = c && [...estado.movimientos, ...estado.fijos].some((m) => m.cuentaId === c.id || m.destinoId === c.id);
 
   return [formulario('Guardar', async (datos) => {
     await guardar({ cuentas: [cuentaDesde({ ...datos, clase: clase.value }, c, momento())] });

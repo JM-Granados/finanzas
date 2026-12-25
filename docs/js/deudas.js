@@ -6,6 +6,8 @@ const EFECTO = { presto: 1, me_prestan: 1, abono_mio: -1, abono_recibido: -1, ga
 const CLASES = { presto: ['preste'], abono_recibido: ['preste'], me_prestan: ['me_prestaron'], abono_mio: ['me_prestaron', 'banco'] };
 const DESTINOS = { pago: 'usado', ahorro: 'ahorro', liberar: 'liberado' };
 const DIAS_POR_MES = 365.25 / 12;
+const DIAS_ANTES = 15;
+const DIAS_DE_GRACIA = 3;
 
 const cuenta = ({ estado, borrado }) => estado !== 'ignorado' && !borrado;
 const sumar = (lista, valor) => lista.reduce((total, objeto) => total + valor(objeto), 0);
@@ -88,7 +90,19 @@ export function totales({ cuentas, movimientos, planes, deudas, config: { tasaRe
   };
 }
 
-export const avanzar = (fijo, veces = 1) => ({ ...fijo, proximo: sumarMeses(fijo.proximo, veces * (fijo.cadaMeses || 1), fijo.dia) });
+function avanzarQuincenas(fecha, veces) {
+  const mitades = Number(fecha.slice(8)) > 15 ? veces + 1 : veces;
+  return sumarMeses(fecha, Math.floor(mitades / 2), mitades % 2 ? 31 : 15);
+}
+
+export const avanzar = (fijo, veces = 1) => ({
+  ...fijo, proximo: fijo.quincenal ? avanzarQuincenas(fijo.proximo, veces) : sumarMeses(fijo.proximo, veces * (fijo.cadaMeses || 1), fijo.dia),
+});
+
+export function cadaCuanto({ quincenal, cadaMeses }) {
+  if (quincenal) return 'cada quincena';
+  return { 1: 'cada mes', 12: 'cada año' }[cadaMeses] ?? `cada ${cadaMeses} meses`;
+}
 
 export function pagosPorVencer({ deudas = [], fijos = [], movimientos }, hoy, hasta) {
   const cuotas = deudas.filter(({ clase }) => clase !== 'preste')
@@ -103,12 +117,26 @@ export function pagosPorVencer({ deudas = [], fijos = [], movimientos }, hoy, ha
 
 export const enOrden = (fijos) => fijos.toSorted((a, b) => a.proximo.localeCompare(b.proximo) || a.nombre.localeCompare(b.nombre));
 
+export const ultimoCobro = (fijo, movimientos) => movimientos.filter((m) => m.fijoId === fijo.id && m.comercio)
+  .sort((a, b) => b.fecha.localeCompare(a.fecha))[0];
+
+export function cobrosPosibles(fijo, movimientos, hoy) {
+  const comercio = ultimoCobro(fijo, movimientos)?.comercio;
+  return movimientos
+    .filter((m) => m.tipo === 'gasto' && cuenta(m) && !m.fijoId && m.moneda === fijo.moneda
+      && m.fecha.slice(0, 10) >= sumarDias(fijo.proximo, -DIAS_ANTES) && m.fecha.slice(0, 10) <= hoy)
+    .map((m) => ({
+      m, mismoMonto: m.monto === fijo.monto, mismoComercio: Boolean(comercio) && m.comercio === comercio,
+      lejos: Math.abs(Date.parse(m.fecha.slice(0, 10)) - Date.parse(fijo.proximo)) / 86400000,
+    }))
+    .filter(({ mismoMonto, mismoComercio }) => mismoMonto || (mismoComercio && fijo.proximo <= hoy))
+    .sort((a, b) => b.mismoMonto - a.mismoMonto || b.mismoComercio - a.mismoComercio || a.lejos - b.lejos);
+}
+
 export function fijosPendientes(fijos, movimientos, hoy) {
-  return enOrden(fijos).map((fijo) => ({
-    fijo,
-    posible: movimientos.find((m) => m.tipo === 'gasto' && cuenta(m) && !m.fijoId && m.monto === fijo.monto && m.moneda === fijo.moneda
-      && m.fecha.slice(0, 10) >= sumarDias(fijo.proximo, -15) && m.fecha.slice(0, 10) <= hoy),
-  })).filter(({ fijo, posible }) => posible || fijo.proximo <= hoy);
+  return enOrden(fijos).filter(({ destinoId }) => !destinoId)
+    .map((fijo) => ({ fijo, posible: cobrosPosibles(fijo, movimientos, hoy)[0]?.m }))
+    .filter(({ fijo, posible }) => posible || fijo.proximo <= (fijo.automatico ? sumarDias(hoy, -DIAS_DE_GRACIA) : hoy));
 }
 
 export function saltar(fijo) {

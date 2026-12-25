@@ -154,11 +154,11 @@ const tituloNuevo = (tipo, fijo, extra) => {
   return esPrestamo({ tipo }) ? nombreDeTipo(tipo) : 'Nuevo movimiento';
 };
 
-export function editor(ctx, { id, destinoId, moneda: monedaInicial, total, tipo, deudaId, extra, fijoId, conApartado }) {
+export function editor(ctx, { id, titulo, cuentaId, destinoId, moneda: monedaInicial, total, tipo, deudaId, extra, fijoId, conApartado }) {
   const { estado, hoy, momento, guardar, volver } = ctx;
   const previo = estado.movimientos.find((m) => m.id === id);
   const fijo = !previo && estado.fijos.find((f) => f.id === fijoId);
-  const cabeza = cabeceraHoja(previo ? 'Editar movimiento' : tituloNuevo(tipo, fijo, extra), volver, { icono: 'x', texto: 'Cancelar' });
+  const cabeza = cabeceraHoja(previo ? 'Editar movimiento' : titulo ?? tituloNuevo(tipo, fijo, extra), volver, { icono: 'x', texto: 'Cancelar' });
   if (!estado.cuentas.length) return [cabeza, h('p', { class: 'nota' }, 'Primero agrega una cuenta.'), h('a', { class: 'boton', href: '#ajustes' }, 'Ir a Ajustes')];
   if (previo?.origen === 'manual' && !previo.cuentaId) return anotadoSinCuenta(ctx, previo, cabeza);
   const debito = estado.cuentas.find(({ clase }) => clase === 'debito');
@@ -168,7 +168,7 @@ export function editor(ctx, { id, destinoId, moneda: monedaInicial, total, tipo,
   const deSusDigitos = estado.cuentas.find(({ ultimos4 }) => previo?.ultimos4 && ultimos4?.includes(previo.ultimos4));
   const m = previo ? { ...valoresDe(estado, previo), cuentaId: previo.cuentaId ?? deSusDigitos?.id } : {
     tipo: destinoId ? 'traslado' : tipo ?? 'gasto',
-    cuentaId: deDebito ? debito?.id : pagoAnterior?.cuentaId ?? (estado.cuentas.find((c) => c.id === localStorage.getItem('cuenta')) ?? estado.cuentas[0]).id,
+    cuentaId: cuentaId ?? (deDebito ? debito?.id : pagoAnterior?.cuentaId ?? (estado.cuentas.find((c) => c.id === localStorage.getItem('cuenta')) ?? estado.cuentas.find(({ clase }) => clase !== 'ahorro') ?? estado.cuentas[0]).id),
     destinoId, moneda: monedaInicial ?? deuda?.moneda ?? fijo?.moneda ?? 'CRC', monto: total ?? fijo?.monto, fecha: momento(),
     deudaId, extra, descripcion: fijo?.nombre, categoriaId: pagoAnterior?.categoriaId, subtipoId: pagoAnterior?.subtipoId,
   };
@@ -201,8 +201,9 @@ export function editor(ctx, { id, destinoId, moneda: monedaInicial, total, tipo,
     destino.hidden = !traslado;
     abono.hidden = !traslado || hacia?.clase !== 'credito' || !estado.planes.length;
     cuotas.hidden = datos.tipo !== 'gasto' || cuenta?.clase !== 'credito' || (Boolean(previo) && previo.estado !== 'por_revisar');
-    const falta = cuenta?.clase === 'debito' && datos.moneda !== cuenta.moneda ? cuenta.moneda
-      : traslado && hacia?.clase === 'debito' && hacia.moneda !== datos.moneda ? hacia.moneda : null;
+    const conSaldo = (una) => una && una.clase !== 'credito';
+    const falta = conSaldo(cuenta) && datos.moneda !== cuenta.moneda ? cuenta.moneda
+      : traslado && conSaldo(hacia) && hacia.moneda !== datos.moneda ? hacia.moneda : null;
     cobrado.hidden = !falta;
     if (falta) cobrado.querySelector('.etiqueta').textContent = `¿Cuánto fue en ${falta === 'CRC' ? 'colones' : 'dólares'}?`;
   };
@@ -224,7 +225,7 @@ export function editor(ctx, { id, destinoId, moneda: monedaInicial, total, tipo,
     const [nuevo] = cambios.movimientos;
     if (esPrestamo(nuevo)) cambios = prestamoDesde(estado, nuevo, datos);
     if (fijo) cambios = { ...cambios, ...pagarFijo(estado, fijo, nuevo, conApartado) };
-    localStorage.setItem('cuenta', datos.cuentaId);
+    if (estado.cuentas.find((c) => c.id === datos.cuentaId).clase !== 'ahorro') localStorage.setItem('cuenta', datos.cuentaId);
     await guardar(cambios);
     volver();
   },
