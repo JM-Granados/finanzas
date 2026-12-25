@@ -15,6 +15,7 @@ const ver = (movimientos, planes = [], extra = {}) => resumenTarjeta({
 });
 const corteDic = (resumen) => resumen.cortes.find(({ corte }) => corte === '2026-12-28');
 
+const sinDetalle = (planes) => planes.map(({ cuotas, ...plan }) => plan);
 const planCRC = { ...plan, total: 30000000, moneda: 'CRC' };
 const compraYCuota = [compra(8000000)];
 
@@ -28,12 +29,12 @@ test('un corte suma compras normales y la cuota del mes', () => {
 
 test('un solo pago exacto cubre compras y cuota, y baja la tasa cero', () => {
   const antes = ver(compraYCuota, [planCRC]);
-  assert.deepEqual(antes.planes, [{ id: 'p', saldo: 30000000, restantes: 6 }]);
+  assert.deepEqual(sinDetalle(antes.planes), [{ id: 'p', saldo: 30000000, restantes: 6 }]);
   assert.deepEqual(aplicarPago([corteDic(antes)], 13000000, 'CRC'),
     { aplicado: [{ corte: '2026-12-28', monto: 13000000 }], sobrante: 0 });
   const despues = ver([...compraYCuota, pago(13000000)], [planCRC]);
   assert.equal(corteDic(despues).pendiente.CRC, 0);
-  assert.deepEqual(despues.planes, [{ id: 'p', saldo: 25000000, restantes: 5 }]);
+  assert.deepEqual(sinDetalle(despues.planes), [{ id: 'p', saldo: 25000000, restantes: 5 }]);
 });
 
 test('pagar de más deja un sobrante que adelanta el corte siguiente', () => {
@@ -64,7 +65,7 @@ test('un pago extraordinario acorta el final y mantiene la cuota', () => {
   assert.deepEqual(montos(10000), [10000, 10000, 10000, 10000]);
   const abono = pago(2500000, { planId: 'p', montoDestino: 5000, monedaDestino: 'USD' });
   const { planes, cortes } = ver([abono], [plan]);
-  assert.deepEqual(planes, [{ id: 'p', saldo: 55000, restantes: 6 }]);
+  assert.deepEqual(sinDetalle(planes), [{ id: 'p', saldo: 55000, restantes: 6 }]);
   assert.equal(cortes[0].pendiente.USD, 10000);
   assert.equal(cortes.at(-1).pendiente.USD, 5000);
 });
@@ -72,13 +73,13 @@ test('un pago extraordinario acorta el final y mantiene la cuota', () => {
 test('un pago extraordinario mayor que el saldo no se pierde', () => {
   const abono = pago(70000, { planId: 'p', moneda: 'USD' });
   const { planes, aFavor } = ver([abono], [plan]);
-  assert.deepEqual(planes, [{ id: 'p', saldo: 0, restantes: 0 }]);
+  assert.deepEqual(sinDetalle(planes), [{ id: 'p', saldo: 0, restantes: 0 }]);
   assert.equal(aFavor.USD, 10000);
 });
 
 test('un plan empezado antes de usar la app solo debe lo que falta', () => {
   const { planes, cortes } = ver([], [{ ...plan, cuotasPagadas: 2 }]);
-  assert.deepEqual(planes, [{ id: 'p', saldo: 40000, restantes: 4 }]);
+  assert.deepEqual(sinDetalle(planes), [{ id: 'p', saldo: 40000, restantes: 4 }]);
   assert.equal(cortes[0].corte, '2027-02-28');
 });
 

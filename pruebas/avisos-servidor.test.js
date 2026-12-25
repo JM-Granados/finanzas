@@ -120,6 +120,6 @@ test('activarAvisos deja un solo disparador de noche y no toca el de los correos
   s.contexto.activarAvisos();
   s.contexto.activarAvisos();
   assert.deepEqual(s.disparadores.map(({ getHandlerFunction, ...cuando }) => [getHandlerFunction(), cuando]), [
-    ['revisarCorreo', { minutos: 15 }], ['avisarDeNoche', { dias: 1, hora: 20 }],
+    ['revisarCorreo', { minutos: 5 }], ['avisarDeNoche', { dias: 1, hora: 20 }],
   ]);
 });

@@ -22,7 +22,7 @@ const ENTIDADES = {
 const CORREOS_POR_VEZ = 50;
 const DOS_DIAS = 2 * 24 * 60 * 60 * 1000;
 
-function revisarCorreo() {
+function revisarCorreo(reloj) {
   const empezo = new Date().toISOString();
   const libro = SpreadsheetApp.getActive();
   const propiedades = PropertiesService.getScriptProperties();
@@ -37,17 +37,26 @@ function revisarCorreo() {
     .map((id) => convertirMensaje(Gmail.Users.Messages.get('me', id, { format: 'full' })))
     .sort((a, b) => Date.parse(a.fecha) - Date.parse(b.fecha))
     .map((correo) => ({ correo, ...entender(correo, inicio) }));
-  conCandado(() => guardarLeidos(libro, leidos));
+  const hayNuevos = conCandado(() => guardarLeidos(libro, leidos));
   const quedan = faltan.length > CORREOS_POR_VEZ;
   if (!quedan) propiedades.setProperty('correoRevisado', empezo);
+  if (reloj && hayNuevos && propiedades.getProperty('avisos')) avisarSinFallar();
   return { nuevos: leidos.length, quedan };
+}
+
+function avisarSinFallar() {
+  try {
+    empujarAviso();
+  } catch (error) {
+    console.error(error);
+  }
 }
 
 function activarCorreo() {
   ScriptApp.getProjectTriggers()
     .filter((disparador) => disparador.getHandlerFunction() === 'revisarCorreo')
     .forEach((disparador) => ScriptApp.deleteTrigger(disparador));
-  ScriptApp.newTrigger('revisarCorreo').timeBased().everyMinutes(15).create();
+  ScriptApp.newTrigger('revisarCorreo').timeBased().everyMinutes(5).create();
   const { nuevos } = revisarCorreo();
   console.log(`Lectura activada. Correos leídos ahora: ${nuevos}.`);
 }
@@ -101,6 +110,7 @@ function guardarLeidos(libro, leidos) {
   if (movimientos.length || correos.length) {
     aplicar(0, { ...(movimientos.length && { movimientos }), ...(correos.length && { correos }) });
   }
+  return movimientos.some(({ id, estado }) => !porId.has(id) && estado !== 'ignorado');
 }
 
 function leerCorreos(consulta, maximo) {

@@ -113,9 +113,9 @@ function saldosDePlanes(propios, cortes) {
     const faltan = cuotas.map(({ corte, monto }) => {
       const pagado = Math.min(monto, paraCuotas.get(corte)[plan.moneda]);
       paraCuotas.get(corte)[plan.moneda] -= pagado;
-      return { monto: monto - pagado };
+      return { corte, monto: monto - pagado };
     }).filter(({ monto }) => monto > 0);
-    return { id: plan.id, saldo: sumar(faltan), restantes: faltan.length };
+    return { id: plan.id, saldo: sumar(faltan), restantes: faltan.length, cuotas: faltan };
   });
 }
 

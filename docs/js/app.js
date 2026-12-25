@@ -164,6 +164,12 @@ navigator.serviceWorker?.addEventListener('message', async ({ data }) => {
 });
 const trabajador = navigator.serviceWorker?.register('sw.js', { type: 'module', updateViaCache: 'none' });
 
+if (history.length === 1 && location.hash) {
+  const pedida = location.hash;
+  history.replaceState(null, '', '#inicio');
+  history.pushState(null, '', pedida);
+}
+
 await recargar();
 pintar();
 sincronizarAhora();

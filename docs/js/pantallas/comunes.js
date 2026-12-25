@@ -4,9 +4,12 @@ import { quincenasPendientes } from '../cuadre.js';
 import { fijosPendientes, saltar, usarApartado } from '../deudas.js';
 import { costoDe, entra, esAutomatico, gastoDevuelto } from '../movimientos.js';
 import { INGRESOS } from '../presupuesto.js';
-import { categoriasDe, pagarFijo, quincenaConfirmada } from '../registro.js';
+import { proyectar } from '../proyeccion.js';
+import { categoriasDe, leerMonto, pagarFijo, quincenaConfirmada } from '../registro.js';
 import { correoAtrasado, esSinpe, faltanPorRevisar, gastosParaDevolver } from '../revision.js';
-import { accion, campo, dinero, enlace, fecha, fichas, grupo, h, momentoLocal, plegable, renglon, rueda, segmentos, selector } from '../ui.js';
+import {
+  accion, campo, dinero, enlace, fecha, fichas, formulario, grupo, h, momentoLocal, monto, plegable, renglon, rueda, segmentos, selector,
+} from '../ui.js';
 
 const SIN_ICONO = ['tag', 'gris'];
 const DIVIDIDO = ['scissors', 'morado'];
@@ -212,6 +215,48 @@ export function opcionesDeSaltar({ guardar }, original) {
     accion('Apartarlos para después', () => guardar({ fijos: [fijo], apartados: [apartado] })),
     accion('Pasarlos a ahorro', () => guardar({ fijos: [fijo], apartados: [usarApartado(apartado, 'ahorro')] })),
     accion('Dejarlos disponibles', () => guardar({ fijos: [fijo] })),
+  ];
+}
+
+const CADA_ABONO = [['una', 'Una vez'], ['quincena', 'Quincenal'], ['mes', 'Mensual']];
+const mesDe = (dia) => new Intl.DateTimeFormat('es-CR', { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${dia}T00:00Z`));
+const contar = (cuantos, uno, varios) => cuantos > 0 && `${cuantos} ${cuantos === 1 ? uno : varios}`;
+const enMeses = (meses) => [contar(Math.floor(meses / 12), 'año', 'años'), contar(meses % 12, 'mes', 'meses')].filter(Boolean).join(' y ');
+
+function cuandoTermina({ saldo }, solo, con, { extra, moneda, terminaEn }) {
+  if (!con.meses) return { titulo: 'Lo pagas completo hoy', detalle: extra > saldo ? `Te bastan ${dinero(saldo, moneda)}` : undefined };
+  const mes = mesDe(terminaEn(con.meses));
+  if (!solo) return { titulo: `Terminas en ${enMeses(con.meses)}`, detalle: `En ${mes}. Solo con la cuota no terminas.` };
+  if (solo.meses === con.meses) return { titulo: 'Terminas en el mismo mes', detalle: `En ${mes}` };
+  return { titulo: `Terminas ${enMeses(solo.meses - con.meses)} antes`, detalle: `En ${mes}, no en ${mesDe(terminaEn(solo.meses))}` };
+}
+
+export function efectoDeAbonar(prestamo, datos) {
+  const { extra, cada, moneda } = datos;
+  const solo = proyectar(prestamo);
+  const con = proyectar(prestamo, extra, cada);
+  if (!con) {
+    return [{ icono: 'x-circle', color: 'rojo', titulo: 'Así no terminas de pagarlo', detalle: 'La cuota no alcanza para bajar la deuda. Revisa la cuota y el interés.' }];
+  }
+  const ahorro = solo ? Math.round((solo.intereses - con.intereses) / 100) * 100 : 0;
+  return [
+    { icono: 'check-circle', color: 'menta', ...cuandoTermina(prestamo, solo, con, datos) },
+    con.meses > 0 && solo?.meses > con.meses && { icono: 'calendar-blank', color: 'azul', titulo: 'Cuotas que te faltarían', detalle: `Sin abonar son ${solo.meses}`, valor: String(con.meses) },
+    con.meses > 0 && cada === 'una' && { icono: 'coins', color: 'amarillo', titulo: 'Quedarías debiendo', valor: dinero(prestamo.saldo - extra, moneda) },
+    ahorro > 0 && { icono: 'piggy-bank', color: 'verde', titulo: 'Ahorras en intereses', detalle: 'Estimado', valor: dinero(ahorro, moneda) },
+  ].filter(Boolean);
+}
+
+export function simulador(prestamo, moneda, terminaEn, nota) {
+  const resultado = h('div', { role: 'status' });
+  return [
+    formulario('Calcular', (datos) => {
+      const extra = leerMonto(datos.monto);
+      if (!extra) throw new Error('Escribe cuánto abonarías.');
+      resultado.replaceChildren(grupo(efectoDeAbonar(prestamo, { extra, cada: datos.cada, moneda, terminaEn }).map(renglon)));
+    }, grupo(campo('Abonaría', monto('monto', { required: true, placeholder: '0' }))), segmentos('cada', CADA_ABONO, 'una')),
+    resultado,
+    h('p', { class: 'nota' }, nota),
   ];
 }
 

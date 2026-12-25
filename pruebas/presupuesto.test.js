@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { gastosDe } from '../docs/js/analisis.js';
 import { elegirPeriodo, periodosDe } from '../docs/js/periodos.js';
-import { gastosEsperados, ingresosEsperados, presupuestos, topeDe } from '../docs/js/presupuesto.js';
+import { gastosEsperados, ingresosEsperados, presupuestos, topeDe, umbrales } from '../docs/js/presupuesto.js';
 
 const FERIADOS = ['01-01', '04-11', '05-01', '07-25', '08-02', '08-15', '08-31', '09-15', '12-01', '12-25'];
 const BUS = { monto: 52000, dias: [2, 4] };
@@ -212,4 +212,37 @@ test('el tope de toda la categoría solo se usa si ningún tipo tiene uno, y pas
   assert.deepEqual([con(comida).tope, con(comida).queda], [500000, -100000]);
   assert.equal(con({ ...comida, subtipos: [{ ...comida.subtipos[0], presupuesto: { monto: 700000 } }] }).tope, 700000);
   assert.equal(con({ ...comida, presupuesto: undefined }), undefined);
+});
+
+const FIJO = { monto: 1000000 };
+const QUINCENA = elegirPeriodo(hacer(), 'quincena', undefined, '2026-12-24').periodo;
+const cruzados = (categoria, ...gastos) => umbrales(hacer(gastos.map(([monto, tipo]) => gasto(monto, '2026-12-20', tipo)), { categorias: [categoria] }), QUINCENA, '2026-12-24')
+  .filter(({ resta }) => resta <= 0).map(({ categoriaId, subtipoId, nivel }) => [subtipoId ?? categoriaId, nivel]);
+const conTipos = (...presupuestosDe) => ({ id: 'transporte', nombre: 'Transporte', subtipos: presupuestosDe.map((presupuesto, i) => ({ id: `t${i}`, nombre: `T${i}`, presupuesto })) });
+
+test('un tope por quincena marca el 80 % y el 100 %, justo al llegar', () => {
+  const directa = { id: 'transporte', nombre: 'Transporte', subtipos: [], presupuesto: FIJO };
+  assert.deepEqual(cruzados(directa), []);
+  assert.deepEqual(cruzados(directa, [799999]), []);
+  assert.deepEqual(cruzados(directa, [800000]), [['transporte', 80]]);
+  assert.deepEqual(cruzados(directa, [999999]), [['transporte', 80]]);
+  assert.deepEqual(cruzados(directa, [1000000]), [['transporte', 80], ['transporte', 100]]);
+});
+
+test('lo que se gasta completo a propósito, por días o una vez al mes, solo marca si te pasas', () => {
+  const bus = conTipos(BUS);
+  assert.deepEqual(cruzados(bus, [260000, 't0']), []);
+  assert.deepEqual(cruzados(bus, [260001, 't0']), [['transporte', 100]]);
+  const alquiler = conTipos({ monto: 1000000, alMes: 15 });
+  assert.deepEqual(cruzados(alquiler, [1000000, 't0']), []);
+  assert.deepEqual(cruzados(alquiler, [1000001, 't0']), [['transporte', 100]]);
+  assert.deepEqual(cruzados(conTipos({ monto: 1000000, alMes: 30 }), [5000, 't0']), [], 'en la quincena que no le toca no hay tope');
+});
+
+test('con varios tipos marca cada uno y la suma, y con uno solo no se repite', () => {
+  assert.deepEqual(cruzados(conTipos(FIJO, FIJO), [900000, 't0']), [['t0', 80]]);
+  assert.deepEqual(cruzados(conTipos(FIJO, FIJO), [900000, 't0'], [900000, 't1']), [['transporte', 80], ['t0', 80], ['t1', 80]]);
+  assert.deepEqual(cruzados(conTipos(FIJO, undefined), [900000, 't0']), [['transporte', 80]]);
+  assert.deepEqual(cruzados(conTipos(FIJO, BUS), [1000000, 't0'], [260000, 't1']), [['t0', 80], ['t0', 100]], 'una suma con bus solo marca si se pasa');
+  assert.deepEqual(cruzados(conTipos(FIJO, BUS), [1000000, 't0'], [260001, 't1']), [['transporte', 100], ['t0', 80], ['t0', 100], ['t1', 100]]);
 });

@@ -6,7 +6,7 @@ import { resumenTarjeta } from '../tarjeta.js';
 import {
   accion, cabecera, campo, comoTexto, dinero, enlace, entrada, fecha, ficha, formulario, grupo, h, interruptor, monto, plegable, renglon, selector, subtitulo,
 } from '../ui.js';
-import { opcionesDeSaltar } from './comunes.js';
+import { opcionesDeSaltar, simulador } from './comunes.js';
 import { montos } from './tarjeta.js';
 
 const MONEDAS = [['CRC', 'Colones'], ['USD', 'Dólares']];
@@ -59,6 +59,17 @@ function detalleDe({ clase, tasaAnual }, saldo, cuota, moneda) {
   return cuota ? `${dinero(cuota.monto, moneda)} el ${fecha(cuota.vence)}${tasaAnual ? ` · al\u00a0${String(tasaAnual).replace('.', ',')}\u00a0%` : ''}` : 'Le debes';
 }
 
+const NOTAS = {
+  conInteres: 'Es un estimado. Al abonar, pídele al banco que lo aplique al principal y pregunta si cobra por adelantar.',
+  banco: 'Para ver cuánto ahorras, escribe el interés anual en “Corregir saldo o datos”.',
+  persona: 'Sin intereses, abonar solo te hace terminar antes.',
+};
+
+function siAbonoMas({ clase, moneda, tasaAnual, cuota, diaPago }, saldo, { vence }) {
+  const nota = tasaAnual ? 'conInteres' : clase === 'banco' ? 'banco' : 'persona';
+  return plegable({ titulo: '¿Y si abono más?' }, simulador({ saldo, tasaAnual, cuota }, moneda, (meses) => sumarMeses(vence, meses - 1, diaPago), NOTAS[nota]));
+}
+
 function filaDePrestamo(ctx, { deuda, saldo, cuotas: [cuota] }) {
   const { estado, momento, guardar } = ctx;
   const { id, clase, persona, moneda } = deuda;
@@ -72,6 +83,7 @@ function filaDePrestamo(ctx, { deuda, saldo, cuotas: [cuota] }) {
   !suyo && (cuota
     ? [enlace('Pagué la cuota', `#prestamo/abono_mio/${id}/${cuota.monto}`, 'principal'), enlace('Hice un abono extra', `#prestamo/abono_mio/${id}/extra`)]
     : enlace('Le aboné', `#prestamo/abono_mio/${id}`, 'principal')),
+  !suyo && cuota && siAbonoMas(deuda, saldo, cuota),
   plegable({ titulo: 'Corregir saldo o datos' }, formDeuda(ctx, deuda, saldo, cuota)),
   suyo && saldo > 0 && accion('Ya no me va a pagar', async () => {
     if (confirm(`Los ${dinero(saldo, moneda)} pasan a ser un gasto. ¿Seguir?`)) await guardar(prestamoPerdido(deuda, saldo, momento()));

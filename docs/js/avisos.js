@@ -4,15 +4,22 @@ import { quincenasPendientes } from './cuadre.js';
 import { cargar, completar, leerConexion, llamar, sincronizar } from './datos.js';
 import { verDeuda } from './deudas.js';
 import { ahora, sumarDias } from './fechas.js';
+import { rotulo, signo } from './pantallas/comunes.js';
+import { elegirPeriodo } from './periodos.js';
+import { umbrales } from './presupuesto.js';
+import { categoriasDe } from './registro.js';
 import { correoAtrasado, faltanPorRevisar } from './revision.js';
 import { resumenTarjeta } from './tarjeta.js';
+import { dinero, fecha } from './ui.js';
 
 const ANTES = 2;
 const DESPUES = 3;
 const HORIZONTE = 40;
 const CUANDO = { [-1]: 'venció ayer', 0: 'vence hoy', 1: 'vence mañana' };
 const SIN_DETALLES = { titulo: 'Tienes algo por ver', destino: 'inicio' };
-const TODO_AL_DIA = { titulo: 'Te aviso de noche solo si hace falta', destino: 'inicio' };
+const TODO_AL_DIA = { titulo: 'Te aviso al guardar cada movimiento', destino: 'inicio' };
+const RECORDATORIOS = ['inicio', 'revisar', 'deudas'];
+const CABEN = 3;
 
 const diasHasta = (hoy, dia) => (Date.parse(dia) - Date.parse(hoy)) / 86400000;
 
@@ -47,6 +54,46 @@ export function avisoDe(estado, hoy) {
   return { titulo: primero.texto, ...(cuerpo && { cuerpo }), destino: primero.destino };
 }
 
+function avisoDeGuardados(estado, nuevos) {
+  const textos = nuevos.map((m) => `${rotulo(estado, m).titulo} · ${signo(m)}${dinero(m.monto, m.moneda)}`);
+  if (nuevos.length > 1) {
+    const lista = nuevos.length > CABEN ? [...textos.slice(0, CABEN), `${nuevos.length - CABEN} más`] : textos;
+    return { titulo: `${nuevos.length} movimientos guardados`, cuerpo: `${new Intl.ListFormat('es').format(lista)}.`, destino: 'movimientos' };
+  }
+  const [{ id, estado: cual, categoriaId }] = nuevos;
+  if (cual === 'por_revisar') return { titulo: textos[0], cuerpo: 'Guardado, falta que lo revises.', destino: `revisar/${id}` };
+  const categoria = categoriasDe(estado.categorias).find((suya) => suya.id === categoriaId);
+  return { titulo: textos[0], cuerpo: categoria ? `Guardado en ${categoria.nombre}.` : 'Guardado.', destino: `editar/${id}` };
+}
+
+function textoDeTope({ categorias }, { categoriaId, subtipoId, gastado, tope, queda, hasta }) {
+  const categoria = categoriasDe(categorias).find(({ id }) => id === categoriaId);
+  const { nombre } = categoria.subtipos.find(({ id }) => id === subtipoId) ?? categoria;
+  if (queda < 0) return { titulo: `Te pasaste en ${nombre}`, detalle: `Vas ${dinero(-queda)} por encima del tope.` };
+  if (!queda) return { titulo: `Llegaste al tope de ${nombre}`, detalle: `Es lo que pusiste hasta el ${fecha(hasta)}.` };
+  return { titulo: `Ya vas por el ${Math.floor((gastado / tope) * 100)}\u00a0% de ${nombre}`, detalle: `Te quedan ${dinero(queda)} hasta el ${fecha(hasta)}.` };
+}
+
+function avisoDeTopes(antes, estado, hoy) {
+  const { periodo } = elegirPeriodo(estado, 'quincena', undefined, hoy);
+  const clave = ({ categoriaId, subtipoId }) => `${categoriaId}/${subtipoId}`;
+  const faltaban = umbrales(antes, periodo, hoy).filter(({ resta }) => resta > 0);
+  const cruzados = umbrales(estado, periodo, hoy)
+    .filter((umbral) => umbral.resta <= 0 && faltaban.some((otro) => clave(otro) === clave(umbral) && otro.nivel === umbral.nivel));
+  const topes = [...new Map(cruzados.map((umbral) => [clave(umbral), umbral])).values()].sort((a, b) => b.gastado / b.tope - a.gastado / a.tope);
+  if (!topes.length) return undefined;
+  const [{ titulo, detalle }, ...otros] = topes.map((tope) => textoDeTope(estado, { ...tope, hasta: periodo.hasta }));
+  return { titulo, cuerpo: [detalle, ...otros.map((otro) => `${otro.titulo}.`)].join(' '), destino: `analisis/${periodo.id}/${topes[0].categoriaId}` };
+}
+
+export function novedades(previo, actual, hoy) {
+  const [antes, estado] = [previo, actual].map((cual) => automaticos(cual, hoy).estado);
+  const vistos = new Set(antes.movimientos.map(({ id }) => id));
+  const nuevos = estado.movimientos.filter((m) => !vistos.has(m.id) && m.origen !== 'manual' && m.estado !== 'ignorado')
+    .sort((a, b) => a.fecha.localeCompare(b.fecha));
+  return [nuevos.length > 0 && avisoDeGuardados(estado, nuevos), avisoDeTopes(antes, estado, hoy)].filter(Boolean);
+}
+
 export const fechasDeAviso = (estado, hoy) => Array.from({ length: HORIZONTE }, (_, i) => sumarDias(hoy, i))
   .filter((dia) => asuntosConFecha(estado, dia).length);
 
@@ -78,23 +125,26 @@ export async function activarAvisos(estado, hoy) {
 
 export async function avisar(registro, { almacen = almacenLocal, enviar = llamar, espera = 10000 } = {}) {
   const hoy = ahora().slice(0, 10);
-  let aviso = SIN_DETALLES;
+  let avisos = [SIN_DETALLES];
   let conexion;
   let estado;
   try {
-    await almacen((_, { avisos }) => { conexion = avisos?.conexion; });
+    await almacen((_, meta) => { conexion = meta.avisos?.conexion; });
+    const antes = completar(await cargar(almacen));
     const { error } = await Promise.race([
       sincronizar({ almacen, enviar: (datos) => enviar('sincronizar', datos, conexion) }),
       new Promise((resolver) => { setTimeout(resolver, espera, { error: 'tarde' }); }),
     ]);
-    ({ estado } = automaticos(completar(await cargar(almacen)), hoy));
-    aviso = avisoDe(estado, hoy) ?? (error ? SIN_DETALLES : TODO_AL_DIA);
+    const despues = completar(await cargar(almacen));
+    ({ estado } = automaticos(despues, hoy));
+    const nuevos = novedades(antes, despues, hoy);
+    avisos = nuevos.length ? nuevos : [avisoDe(estado, hoy) ?? (error ? SIN_DETALLES : TODO_AL_DIA)];
   } catch (error) {
     console.error(error);
   }
   const viejos = await registro.getNotifications().catch(() => []);
-  await registro.showNotification(aviso.titulo, { body: aviso.cuerpo, data: aviso.destino });
-  for (const viejo of viejos) viejo.close();
+  for (const { titulo, cuerpo, destino } of avisos) await registro.showNotification(titulo, { body: cuerpo, data: destino });
+  if (RECORDATORIOS.includes(avisos[0].destino)) for (const viejo of viejos) if (RECORDATORIOS.includes(viejo.data)) viejo.close();
   if (!estado) return;
   await navigator.setAppBadge?.(faltanPorRevisar(estado));
   await renovarAvisos(registro, estado, hoy, conexion, { almacen, enviar });

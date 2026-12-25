@@ -55,6 +55,25 @@ export function gastosEsperados(estado, { desde, hasta, quincenas }, hoy) {
   };
 }
 
+function nivelesDe({ tope, gastado }, suyos) {
+  const niveles = suyos.every(({ dias, alMes }) => !dias && !alMes) ? [[80, Math.ceil(tope * 0.8)], [100, tope]] : [[100, tope + 1]];
+  return niveles.map(([nivel, limite]) => ({ nivel, resta: limite - gastado }));
+}
+
+export function umbrales(estado, periodo, hoy) {
+  const definidas = new Map(categoriasDe(estado.categorias).map((categoria) => [categoria.id, categoria]));
+  return gastosEsperados(estado, periodo, hoy).categorias.filter(({ tope }) => tope > 0).flatMap(({ id: categoriaId, tipos, ...suma }) => {
+    const { presupuesto, subtipos } = definidas.get(categoriaId);
+    const presupuestoDe = (tipo) => subtipos.find(({ id }) => id === tipo.id).presupuesto;
+    const conTope = tipos.filter(({ tope }) => tope > 0);
+    const topes = [
+      [{ categoriaId, ...suma }, conTope.length ? conTope.map(presupuestoDe) : [presupuesto]],
+      ...(conTope.length > 1 ? conTope.map(({ id: subtipoId, ...tipo }) => [{ categoriaId, subtipoId, ...tipo }, [presupuestoDe({ id: subtipoId })]]) : []),
+    ];
+    return topes.flatMap(([tope, suyos]) => nivelesDe(tope, suyos).map((nivel) => ({ ...tope, ...nivel })));
+  });
+}
+
 export function presupuestos(estado, periodo, hoy) {
   const { categorias: todas, tope, fijos, deudas } = gastosEsperados(estado, periodo, hoy);
   const categorias = todas.filter((suya) => suya.tope > 0).sort((a, b) => usado(b) - usado(a));

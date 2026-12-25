@@ -162,10 +162,74 @@ test('la app puede pedir la revisión y saber cuándo fue la última', () => {
   assert.deepEqual(s.pedir({ accion: 'revisarCorreo', clave: 'x' }), { ok: false, error: 'clave' });
 });
 
-test('activarCorreo deja un solo disparador cada 15 minutos', () => {
+test('activarCorreo deja un solo disparador cada 5 minutos', () => {
   const s = preparar([compra()]);
   s.contexto.activarCorreo();
   s.contexto.activarCorreo();
-  assert.deepEqual(s.disparadores.map((d) => [d.getHandlerFunction(), d.minutos]), [['revisarCorreo', 15]]);
+  assert.deepEqual(s.disparadores.map((d) => [d.getHandlerFunction(), d.minutos]), [['revisarCorreo', 5]]);
   assert.equal(s.movimientos().length, 1);
+});
+
+const RELOJ = { triggerUid: '1' };
+const conTelefono = (correos) => {
+  const s = preparar(correos);
+  s.pedir({ accion: 'guardarAvisos', suscripcion: 'https://web.push.apple.com/x', fechas: [] });
+  return s;
+};
+
+test('al guardar algo nuevo avisa al teléfono una vez, y no repite', () => {
+  const s = conTelefono([compra(), compra({ autorizacion: '000999' })]);
+  s.contexto.revisarCorreo(RELOJ);
+  assert.equal(s.apple.pedidos.length, 1, 'dos compras juntas, un solo envío');
+  s.contexto.revisarCorreo(RELOJ);
+  assert.equal(s.apple.pedidos.length, 1);
+  s.llega(sinpeEnviado(), 'sinpe');
+  s.contexto.revisarCorreo(RELOJ);
+  assert.equal(s.apple.pedidos.length, 2);
+});
+
+test('no avisa si no se guardó nada nuevo que ver', () => {
+  const casos = { rechazado: [sinpeRechazado()], raro: [compra({ tipo: 'ANULACION' })], anterior: [compra({ fecha: 'Feb 1, 2026, 07:59' })], nada: [] };
+  for (const [nombre, correos] of Object.entries(casos)) {
+    const s = conTelefono(correos);
+    s.contexto.revisarCorreo(RELOJ);
+    assert.equal(s.apple.pedidos.length, 0, nombre);
+  }
+  const s = conTelefono([uber()]);
+  s.contexto.revisarCorreo(RELOJ);
+  s.llega({ ...uber({ total: 'CRC 2,600.00', pagos: ['Visa ••••1111', 'CRC 2,600.00', '3/7/26 7:44 AM'] }), fecha: '2026-03-11T00:00:00.000Z' }, 'propina');
+  s.contexto.revisarCorreo(RELOJ);
+  assert.equal(s.apple.pedidos.length, 1, 'la propina cambia el viaje, no es otra compra');
+});
+
+test('los tres correos de un cambio en Flex dan un solo aviso', () => {
+  const s = conTelefono([debitada(), sinpeTiempoReal(), flex()]);
+  s.contexto.revisarCorreo(RELOJ);
+  assert.equal(s.apple.pedidos.length, 1);
+
+  const tarde = conTelefono([flex()]);
+  tarde.contexto.revisarCorreo(RELOJ);
+  tarde.llega(debitada(), 'debitada');
+  tarde.contexto.revisarCorreo(RELOJ);
+  assert.equal(tarde.apple.pedidos.length, 1, 'el aviso del banco que llega después se ignora y no suena');
+});
+
+test('si la app pide leer los correos no avisa, porque ya la tienes abierta', () => {
+  const s = conTelefono([compra()]);
+  assert.deepEqual(s.pedir({ accion: 'revisarCorreo' }), { ok: true, nuevos: 1, quedan: false });
+  s.contexto.activarCorreo();
+  assert.equal(s.apple.pedidos.length, 0);
+});
+
+test('sin teléfono, o si el aviso falla, los correos se guardan igual', () => {
+  const sin = preparar([compra()]);
+  sin.contexto.revisarCorreo(RELOJ);
+  const mal = conTelefono([compra()]);
+  mal.apple.codigo = 500;
+  mal.contexto.revisarCorreo(RELOJ);
+  for (const s of [sin, mal]) {
+    assert.equal(s.movimientos().length, 1);
+    assert.ok(s.propiedades.has('correoRevisado'));
+  }
+  assert.deepEqual([sin.apple.pedidos.length, mal.apple.pedidos.length], [0, 1]);
 });

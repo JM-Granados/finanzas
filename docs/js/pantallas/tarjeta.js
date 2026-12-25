@@ -1,9 +1,11 @@
-import { corteDe, sumarDias, sumarMeses, diasDePago } from '../fechas.js';
+import { corteDe, sumarDias, sumarMeses, diasDePago, venceDe } from '../fechas.js';
 import { resumenTarjeta } from '../tarjeta.js';
 import { accion, cabeceraHoja, campo, dinero, fecha, grupo, h, plegable, renglon, selector, subtitulo } from '../ui.js';
-import { rotulo } from './comunes.js';
+import { rotulo, simulador } from './comunes.js';
 
 export const montos = (valores) => ['CRC', 'USD'].filter((m) => valores[m]).map((m) => dinero(valores[m], m)).join(' + ') || dinero(0);
+
+const SIN_INTERESES = 'Mira qué pasa si abonas más. A tasa cero no pagas intereses, así que solo terminas antes.';
 
 export function tarjeta({ estado, hoy, guardar, volver }) {
   const cabeza = cabeceraHoja('Tarjeta', volver, { icono: 'caret-left', texto: 'Volver' });
@@ -39,7 +41,8 @@ export function tarjeta({ estado, hoy, guardar, volver }) {
         subtitulo('Compras a tasa cero'),
         grupo(r.planes.map((p) => {
           const plan = estado.planes.find(({ id }) => id === p.id);
-          return renglon({ icono: 'coins', color: 'amarillo', titulo: plan.comercio || 'Compra a cuotas', detalle: `Quedan ${p.restantes} de ${plan.plazo} cuotas`, valor: dinero(p.saldo, plan.moneda) });
+          const datos = { icono: 'coins', color: 'amarillo', titulo: plan.comercio || 'Compra a cuotas', detalle: `Quedan ${p.restantes} de ${plan.plazo} cuotas`, valor: dinero(p.saldo, plan.moneda) };
+          return p.saldo > 0 ? plegable(datos, simulador(p, plan.moneda, (meses) => venceDe(p.cuotas[meses - 1].corte, cuenta.diaPago), SIN_INTERESES)) : renglon(datos);
         })),
       ]);
   })];

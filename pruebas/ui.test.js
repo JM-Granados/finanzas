@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { contraTope, gastoDelDia, ingresoDe, iconoDeCategoria, rangoDe, resumenDeCorreos, rotulo } from '../docs/js/pantallas/comunes.js';
+import { contraTope, efectoDeAbonar, gastoDelDia, ingresoDe, iconoDeCategoria, rangoDe, resumenDeCorreos, rotulo } from '../docs/js/pantallas/comunes.js';
+import { sumarMeses } from '../docs/js/fechas.js';
 import { leerMonto } from '../docs/js/registro.js';
 import { comoTexto, dinero, momentoLocal } from '../docs/js/ui.js';
 
@@ -157,4 +158,29 @@ test('lo que va y viene del ahorro se lee por su nombre, y dice si se anotó sol
   const ver = (m) => rotulo(estado, { tipo: 'traslado', monto: 100, moneda: 'CRC', estado: 'ok', ...m });
   assert.deepEqual(ver({ id: 'fijo-a-2026-12-31', cuentaId: 'bac', destinoId: 'multi' }), { titulo: 'Ahorro en Multimoney', detalle: 'BAC · anotado solo', icono: 'piggy-bank', color: 'verde' });
   assert.deepEqual(ver({ id: 'x', cuentaId: 'multi', destinoId: 'bac' }), { titulo: 'Sacado de Multimoney', detalle: 'BAC', icono: 'piggy-bank', color: 'verde' });
+});
+
+test('el simulador dice cuánto antes terminas, cuánto queda y cuánto ahorras', () => {
+  const terminaEn = (meses) => sumarMeses('2027-01-05', meses - 1, 5);
+  const ver = (prestamo, extra, cada) => efectoDeAbonar(prestamo, { extra, cada, moneda: 'CRC', terminaEn }).map(({ titulo, detalle, valor }) => [titulo, detalle, valor]);
+  const banco = { saldo: 100000000, tasaAnual: 12, cuota: 10000000 };
+  assert.deepEqual(ver(banco, 20000000, 'una'), [
+    ['Terminas 2 meses antes', 'En septiembre de 2027, no en noviembre de 2027', undefined],
+    ['Cuotas que te faltarían', 'Sin abonar son 11', '9'],
+    ['Quedarías debiendo', undefined, '₡800.000'],
+    ['Ahorras en intereses', 'Estimado', '₡20.889'],
+  ]);
+  assert.deepEqual(ver({ saldo: 60000, cuota: 10000 }, 5000, 'mes'), [
+    ['Terminas 2 meses antes', 'En abril de 2027, no en junio de 2027', undefined], ['Cuotas que te faltarían', 'Sin abonar son 6', '4'],
+  ]);
+  assert.deepEqual(ver({ saldo: 60000, cuota: 10000 }, 100, 'una'), [
+    ['Terminas en el mismo mes', 'En junio de 2027', undefined], ['Quedarías debiendo', undefined, '₡599'],
+  ]);
+  assert.equal(ver({ saldo: 1500000, cuota: 10000 }, 10000, 'quincena')[0][0], 'Terminas 8 años y 4 meses antes');
+  assert.equal(ver({ saldo: 260000, cuota: 10000 }, 10000, 'mes')[0][0], 'Terminas 1 año y 1 mes antes');
+  assert.deepEqual(ver(banco, 150000000, 'una'), [['Lo pagas completo hoy', 'Te bastan ₡1.000.000', undefined], ['Ahorras en intereses', 'Estimado', '₡58.985']]);
+  assert.equal(ver(banco, 100000000, 'una')[0][1], undefined, 'si es justo lo que debes no dice que basta menos');
+  const corto = { ...banco, cuota: 900000 };
+  assert.deepEqual(ver(corto, 100000, 'mes'), [['Así no terminas de pagarlo', 'La cuota no alcanza para bajar la deuda. Revisa la cuota y el interés.', undefined]]);
+  assert.deepEqual(ver(corto, 50000000, 'mes'), [['Terminas en 2 meses', 'En febrero de 2027. Solo con la cuota no terminas.', undefined]]);
 });

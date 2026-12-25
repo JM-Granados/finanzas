@@ -97,6 +97,8 @@ export function ajustes(ctx) {
   ];
 }
 
+const CUANDO_AVISO = 'Al guardar una compra, cerca de un tope y de noche si hay algo por atender';
+
 function avisos({ estado, hoy, sincronizarAhora, pintar }) {
   const activar = (texto) => accion(texto, async () => {
     try {
@@ -110,8 +112,8 @@ function avisos({ estado, hoy, sincronizarAhora, pintar }) {
   if (!('PushManager' in window)) return [subtitulo('Avisos'), fila('gris', 'Avisos no disponibles', 'Abre la app desde tu pantalla de inicio')];
   if (Notification.permission === 'denied') return [subtitulo('Avisos'), fila('naranja', 'Avisos apagados en tu iPhone', 'Enciéndelos en Settings, Notifications, Finanzas')];
   return estado.avisos && Notification.permission === 'granted'
-    ? [subtitulo('Avisos'), fila('menta', 'Avisos activados', 'De noche, solo si hace falta'), activar('Enviar uno ahora')]
-    : [subtitulo('Avisos'), fila('azul', 'Un aviso de noche', 'Solo si hay algo que atender'), activar('Activar avisos')];
+    ? [subtitulo('Avisos'), fila('menta', 'Avisos activados', CUANDO_AVISO), activar('Enviar uno ahora')]
+    : [subtitulo('Avisos'), fila('azul', 'Avisos en tu iPhone', CUANDO_AVISO), activar('Activar avisos')];
 }
 
 function cargarCopia(ctx) {
