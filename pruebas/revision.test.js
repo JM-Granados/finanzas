@@ -4,7 +4,7 @@ import { resumen } from '../docs/js/motor.js';
 import { tasaDeFlex } from '../docs/js/movimientos.js';
 import {
   asignarDigitos, borrarRegla, clasificar, correoAtrasado, descartarDigitos, digitosSinCuenta, faltanPorRevisar, guardarRegla, pendientes, personaDe, responderDePaso, responderPrestamo, responderRepetido,
-  sePuedeRecordar, tipoDeRegla,
+  nombreDeRegla, sePuedeRecordar, sinRecibo, tipoDeRegla,
 } from '../docs/js/revision.js';
 
 const HOY = '2026-03-12';
@@ -138,6 +138,35 @@ test('"siempre" guarda la regla y resuelve de una vez las otras del mismo comerc
   assert.deepEqual(r.config[0].reglasCategoria, { OTRA: { categoriaId: 'casa' }, 'SODA EJEMPLO': { categoriaId: 'comida', subtipoId: 'restaurante' } });
   assert.equal(r.config[0].id, 'config');
   assert.deepEqual(r.movimientos.map(({ id }) => id), ['bac-1', 'bac-2']);
+});
+
+test('"siempre" vale para todas las sucursales, sin tocar devoluciones ni otros comercios', () => {
+  const estado = hacer([
+    compra({ comercio: 'SUPER EJEMPLO 24' }), compra({ id: 'bac-2', comercio: 'Súper Ejemplo #7' }), compra({ id: 'bac-3', comercio: 'SUPER EJEMPLOS' }),
+    compra({ id: 'devolucion-1', comercio: 'SUPER EJEMPLO 24', tipo: 'ingreso' }),
+  ], { config: { reglasCategoria: { 'Super ejemplo': { categoriaId: 'casa' }, Otra: { categoriaId: 'casa' } } } });
+  const r = clasificar(estado, estado.movimientos[0], { categoriaId: 'comida', siempre: true }, HOY);
+  assert.deepEqual(r.config[0].reglasCategoria, { Otra: { categoriaId: 'casa' }, 'SUPER EJEMPLO': { categoriaId: 'comida' } });
+  assert.deepEqual(r.movimientos.map(({ id }) => id), ['bac-1', 'bac-2']);
+});
+
+test('el nombre de la regla pierde el número de sucursal, menos si queda una palabra que usan todos', () => {
+  const nombre = (comercio) => nombreDeRegla({ comercio });
+  assert.equal(nombre('SUPER EJEMPLO 24'), 'SUPER EJEMPLO');
+  assert.equal(nombre('EJEMPLO #12'), 'EJEMPLO');
+  assert.equal(nombre('EJEMPLO - 003 '), 'EJEMPLO');
+  assert.equal(nombre('EJEMPLO 24 HORAS'), 'EJEMPLO 24 HORAS');
+  for (const comercio of ['SUPER 24', 'Farmacia 3', 'SODA #2', 'LA 27', '4X4 99', '1234']) assert.equal(nombre(comercio), comercio);
+  assert.equal(nombreDeRegla({ concepto: 'clase 2' }), 'clase 2');
+});
+
+test('un cobro de Uber sin recibo se nota, no se recuerda, y se puede decir que no se cobró', () => {
+  const m = compra({ comercio: 'UBER *TRIP' });
+  assert.deepEqual([sinRecibo(m), sePuedeRecordar(m)], [true, false]);
+  for (const otro of [{ comercio: 'UBER *ONE' }, { comercio: 'HUBER' }, { comercio: 'Uber', origen: 'uber' }, { comercio: undefined }]) {
+    assert.equal(sinRecibo(compra(otro)), false, JSON.stringify(otro));
+  }
+  assert.deepEqual(preguntas(hacer(responderRepetido(m, true).movimientos)), []);
 });
 
 test('una devolución no enseña una regla para las compras de ese comercio', () => {

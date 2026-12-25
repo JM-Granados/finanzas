@@ -1,7 +1,7 @@
 import { ICONOS } from '../iconos.js';
 import { elegirPeriodo } from '../periodos.js';
 import { gastosEsperados, INGRESOS, ingresosEsperados, SALARIO, tiposDeIngreso, topeDe } from '../presupuesto.js';
-import { borrarCategoria, categoriaDesde, categoriasDe, guardarCategoria, leerMonto, seUsaAlLeerCorreos, usosDeCategoria } from '../registro.js';
+import { borrarCategoria, categoriaDesde, categoriasDe, comerciosDe, guardarCategoria, guardarComercios, leerMonto, seUsaAlLeerCorreos, usosDeCategoria } from '../registro.js';
 import {
   accion, cabeceraHoja, campo, comoTexto, dinero, enlace, entrada, formulario, grupo, h, insignia, monto, muestrario, plegable, renglon, selector, subtitulo,
 } from '../ui.js';
@@ -70,6 +70,7 @@ export function categoria(ctx, id, tipoId) {
   const general = editorDeTope(previa?.presupuesto, 'gasto', quincena);
   const todo = plegable({ titulo: 'Tope de toda la categoría', detalle: ' ' }, general.nodos);
   const total = h('p', { class: 'nota' });
+  const deTodo = !deIngresos && campoDeComercios(comerciosDe(estado, id));
 
   const aspecto = plegable({ icono, color, titulo: 'Ícono y color' },
     muestrario('color', COLORES, color, ([valor]) => h('span', { class: `insignia ${valor}` })),
@@ -89,7 +90,7 @@ export function categoria(ctx, id, tipoId) {
     total.textContent = `Esta quincena, del ${rangoDe(quincena)}, suman ${dinero(suma(suyos, quincena))}. En todo el mes, ${dinero(suma(suyos, mes))}.`;
   };
   const agregar = (tipo) => {
-    const fila = filaDeTipo(tipo, deIngresos, quincena, () => {
+    const fila = filaDeTipo(tipo, deIngresos, quincena, !deIngresos && campoDeComercios(tipo.id ? comerciosDe(estado, id, tipo.id) : ''), () => {
       filas.splice(filas.indexOf(fila), 1);
       fila.nodo.remove();
       ver();
@@ -103,10 +104,11 @@ export function categoria(ctx, id, tipoId) {
   if (tipoId === 'nuevo') agregar({}).nodo.open = true;
 
   const form = formulario('Guardar', async (datos) => {
+    const tipos = filas.map((fila) => fila.leer());
     const nueva = categoriaDesde(previa, {
-      nombre: datos.nombre, icono: datos.icono, color: datos.color, tipos: filas.map((fila) => fila.leer()), ...(!todo.parentNode.hidden && general.leer()),
+      nombre: datos.nombre, icono: datos.icono, color: datos.color, tipos, ...(!todo.parentNode.hidden && general.leer()),
     });
-    await guardar(guardarCategoria(estado, nueva));
+    await guardar({ ...guardarCategoria(estado, nueva), ...(deTodo && guardarComercios(estado, nueva, [{ comercios: deTodo.leer() }, ...tipos])) });
     volver();
   },
   grupo(campo('Nombre', entrada('nombre', { value: previa?.nombre ?? '', placeholder: 'Mascotas' })), aspecto),
@@ -114,9 +116,11 @@ export function categoria(ctx, id, tipoId) {
   h('div', { class: 'grupo' }, lista, renglonDeAgregar(deIngresos ? 'Agregar ingreso' : 'Agregar tipo', () => {
     const fila = agregar({});
     fila.nodo.open = true;
+    ver();
     fila.nodo.querySelector('input').focus();
   })),
-  total, grupo(todo));
+  total, grupo(todo),
+  deTodo && [subtitulo('Comercios sin tipo'), grupo(deTodo.nodo), h('p', { class: 'nota' }, 'Escribe parte del nombre como sale en el correo del banco. Lo que lo diga entra aquí sin preguntarte.')]);
   form.addEventListener('input', ver);
   form.addEventListener('change', ver);
   ver();
@@ -173,7 +177,12 @@ function editorDeTope(presupuesto, clase, { quincenas }) {
   return { nodos: [grupo(campo(clase === 'gasto' ? 'Tope' : 'Esperas', modo), cuanto, cual), dias, nota], leer, ver };
 }
 
-function filaDeTipo({ id, nombre = '', presupuesto }, deIngresos, quincena, alQuitar) {
+function campoDeComercios(value) {
+  const texto = h('textarea', { name: 'comercios', rows: 3, autocapitalize: 'words', value, placeholder: 'Separados por coma' });
+  return { nodo: campo('Comercios que van aquí', texto, { alto: true }), leer: () => texto.value };
+}
+
+function filaDeTipo({ id, nombre = '', presupuesto }, deIngresos, quincena, comercios, alQuitar) {
   const texto = entrada('nombre-tipo', { value: nombre, placeholder: deIngresos ? 'Alquiler' : 'Uber' });
   const salario = deIngresos && id === SALARIO;
   const tope = !salario && editorDeTope(presupuesto, deIngresos ? 'ingreso' : 'gasto', quincena);
@@ -181,10 +190,10 @@ function filaDeTipo({ id, nombre = '', presupuesto }, deIngresos, quincena, alQu
     grupo(campo('Nombre', texto)),
     salario
       ? [h('p', { class: 'nota' }, 'Es la quincena que pusiste en Ajustes. El monto se cambia allá.'), enlace('Ir a Ajustes', '#ajustes')]
-      : [tope.nodos, accion(deIngresos ? 'Quitar este ingreso' : 'Quitar este tipo', alQuitar, 'peligro')]);
+      : [tope.nodos, comercios && grupo(comercios.nodo), accion(deIngresos ? 'Quitar este ingreso' : 'Quitar este tipo', alQuitar, 'peligro')]);
   return {
     nodo,
-    leer: () => ({ id, nombre: texto.value, ...(tope && tope.leer()) }),
+    leer: () => ({ id, nombre: texto.value, ...(tope && tope.leer()), ...(comercios && { comercios: comercios.leer() }) }),
     ver() {
       const { nuevo, texto: detalle } = tope ? tope.ver() : { nuevo: presupuesto, texto: presupuesto ? `${dinero(presupuesto.monto)} por quincena` : 'Sin monto' };
       nodo.querySelector('summary .titulo').textContent = texto.value.trim() || 'Nuevo';

@@ -76,7 +76,7 @@ export function resumenTexto(estado, hoy) {
         const plan = planes.find((p) => p.id === id);
         return `${nombre}, tasa cero de ${sinNumeros(plan.comercio) || 'una compra'}: faltan ${restantes} de ${plan.plazo} cuotas, ${formato(saldo, plan.moneda)} (ya incluido arriba)`;
       }),
-      ...(cupo === null ? [] : [`${nombre}: cupo disponible ${formato(cupo, cuenta.limite.moneda)}`]),
+      ...(!Number.isFinite(cupo) ? [] : [`${nombre}: cupo disponible ${formato(cupo, cuenta.limite.moneda)}`]),
     ];
   };
   const dePrestamo = (deuda) => {

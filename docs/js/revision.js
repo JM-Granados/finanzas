@@ -3,7 +3,7 @@ import { esPrestamo } from './deudas.js';
 import { aCRC, formato } from './dinero.js';
 import { sumarDias } from './fechas.js';
 import { costoDe, entra, partesDe } from './movimientos.js';
-import { movimientoDesde, prestamoDesde, tiposDeParte } from './registro.js';
+import { movimientoDesde, prestamoDesde, slug, tiposDeParte } from './registro.js';
 
 const DIA = 24 * 60 * 60 * 1000;
 const DOS_HORAS = 2 * 60 * 60 * 1000;
@@ -174,7 +174,18 @@ export function responderPrestamo(estado, m, respuesta) {
   return prestamoDesde(estado, { ...m, estado: 'ok', editado: true }, respuesta);
 }
 
-export const sePuedeRecordar = (m) => Boolean(!entra(m) && (m.comercio || (esSinpe(m) && m.concepto)));
+export const sinRecibo = ({ origen, comercio = '' }) => origen === 'bac' && /\buber\b(?!\W+(one|pass)\b)/i.test(comercio);
+
+export const sePuedeRecordar = (m) => Boolean(!entra(m) && !sinRecibo(m) && (m.comercio || (esSinpe(m) && m.concepto)));
+
+export function nombreDeRegla({ comercio, concepto }) {
+  if (!comercio) return concepto;
+  const nombre = comercio.replaceAll(',', '').replace(/([\s#-]+\d+)+\s*$/, '').trim();
+  const cualquiera = /^(super|tienda|soda|farmacia|restaurante|bar|pulperia|parqueo|hotel)$/.test(slug(nombre));
+  return cualquiera || nombre.replace(/\P{L}/gu, '').length < 3 ? comercio : nombre;
+}
+
+const contiene = (texto, frase) => `-${slug(texto)}-`.includes(`-${slug(frase)}-`);
 
 function exigirAhorro({ cuentas }, ahorroId) {
   if (!cuentas.some(({ id, clase }) => id === ahorroId && clase === 'ahorro')) throw new Error('Elige el ahorro.');
@@ -195,9 +206,10 @@ export function clasificar(estado, m, { tipo: elegido = m.tipo, categoriaId, sub
   }, hoy);
   const cambios = resolver(m, { cuotas });
   if (!siempre || !sePuedeRecordar(m)) return cambios;
-  Object.assign(cambios, guardarRegla(estado, m.comercio ? 'reglasCategoria' : 'palabras', m.comercio ?? m.concepto, { tipo: elegido, ahorroId, ...categoria }));
+  const nombre = nombreDeRegla(m);
+  Object.assign(cambios, guardarRegla(estado, m.comercio ? 'reglasCategoria' : 'palabras', nombre, { tipo: elegido, ahorroId, ...categoria }));
   if (m.comercio) {
-    const iguales = pendientes(estado).filter((p) => p.m !== m && p.pregunta === 'clasificar' && !p.cuotas && p.m.comercio === m.comercio);
+    const iguales = pendientes(estado).filter((p) => p.m !== m && p.pregunta === 'clasificar' && !p.cuotas && p.m.tipo === m.tipo && p.m.comercio && contiene(p.m.comercio, nombre));
     cambios.movimientos.push(...iguales.flatMap((p) => resolver(p.m).movimientos));
   }
   return cambios;
@@ -211,7 +223,8 @@ export function guardarRegla(estado, tabla, nombre, { tipo = 'gasto', categoriaI
   if (tipo === 'ahorro') exigirAhorro(estado, ahorroId);
   const categoria = tipo === 'gasto' ? { categoriaId, ...(subtipoId && { subtipoId }) } : {};
   const regla = tabla === 'palabras' ? { accion: ACCIONES[tipo], ...categoria, ...(tipo === 'ahorro' && { destinoId: ahorroId }) } : categoria;
-  return { config: [{ ...config, id: 'config', [tabla]: { ...config[tabla], [nombre]: regla } }] };
+  const otras = Object.entries(config[tabla] ?? {}).filter(([otra]) => slug(otra) !== slug(nombre));
+  return { config: [{ ...config, id: 'config', [tabla]: { ...Object.fromEntries(otras), [nombre]: regla } }] };
 }
 
 export function borrarRegla({ config }, tabla, nombre) {

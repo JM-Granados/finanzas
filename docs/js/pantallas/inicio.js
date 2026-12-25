@@ -3,13 +3,14 @@ import { porCategoria } from '../analisis.js';
 import { leerConexion } from '../datos.js';
 import { aCRC } from '../dinero.js';
 import { icono } from '../iconos.js';
-import { puedoPagar, resumen } from '../motor.js';
+import { puedoPagar, resumen, saldoBanco } from '../motor.js';
 import { elegirPeriodo } from '../periodos.js';
 import { presupuestos } from '../presupuesto.js';
 import { categoriasDe, leerMonto } from '../registro.js';
+import { resumenTarjeta } from '../tarjeta.js';
 import { cabecera, campo, cifra, dinero, fecha, ficha, formulario, grupo, h, insignia, monto, renglon, selector, subtitulo } from '../ui.js';
 import {
-  avisosDeFijos, avisosDeQuincena, conBarra, contraTope, filaDeMovimiento, iconoDeCategoria, modoDePeriodo, rangoDe, resumenDeCorreos,
+  avisosDeFijos, avisosDeQuincena, conBarra, contraLimite, contraTope, filaDeMovimiento, iconoDeCategoria, modoDePeriodo, rangoDe, resumenDeCorreos,
 } from './comunes.js';
 import { montos } from './tarjeta.js';
 
@@ -49,6 +50,30 @@ function gastosDelPeriodo({ estado, hoy }) {
   ];
 }
 
+function filaDeCuenta({ estado: { movimientos, planes, config }, hoy }, cuenta) {
+  if (cuenta.clase === 'debito') {
+    const saldo = saldoBanco(cuenta, movimientos, hoy);
+    return renglon({ icono: 'bank', color: 'menta', titulo: cuenta.nombre, valor: dinero(saldo, cuenta.moneda), clase: saldo < 0 ? 'mal' : '', href: `#movimientos/${cuenta.id}` });
+  }
+  const { cupo } = resumenTarjeta({ cuenta, movimientos, planes, hoy, tasa: config.tasaRef });
+  const { parte, color, ...datos } = contraLimite(cuenta, cupo);
+  const fila = renglon({ icono: 'credit-card', color: 'azul', titulo: cuenta.nombre, ...datos });
+  return parte === undefined ? fila : conBarra(fila, parte, color);
+}
+
+const enOrden = (a, b) => (a.moneda ?? '').localeCompare(b.moneda ?? '') || a.nombre.localeCompare(b.nombre, 'es');
+
+const cuentas = (ctx) => [
+  subtitulo('Cuentas'),
+  grupo(['debito', 'credito'].flatMap((clase) => ctx.estado.cuentas.filter((cuenta) => cuenta.clase === clase).sort(enOrden)).map((cuenta) => filaDeCuenta(ctx, cuenta))),
+];
+
+const sinDolar = (ctx) => [
+  cabecera('Inicio'),
+  grupo(renglon({ icono: 'currency-dollar', color: 'naranja', titulo: 'Falta el precio del dólar', detalle: 'Escríbelo en Ajustes para poder sumar tus cuentas', href: '#ajustes' })),
+  cuentas(ctx),
+];
+
 function filaDeAhorros({ estado, hoy }) {
   const apartado = estado.apartados.some(({ estado: cual }) => cual === 'ahorro');
   const donde = [...ahorrosDe(estado).map(({ nombre }) => nombre), apartado && 'apartado en tu banco'].filter(Boolean);
@@ -65,6 +90,16 @@ export function inicio(ctx) {
       h('p', null, `Para empezar, ${conectada ? '' : 'conecta tu hoja y luego '}agrega tu cuenta, tu tarjeta y tu quincena.`),
       h('a', { class: 'boton', href: '#ajustes' }, 'Ir a Ajustes'))];
   }
+  try {
+    return completo(ctx, conectada);
+  } catch (error) {
+    if (estado.config.tasaRef) throw error;
+    return sinDolar(ctx);
+  }
+}
+
+function completo(ctx, conectada) {
+  const { estado, hoy } = ctx;
   const r = resumen(estado, hoy);
   const cuadrados = estado.cuentas.filter(({ clase }) => clase === 'debito').map(({ cuadrado }) => cuadrado);
   const cuadrado = cuadrados.every(Boolean) && cuadrados.sort()[0];
@@ -93,6 +128,7 @@ export function inicio(ctx) {
     avisosDeQuincena(ctx),
     avisosDeFijos(ctx),
     grupo(renglon(resumenDeCorreos(estado, conectada))),
+    cuentas(ctx),
     gastosDelPeriodo(ctx),
     subtitulo('Lo que guardas'),
     grupo(filaDeAhorros(ctx)),

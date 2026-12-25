@@ -23,7 +23,7 @@ export function tarjeta({ estado, hoy, guardar, volver }) {
     return h('section', null,
       grupo(
         renglon({ icono: 'credit-card', color: 'azul', titulo: cuenta.nombre, detalle: `Corta el ${cuenta.diaCorte} · se paga el ${cuenta.diaPago}` }),
-        r.cupo !== null && renglon({ icono: 'wallet', color: 'menta', titulo: 'Cupo disponible', valor: dinero(r.cupo, cuenta.limite.moneda), clase: r.cupo < 0 ? 'mal' : '' }),
+        Number.isFinite(r.cupo) && renglon({ icono: 'wallet', color: 'menta', titulo: 'Cupo disponible', valor: dinero(r.cupo, cuenta.limite.moneda), clase: r.cupo < 0 ? 'mal' : '' }),
         (r.aFavor.CRC > 0 || r.aFavor.USD > 0) && renglon({ icono: 'arrow-down-left', color: 'verde', titulo: 'A tu favor', valor: montos(r.aFavor), clase: 'entra' })),
       vivos.map((corte) => [
         subtitulo(`Corte del ${fecha(corte.corte)}`, h('span', null, `Vence el ${fecha(corte.vence)}`)),

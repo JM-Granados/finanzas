@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { categoriasDe } from '../docs/js/registro.js';
+import { categoriasDe, reglasIniciales } from '../docs/js/registro.js';
 import { resumen } from '../docs/js/motor.js';
 import { cargarServidor } from './cargar.js';
 import { compra, debitada, flex, sinpeTiempoReal, uber } from './correos-falsos.js';
@@ -14,11 +14,11 @@ const CUENTAS = [
 ];
 const REGLAS = { 'Soda Ejemplo': { categoriaId: 'comida', subtipoId: 'restaurante' } };
 
-const fusionar = (movimientos, { cuentas = CUENTAS, deudas = [], config = { reglasCategoria: REGLAS, tasaRef: 500 } } = {}) => {
+const fusionar = (movimientos, { cuentas = CUENTAS, deudas = [], config = { reglasCategoria: REGLAS, tasaRef: 500 }, ahora = '2026-03-10T23:59' } = {}) => {
   const entrada = structuredClone(movimientos);
-  const una = structuredClone(s.fusionar(movimientos, cuentas, deudas, config));
+  const una = structuredClone(s.fusionar(movimientos, cuentas, deudas, config, ahora));
   assert.deepEqual(movimientos, entrada, 'no cambia lo que recibe');
-  assert.deepEqual(structuredClone(s.fusionar(una, cuentas, deudas, config)), una, 'repetir da lo mismo');
+  assert.deepEqual(structuredClone(s.fusionar(una, cuentas, deudas, config, ahora)), una, 'repetir da lo mismo');
   return una;
 };
 const una = (movimiento, opciones) => fusionar([movimiento], opciones)[0];
@@ -44,6 +44,70 @@ test('Uber, Uber Eats y DiDi ya traen su categoría', () => {
   assert.deepEqual(ver(una(leer(uber())), 'categoriaId', 'subtipoId', 'estado'), ['transporte', 'uber', 'ok']);
   assert.deepEqual(ver(una(leer(uber({ servicio: 'ordering' }))), 'categoriaId', 'subtipoId', 'estado'), ['comida', 'uber-eats', 'ok']);
   assert.deepEqual(ver(una(leer(compra({ comercio: 'DIDI' }))), 'categoriaId', 'subtipoId', 'estado'), ['transporte', 'didi', 'ok']);
+});
+
+test('la regla de un comercio vale para todas sus sucursales, y gana la más larga', () => {
+  const reglasCategoria = { Ejemplo: { categoriaId: 'compras' }, 'Súper Ejemplo': { categoriaId: 'comida' }, 'SUPER EJEMPLO CAFE': { categoriaId: 'salidas' } };
+  const categoria = (comercio) => una(leer(compra({ comercio })), { config: { reglasCategoria } }).categoriaId;
+  assert.equal(categoria('SUPER EJEMPLO 24'), 'comida');
+  assert.equal(categoria('DLC*SUPER EJEMPLO ESCAZU'), 'comida');
+  assert.equal(categoria('SUPER EJEMPLO CAFE 3'), 'salidas');
+  assert.equal(categoria('SUPEREJEMPLO'), undefined);
+  assert.equal(una(leer(compra({ comercio: '***' })), { config: { reglasCategoria: { '-': { categoriaId: 'compras' } } } }).estado, 'por_revisar');
+});
+
+test('los comercios conocidos clasifican desde el primer día, y tu regla gana', () => {
+  const [config] = reglasIniciales({ cuentas: [], categorias: [], config: {} }).config;
+  assert.doesNotThrow(() => s.validar('config', [{ ...config, actualizado: '2026-03-10T20:00:00.000Z' }]));
+  const lugar = (comercio, extra) => {
+    const m = una(leer(compra({ comercio })), { config: { ...config, reglasCategoria: { ...config.reglasCategoria, ...extra } } });
+    return [m.categoriaId, m.subtipoId, m.estado].join(' ');
+  };
+  assert.equal(lugar('MAXI PALI EJEMPLO 12'), 'comida supermercado ok');
+  assert.equal(lugar('MAS X MENOS EJEMPLO'), 'comida supermercado ok');
+  assert.equal(lugar("MCDONALD'S 7"), 'comida restaurante ok');
+  assert.equal(lugar('NETFLIX.COM'), 'entretenimiento suscripciones ok');
+  assert.equal(lugar('AMAZON PRIME*AB1'), 'entretenimiento suscripciones ok');
+  assert.equal(lugar('FARMACIA WALMART'), 'salud farmacia ok');
+  assert.equal(lugar('UBER *ONE'), 'entretenimiento suscripciones ok');
+  assert.equal(lugar('TIENDA NUEVA'), '  por_revisar');
+  assert.equal(lugar('WALMART EJEMPLO', { 'WALMART EJEMPLO': { categoriaId: 'casa' } }), 'casa  ok');
+});
+
+test('un cobro de Uber del BAC no cuenta mientras llega el recibo, y pregunta a las 48 horas', () => {
+  const cobro = leer(compra({ comercio: 'UBER *TRIP' }));
+  const estados = (ahora, ...recibos) => fusionar([cobro, ...recibos], { ahora }).map(({ estado }) => estado);
+  assert.deepEqual(estados('2026-03-12T10:25'), ['ignorado']);
+  assert.deepEqual(estados('2026-03-12T10:26'), ['por_revisar']);
+  const [m] = fusionar([cobro], { ahora: '2026-03-12T10:26' });
+  assert.deepEqual(ver(m, 'cuentaId', 'categoriaId', 'subtipoId'), ['colones', 'transporte', 'uber']);
+  const recibo = (extra) => ({ ...leer(uber()), id: 'uber-x', fecha: '2026-03-10T10:20', fechaCargo: '2026-03-10T10:40', ...extra });
+  const llegó = (extra) => estados('2026-03-20T00:00', recibo(extra))[0] === 'ignorado';
+  assert.ok(llegó());
+  assert.ok(llegó({ borrado: true }));
+  assert.ok(llegó({ fecha: '2026-03-08T07:00', fechaCargo: '2026-03-11T10:26' }));
+  assert.ok(!llegó({ fecha: '2026-03-08T07:00', fechaCargo: '2026-03-11T10:27' }));
+  assert.ok(!llegó({ ultimos4: '2222' }));
+  const lejos = { ultimos4: '2222', monto: 450000, fechaCargo: undefined };
+  assert.ok(llegó({ ...lejos, fecha: '2026-03-17T10:26' }));
+  assert.ok(!llegó({ ...lejos, fecha: '2026-03-17T10:27' }));
+  assert.ok(!llegó({ ...lejos, fecha: '2026-03-12T10:26', moneda: 'USD' }));
+});
+
+test('si el recibo de Uber llega tarde, el cobro deja de preguntar; lo que decidiste se queda', () => {
+  const cobro = leer(compra({ comercio: 'UBER *TRIP' }));
+  const tarde = { ahora: '2026-03-13T00:00' };
+  const [m] = fusionar([cobro], tarde);
+  const recibo = { ...leer(uber()), fecha: '2026-03-10T10:20' };
+  assert.deepEqual(fusionar([m, recibo], tarde).map(({ estado }) => estado), ['ignorado', 'ok']);
+  const decidido = [{ ...m, editado: true, estado: 'ok' }, { ...m, id: 'b', editado: true, estado: 'ignorado' }, { ...m, id: 'c', borrado: true, estado: 'ignorado' }];
+  assert.deepEqual(fusionar(decidido, tarde), decidido);
+});
+
+test('la membresía de Uber usa su propia regla y no espera recibo', () => {
+  const config = { reglasCategoria: { 'Uber One': { categoriaId: 'entretenimiento', subtipoId: 'suscripciones' } } };
+  const m = una(leer(compra({ comercio: 'UBER *ONE' })), { config });
+  assert.deepEqual(ver(m, 'categoriaId', 'subtipoId', 'estado'), ['entretenimiento', 'suscripciones', 'ok']);
 });
 
 test('las categorías que usa el servidor existen en la app', () => {

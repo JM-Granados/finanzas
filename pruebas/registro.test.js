@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { ahora } from '../docs/js/fechas.js';
 import {
-  borrarCategoria, borrarMovimiento, categoriasDe, categoriaDesde, cuentaDesde, guardarCategoria, leerMonto, movimientoDesde, planDesde, quincenaConfirmada,
+  borrarCategoria, borrarMovimiento, categoriasDe, categoriaDesde, comerciosDe, cuentaDesde, guardarCategoria, guardarComercios, leerMonto, movimientoDesde, planDesde, quincenaConfirmada,
+  reglasIniciales,
 } from '../docs/js/registro.js';
 
 const HOY = '2026-12-10';
@@ -189,6 +190,43 @@ test('borrar o cambiar una categoría de fábrica guarda también las demás', (
   assert.equal(movimientos, undefined);
   assert.equal(guardarCategoria(vacio, { id: 'nueva', nombre: 'Nueva', subtipos: [] }).categorias.length, categoriasDe([]).length + 1);
   assert.deepEqual(guardarCategoria({ ...vacio, categorias: [TRANSPORTE] }, TRANSPORTE), { categorias: [TRANSPORTE] });
+});
+
+test('la primera cuenta trae comercios conocidos, solo una vez y solo en categorías que existen', () => {
+  const vacio = { ...estado(), cuentas: [], categorias: [], config: { feriados: [] } };
+  const { config: [{ id, feriados, reglasCategoria }] } = reglasIniciales(vacio);
+  assert.deepEqual([id, feriados], ['config', []]);
+  const nombres = Object.keys(reglasCategoria);
+  const conocida = ({ categoriaId, subtipoId }) => categoriasDe([]).some((c) => c.id === categoriaId && (!subtipoId || c.subtipos.some((s) => s.id === subtipoId)));
+  for (const nombre of nombres) assert.ok(conocida(reglasCategoria[nombre]), nombre);
+  assert.equal(new Set(nombres.map((nombre) => nombre.toLowerCase())).size, nombres.length);
+  assert.deepEqual(reglasCategoria.Walmart, { categoriaId: 'comida', subtipoId: 'supermercado' });
+  assert.deepEqual(reglasIniciales({ ...vacio, cuentas: [visa] }), {});
+  assert.deepEqual(reglasIniciales({ ...vacio, config: { reglasCategoria: {} } }), {});
+  const propias = reglasIniciales({ ...vacio, categorias: [{ id: 'comida', nombre: 'Comida', subtipos: [] }] }).config[0].reglasCategoria;
+  assert.deepEqual([propias.Walmart, propias.Netflix], [{ categoriaId: 'comida' }, undefined]);
+});
+
+test('los comercios de un tipo se ven, se agregan y se quitan sin tocar los demás', () => {
+  const reglasCategoria = {
+    'SUPER EJEMPLO': { categoriaId: 'mascotas', subtipoId: 'perro' }, 'VETE, S.A.': { categoriaId: 'mascotas', subtipoId: 'perro' },
+    General: { categoriaId: 'mascotas' }, Ajena: { categoriaId: 'comida' }, Suelta: { categoriaId: 'mascotas', subtipoId: 'gato' },
+  };
+  const con = { config: { tasaRef: 500, reglasCategoria } };
+  assert.equal(comerciosDe(con, 'mascotas', 'perro'), 'SUPER EJEMPLO, VETE S.A.');
+  assert.equal(comerciosDe(con, 'mascotas'), 'General');
+  assert.equal(comerciosDe({ config: {} }, 'mascotas'), '');
+  const mascotas = { id: 'mascotas', nombre: 'Mascotas', subtipos: [{ id: 'perro', nombre: 'Perro' }, { id: 'nuevo', nombre: 'Pez' }] };
+  const guardar = (...tipos) => guardarComercios(con, mascotas, tipos);
+  assert.deepEqual(guardar({ comercios: 'General' }, { id: 'perro', nombre: 'Can', comercios: 'VETE S.A.,  AJENA, , ***' }, { nombre: ' Pez ', comercios: 'Acuario' }), {
+    config: [{ id: 'config', tasaRef: 500, reglasCategoria: {
+      Suelta: { categoriaId: 'mascotas', subtipoId: 'gato' }, General: { categoriaId: 'mascotas' },
+      'VETE S.A.': { categoriaId: 'mascotas', subtipoId: 'perro' }, AJENA: { categoriaId: 'mascotas', subtipoId: 'perro' }, Acuario: { categoriaId: 'mascotas', subtipoId: 'nuevo' },
+    } }],
+  });
+  assert.deepEqual(guardarComercios({ config: {} }, mascotas, [{ comercios: ' ' }]), {});
+  assert.deepEqual(guardar({ comercios: 'General' }), {});
+  assert.throws(() => categoriaDesde(undefined, { nombre: 'Mascotas', tipos: [{ nombre: '', comercios: 'Acuario' }] }), /nombre del tipo/);
 });
 
 test('los últimos 4 dígitos se escriben seguidos o separados', () => {

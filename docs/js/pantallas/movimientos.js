@@ -17,7 +17,11 @@ const PAGINA = 100;
 const SIN_FILTROS = { buscar: '', periodo: '', categoria: '', cuenta: '', limite: PAGINA };
 let vista = SIN_FILTROS;
 
-export function movimientos({ estado, hoy, pintar: repintar }) {
+export function movimientos({ estado, hoy, pintar: repintar }, cuentaId) {
+  if (cuentaId) {
+    vista = { ...SIN_FILTROS, cuenta: cuentaId };
+    history.replaceState(null, '', '#movimientos');
+  }
   const lista = h('div', null);
   const intereses = interesesDe(estado, hoy);
   const modo = modoDePeriodo();

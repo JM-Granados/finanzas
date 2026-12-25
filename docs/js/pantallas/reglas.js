@@ -21,8 +21,8 @@ export function reglas({ estado, volver }) {
   return [
     cabeceraHoja('Reglas', volver, { icono: 'caret-left', texto: 'Volver' }),
     h('p', { class: 'nota' }, tablas.length
-      ? 'Lo que aprendí de tus “Siempre igual”. Un cambio vale para los próximos correos; lo ya anotado se queda como está.'
-      : 'Todavía no hay reglas. Se crean cuando activas “Siempre igual” al revisar un movimiento.'),
+      ? 'Así clasifico tus correos. Si un comercio calza con dos reglas, gana la más larga. Un cambio vale para los próximos correos; lo ya anotado se queda como está.'
+      : 'Todavía no hay reglas. Se crean cuando activas “Siempre igual” al revisar un movimiento, o al escribir comercios en una categoría.'),
     tablas.map(([tabla, lista]) => [
       subtitulo(PARA[tabla][0]),
       grupo(lista.toSorted(([a], [b]) => a.localeCompare(b, 'es')).map(([nombre, regla]) => renglon({

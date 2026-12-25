@@ -2,7 +2,7 @@ import { activarAvisos } from '../avisos.js';
 import { guardarConexion, leerConexion, llamar, validarConexion } from '../datos.js';
 import { aCopia, cambiosDeCopia, deCopia, entregar, resumenTexto } from '../exportar.js';
 import { tasaDeFlex } from '../movimientos.js';
-import { cuentaDesde, leerMonto, planDesde, reglasDe } from '../registro.js';
+import { cuentaDesde, leerMonto, planDesde, reglasDe, reglasIniciales } from '../registro.js';
 import { accion, cabeceraHoja, campo, comoTexto, dinero, entrada, fecha, formulario, grupo, h, monto, plegable, renglon, selector, subtitulo } from '../ui.js';
 
 const MONEDAS = [['CRC', 'Colones'], ['USD', 'Dólares']];
@@ -69,7 +69,7 @@ export function ajustes(ctx) {
     subtitulo('Categorías y presupuesto'),
     grupo(
       renglon({ icono: 'tag', color: 'morado', titulo: 'Categorías', detalle: 'Lo que esperas que entre y salga, por quincena o mes', href: '#categorias' }),
-      renglon({ icono: 'list-bullets', color: 'azul', titulo: 'Reglas', detalle: 'Tus “Siempre igual”', valor: String(cuantasReglas), href: '#reglas' })),
+      renglon({ icono: 'list-bullets', color: 'azul', titulo: 'Reglas', detalle: 'Dónde va cada comercio y cada palabra', valor: String(cuantasReglas), href: '#reglas' })),
     subtitulo('Conexión'),
     grupo(renglon(leerConexion()
       ? { icono: 'cloud', color: 'menta', titulo: 'Conectada con tu hoja', detalle: 'La clave está guardada en este teléfono' }
@@ -170,7 +170,7 @@ function formCuenta({ estado, momento, guardar, pintar }, c) {
   const usada = c && [...estado.movimientos, ...estado.fijos].some((m) => m.cuentaId === c.id || m.destinoId === c.id);
 
   return [formulario('Guardar', async (datos) => {
-    await guardar({ cuentas: [cuentaDesde({ ...datos, clase: clase.value }, c, momento())] });
+    await guardar({ cuentas: [cuentaDesde({ ...datos, clase: clase.value }, c, momento())], ...reglasIniciales(estado) });
     pintar();
   }, grupo(
   campo('Nombre', entrada('nombre', { value: c?.nombre ?? '', required: true, placeholder: 'BAC' })),

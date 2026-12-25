@@ -28,13 +28,14 @@ const TIPO_POR_ACCION = {
 };
 const TIPOS_QUE_ENTRAN = ['ingreso', 'de_paso_entrada', 'me_prestan', 'abono_recibido'];
 
-function fusionar(movimientos, cuentas, deudas, config) {
+function fusionar(movimientos, cuentas, deudas, config, ahora = horaLocal(new Date().toISOString())) {
   const porId = new Map();
   for (const m of movimientos) {
     const previo = porId.get(m.id);
     if (!previo) porId.set(m.id, m);
     else if (m.origen === 'uber' && !previo.editado && !previo.borrado) porId.set(m.id, { ...previo, ...m });
   }
+  buscarRecibosDeUber(porId, ahora);
   const contexto = {
     cuentas: cuentas.filter(({ borrado }) => !borrado),
     deudas: deudas.filter((deuda) => !deuda.borrado && deuda.clase !== 'preste' && saldoDe(deuda, porId) > 0),
@@ -51,6 +52,19 @@ function fusionar(movimientos, cuentas, deudas, config) {
 
 function estaPendiente({ estado, editado, borrado, origen }) {
   return estado === 'por_revisar' && !editado && !borrado && origen !== 'manual';
+}
+
+function buscarRecibosDeUber(porId, ahora) {
+  const recibos = [...porId.values()].filter(({ origen }) => origen === 'uber');
+  for (const m of porId.values()) {
+    if (m.origen !== 'bac' || m.editado || m.borrado || !esperaRecibo(m.comercio)) continue;
+    const llego = recibos.some((recibo) => [recibo.fecha, recibo.fechaCargo].filter(Boolean).some((fecha) => {
+      const distancia = Math.abs(instante({ fecha }) - instante(m));
+      return (recibo.ultimos4 === m.ultimos4 && distancia <= 24 * HORA) || (recibo.monto === m.monto && recibo.moneda === m.moneda && distancia <= 7 * 24 * HORA);
+    }));
+    const estado = llego || instante({ fecha: ahora }) - instante(m) < 48 * HORA ? 'ignorado' : 'por_revisar';
+    if (estado !== m.estado) porId.set(m.id, { ...m, estado });
+  }
 }
 
 function saldoDe({ id, saldo, fecha = '' }, porId) {
@@ -82,12 +96,12 @@ function clasificarFlex({ ultimos4Destino, monedaDestino }, { cuentas }) {
   return destino ? { destinoId: destino.id, listo: true } : {};
 }
 
-function clasificarCompra({ tipo, comercio, monto, moneda }, cuenta, { comercios, tasa, umbral }) {
+function clasificarCompra({ tipo, comercio, monto, moneda, origen }, cuenta, { comercios, tasa, umbral }) {
   if (tipo === 'ingreso') return {};
-  const regla = comercios.get(normalizar(comercio));
+  const regla = comercios.get(fraseEn(comercios, comercio));
   const enColones = moneda === 'CRC' ? monto : monto * (tasa || Infinity);
   const quizasTasaCero = cuenta && cuenta.clase === 'credito' && enColones >= umbral;
-  return { ...categoriaDe(regla), listo: Boolean(regla) && !quizasTasaCero };
+  return { ...categoriaDe(regla), listo: Boolean(regla) && !quizasTasaCero && !(origen === 'bac' && esperaRecibo(comercio)) };
 }
 
 function tasaDeFlex(porId) {
@@ -100,9 +114,7 @@ function clasificarSinpe({ tipo, concepto, moneda }, { cuentas, palabras, deudas
   const texto = ` ${normalizar(concepto)} `;
   const sentido = TIPOS_QUE_ENTRAN.includes(tipo) ? 'entra' : 'sale';
   const base = { tipo: sentido === 'entra' ? 'ingreso' : 'gasto' };
-  const frase = [...palabras.keys()]
-    .filter((palabra) => palabra && texto.includes(` ${palabra} `))
-    .sort((a, b) => b.length - a.length)[0];
+  const frase = fraseEn(palabras, concepto);
   if (!frase) return base;
   const regla = palabras.get(frase);
   if (regla.accion === 'gasto') return sentido === 'entra' ? base : { ...base, ...categoriaDe(regla), listo: true };
@@ -115,6 +127,11 @@ function clasificarSinpe({ tipo, concepto, moneda }, { cuentas, palabras, deudas
   if (regla.accion === 'prestamo') return { ...propuesta, listo: true };
   const deuda = deudaPara(deudas.filter((d) => d.moneda === moneda), texto.replace(` ${frase} `, ' '));
   return deuda ? { ...propuesta, deudaId: deuda.id, listo: true } : propuesta;
+}
+
+function fraseEn(mapa, texto) {
+  const completo = ` ${normalizar(texto)} `;
+  return [...mapa.keys()].filter((frase) => frase && completo.includes(` ${frase} `)).sort((a, b) => b.length - a.length)[0];
 }
 
 function deudaPara(deudas, texto) {

@@ -58,10 +58,10 @@ export const flex = (extra) => correo('"atencionalcliente@flexbct.com"', 'atenci
 ], { fecha: '2026-03-10T22:29:16.000Z', ...extra });
 
 export const uber = ({
-  viaje = 'Mar 3, 2026 , 7:26 AM', total = 'CRC 2,100.00', servicio = 'riding',
+  viaje = 'Mar 3, 2026 , 7:26 AM', total = 'CRC 2,100.00', servicio = 'riding', saludo = `Thanks for ${servicio}, ANA`, asunto = 'Your Tuesday morning trip with Uber',
   pagos = ['Visa ••••1111 (Cuenta)', 'CRC 2,100.00', '3/7/26 7:44 AM'],
-} = {}, extra) => correo('Uber Receipts', 'noreply@uber.com', 'Your Tuesday morning trip with Uber', [
-  viaje.split(' , ')[0], viaje.split(' , ')[1], viaje, `Thanks for ${servicio}, ANA`, 'We hope you enjoyed your ride this morning.',
+} = {}, extra) => correo('Uber Receipts', 'noreply@uber.com', asunto, [
+  viaje.split(' , ')[0], viaje.split(' , ')[1], viaje, saludo, 'We hope you enjoyed your ride this morning.',
   'Total', total, 'Trip fare', 'CRC 2,000.00', 'Booking Fee', 'CRC 100.00', 'Payments', ...pagos,
   'Want to switch your payment method?', 'Switch',
 ], extra);

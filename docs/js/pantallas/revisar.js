@@ -2,8 +2,8 @@ import { leerConexion } from '../datos.js';
 import { deudasPara, verDeuda } from '../deudas.js';
 import { entra } from '../movimientos.js';
 import {
-  asignarDigitos, clasificar, correoAtrasado, correosRaros, descartarDigitos, digitosSinCuenta, esSinpe, gastosParaDevolver, pendientes, personaDe, responderDePaso, responderPrestamo, responderRepetido,
-  sePuedeDividir, sePuedeRecordar, sugerirDivision,
+  asignarDigitos, clasificar, correoAtrasado, correosRaros, descartarDigitos, digitosSinCuenta, esSinpe, gastosParaDevolver, nombreDeRegla, pendientes, personaDe, responderDePaso, responderPrestamo, responderRepetido,
+  sePuedeDividir, sePuedeRecordar, sinRecibo, sugerirDivision,
 } from '../revision.js';
 import {
   accion, cabecera, campo, diaCercano, dinero, enlace, entrada, fichas, formulario, grupo, h, insignia, interruptor, momentoLocal, plegable, renglon, segmentos, subtitulo,
@@ -36,7 +36,7 @@ export function revisar(ctx, id) {
 
   return [
     cabecera('Por revisar'),
-    correoAtrasado(estado) && h('p', { class: 'aviso' }, `Los correos no se leen desde el ${momentoLocal(estado.correo)}.`),
+    correoAtrasado(estado) && h('p', { class: 'aviso' }, `Los correos no se leen desde el ${momentoLocal(estado.correo)}`),
     desconocida && preguntarCuenta(ctx, desconocida, responder),
     actual && preguntar(ctx, actual, { fila, responder }),
     siguientes.length > 0 && [
@@ -119,7 +119,7 @@ function preguntar(ctx, { m, pregunta, otro, cuotas }, { fila, responder }) {
   ahorro,
   categoria.nodo,
   cuotas && [h('p', { class: 'nota' }, '¿La pasaste a tasa cero? ¿A cuántas cuotas?'), segmentos('cuotas', PLAZOS, '')],
-  sePuedeRecordar(m) && grupo(interruptor(`Siempre igual para ${m.comercio ?? `“${m.concepto}”`}`, 'siempre', Boolean(m.comercio))));
+  sePuedeRecordar(m) && grupo(interruptor(`Siempre igual para ${m.comercio ? nombreDeRegla(m) : `“${m.concepto}”`}`, 'siempre', Boolean(m.comercio))));
   const ajustar = () => {
     const tipo = tipoDe(Object.fromEntries(new FormData(form)));
     if (gasto) gasto.nodo.hidden = esSinpe(m) ? tipo !== 'me_devuelven' : !gasto.gastos.length;
@@ -129,7 +129,14 @@ function preguntar(ctx, { m, pregunta, otro, cuotas }, { fila, responder }) {
   form.addEventListener('change', ajustar);
   ajustar();
   form.classList.add('pregunta');
-  return [subtitulo('¿Qué fue?'), grupo(fila(m)), aviso, entro && partir, form, !entro && partir, masOpciones];
+  const deUber = sinRecibo(m);
+  return [
+    subtitulo('¿Qué fue?'), grupo(fila(m)),
+    deUber && h('p', { class: 'nota' }, 'No llegó el recibo de Uber. El banco avisa un monto estimado que a veces cambia o se anula. Revisa en Uber si te lo cobraron.'),
+    aviso, entro && partir, form,
+    deUber && accion('No se cobró', () => responder(responderRepetido(m, true))),
+    !entro && partir, masOpciones,
+  ];
 }
 
 function gastoParecido(estado, m) {

@@ -123,7 +123,7 @@ function cupoDe(limite, cortes, tasa) {
   if (!limite) return null;
   const deuda = { CRC: 0, USD: 0 };
   for (const { pendiente } of cortes) for (const moneda of MONEDAS) deuda[moneda] += pendiente[moneda];
+  if (deuda[limite.moneda === 'CRC' ? 'USD' : 'CRC'] > 0 && !(tasa > 0)) return undefined;
   if (limite.moneda === 'CRC') return limite.monto - deuda.CRC - aCRC(deuda.USD, 'USD', tasa);
-  if (deuda.CRC > 0 && !(tasa > 0)) throw new Error('Falta el tipo de cambio del dólar.');
   return limite.monto - deuda.USD - Math.round(deuda.CRC / (tasa || 1));
 }

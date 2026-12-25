@@ -6,6 +6,7 @@ const LECTORES = new Map(Object.entries({
 }));
 
 const TIPOS_DE_AVISO = new Map([['COMPRA', 'gasto'], ['CARGO AUTOMATICO', 'gasto'], ['DEVOLUCION', 'ingreso']]);
+const MEMBRESIA = /\buber\W+(?:one|pass)\b/i;
 const MONEDAS = { CRC: 'CRC', USD: 'USD', COLONES: 'CRC', DOLARES: 'USD', DÓLARES: 'USD' };
 const MESES = {
   ene: 1, jan: 1, feb: 2, mar: 3, abr: 4, apr: 4, may: 5, jun: 6, jul: 7,
@@ -37,7 +38,7 @@ function interpretar(correo) {
   if (!leido) return { resultado: 'no_entendido' };
   if (leido.motivo) return { resultado: 'ignorado', motivo: leido.motivo };
   if (!leido.monto) return { resultado: 'ignorado', motivo: 'monto_cero' };
-  return { resultado: 'movimiento', movimiento: { ...leido, estado: 'por_revisar' } };
+  return { resultado: 'movimiento', movimiento: { estado: 'por_revisar', ...leido } };
 }
 
 function dominioVerificado(autenticacion) {
@@ -53,16 +54,22 @@ function dominioVerificado(autenticacion) {
 function leerCompra({ texto }) {
   const lineas = texto.split('\n');
   const comercio = valorDe(lineas, 'Comercio:');
-  if (/\buber\b/i.test(comercio)) return { motivo: 'uber' };
   const importe = leerImporte(valorDe(lineas, 'Monto:'));
   const fecha = fechaConMes(valorDe(lineas, 'Fecha:'));
   const tarjeta = /^\*{4,} ?(\d{4})$/m.exec(texto);
   const tipo = TIPOS_DE_AVISO.get(valorDe(lineas, 'Tipo de Transacción:'));
   if (!importe || !fecha || !tarjeta || !tipo) return null;
+  const deUber = esperaRecibo(comercio);
+  if (deUber && tipo === 'ingreso') return { motivo: 'uber' };
   return {
     id: `${tipo === 'gasto' ? 'bac' : 'devolucion'}-${valorDe(lineas, 'Autorización:').replace(/\W/g, '')}-${compacta(fecha)}-${importe.monto}`,
     fecha, tipo, ...importe, comercio, ultimos4: tarjeta[1], origen: 'bac',
+    ...(deUber && { estado: 'ignorado' }),
   };
+}
+
+function esperaRecibo(comercio = '') {
+  return /\buber\b/i.test(comercio) && !MEMBRESIA.test(comercio);
 }
 
 function leerSinpe({ texto }) {
@@ -98,13 +105,14 @@ function leerFlex({ asunto, fecha, texto }) {
   };
 }
 
-function leerUber({ texto }) {
+function leerUber({ asunto, texto }) {
   const lineas = texto.split('\n');
   if (!lineas.includes('Payments')) return { motivo: 'no_es_recibo' };
-  const servicio = /^Thanks for (riding|ordering)\b/m.exec(texto);
+  if (MEMBRESIA.test(asunto)) return { motivo: 'membresia' };
+  const deComida = /\buber eats\b/i.test(asunto) || /^Thanks for ordering\b/m.test(texto);
   const fecha = lineas.map(fechaConMes).find(Boolean);
   const total = leerImporte(valorDe(lineas, 'Total'));
-  if (!servicio || !fecha || !total) return null;
+  if (!fecha || !total) return null;
   const pagos = lineas.flatMap((linea, i) => {
     const tarjeta = /•+ ?(\d{4})\b/.exec(linea);
     return tarjeta ? [{ ultimos4: tarjeta[1], ...leerImporte(lineas[i + 1] || ''), cobro: fechaDeCobro(lineas[i + 2] || '') }] : [];
@@ -116,7 +124,7 @@ function leerUber({ texto }) {
   if (!claros || monto > total.monto) return null;
   return {
     id: `uber-${compacta(fecha)}`, fecha, fechaCargo: cobro, tipo: 'gasto', monto, moneda: total.moneda,
-    comercio: servicio[1] === 'riding' ? 'Uber' : 'Uber Eats', ultimos4, origen: 'uber',
+    comercio: deComida ? 'Uber Eats' : 'Uber', ultimos4, origen: 'uber',
   };
 }
 

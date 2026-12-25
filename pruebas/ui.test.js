@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { contraTope, efectoDeAbonar, gastoDelDia, ingresoDe, iconoDeCategoria, rangoDe, resumenDeCorreos, rotulo } from '../docs/js/pantallas/comunes.js';
+import { contraLimite, contraTope, efectoDeAbonar, gastoDelDia, ingresoDe, iconoDeCategoria, rangoDe, resumenDeCorreos, rotulo } from '../docs/js/pantallas/comunes.js';
 import { sumarMeses } from '../docs/js/fechas.js';
 import { leerMonto } from '../docs/js/registro.js';
 import { comoTexto, dinero, momentoLocal } from '../docs/js/ui.js';
@@ -49,6 +49,21 @@ test('un tope dice cuánto queda, y el último bus no asusta', () => {
   assert.deepEqual(ver(52000, 0, { dias: 0, precio: 52000 }), ['Te pasaste por ₡520 · 0 días × ₡520', 'rojo', 'mal']);
   assert.equal(contraTope({ gastado: 5 }).detalle, 'Sin tope');
   assert.equal(contraTope({ gastado: 100, tope: 1100, queda: 1000 }, true).detalle, 'Sobraron ₡10 de ₡11');
+});
+
+test('una tarjeta dice cuánto le queda de su límite', () => {
+  const limite = { monto: 120000, moneda: 'USD' };
+  const ver = (cupo, extra = { limite }) => {
+    const { valor, detalle, color, clase, parte, href } = contraLimite(extra, cupo);
+    return [valor, detalle, color, clase, parte && Math.round(parte * 100), href];
+  };
+  assert.deepEqual(ver(120000), ['$1.200', 'Disponibles de $1.200', 'menta', '', 0, '#tarjeta']);
+  assert.deepEqual(ver(24001), ['$240,01', 'Disponibles de $1.200', 'menta', '', 80, '#tarjeta']);
+  assert.deepEqual(ver(24000), ['$240', 'Disponibles de $1.200', 'amarillo', '', 80, '#tarjeta']);
+  assert.deepEqual(ver(0), ['$0', 'Disponibles de $1.200', 'amarillo', '', 100, '#tarjeta']);
+  assert.deepEqual(ver(-500), ['$5', 'Te pasaste del límite de $1.200', 'rojo', 'mal', 100, '#tarjeta']);
+  assert.deepEqual(ver(null, {}), [undefined, 'Ponle su límite para ver cuánto te queda', undefined, undefined, undefined, '#ajustes']);
+  assert.deepEqual(ver(undefined), [undefined, 'Escribe el tipo de cambio en Ajustes', undefined, undefined, undefined, '#ajustes']);
 });
 
 test('una quincena se nombra por sus días', () => {

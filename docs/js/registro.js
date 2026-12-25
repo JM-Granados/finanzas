@@ -4,7 +4,7 @@ import { corteDe, sumarMeses, venceDe } from './fechas.js';
 import { asignacionInicial, resumen } from './motor.js';
 import { esAutomatico } from './movimientos.js';
 
-const slug = (texto) => texto.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+export const slug = (texto) => texto.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 
 const INICIALES = [
   ['Transporte', 'Uber', 'DiDi', 'inDrive', 'Bus', 'Gasolina'],
@@ -18,6 +18,38 @@ const INICIALES = [
 ].map(([nombre, ...tipos]) => ({ id: slug(nombre), nombre, subtipos: tipos.map((tipo) => ({ id: slug(tipo), nombre: tipo })) }));
 
 export const categoriasDe = (guardadas) => (guardadas.length ? guardadas : INICIALES);
+
+const COMERCIOS_CONOCIDOS = {
+  transporte: 'DiDi, inDrive, Quick Pass, Parqueo, Dekra',
+  'transporte/gasolina': 'Servicentro, Gasolinera, Estación de Servicio',
+  comida: 'Rappi, PedidosYa',
+  'comida/supermercado': 'Supermercado, Mini Super, Minisuper, Pulpería, Abastecedor, Walmart, Maxi Palí, Palí, Más x Menos, Masxmenos, Auto Mercado, Automercado, Fresh Market, Perimercado, Perimercados, Megasuper, Mega Super, Super Compro, PriceSmart, Price Smart, AM PM, AMPM, Vindi, Carnicería, Verdulería, Panadería',
+  'comida/restaurante': "Restaurante, Soda, Pizzería, Marisquería, McDonalds, McDonald's, Burger King, KFC, Taco Bell, Pizza Hut, Subway, Wendys, Wendy's, Papa Johns, Papa John's, Dominos, Domino's, Little Caesars, Quiznos, Rostipollos, Spoon",
+  'comida/antojos': 'Heladería, Starbucks, Pops, Dunkin, Krispy Kreme, Cinnabon, Musmanni',
+  'casa/servicios': 'Kolbi, CNFL, ESPH, Jasec',
+  'casa/internet': 'Tigo, Telecable, Cabletica',
+  compras: 'Amazon, AMZN, Temu, AliExpress, Pequeño Mundo, Librería',
+  'compras/ropa': 'Zapatería, Shein, Zara, Pull&Bear, Bershka, Stradivarius, Old Navy, Forever 21, Ekono, Crocs, Payless',
+  'compras/deportes': 'Decathlon, Extremos, Nike, Adidas',
+  'compras/electronica': 'Gollo, La Curacao, Extreme Tech',
+  'compras/hogar': 'Ferretería, EPA, Construplaza, El Lagar, Novex, Cemaco',
+  'salud/farmacia': 'Farmacia, Farmacias, Fischel, Farmavalue',
+  'salud/citas': 'Clínica Bíblica, Hospital CIMA, Hospital Metropolitano',
+  entretenimiento: 'PlayStation, Xbox, Nintendo, Steam',
+  'entretenimiento/suscripciones': 'Uber One, Uber Pass, Netflix, Spotify, Disney Plus, HBO, Paramount, Crunchyroll, YouTube, Google One, Apple.com/bill, iCloud, Prime Video, Amazon Prime, ChatGPT, OpenAI, Anthropic, Claude.ai, Canva, Duolingo',
+  'entretenimiento/salidas': 'Cinépolis, Cinemark, Nova Cinemas, CCM Cinemas',
+};
+
+export function reglasIniciales({ cuentas, categorias, config }) {
+  if (cuentas.length || config.reglasCategoria) return {};
+  const reglas = Object.entries(COMERCIOS_CONOCIDOS).flatMap(([lugar, nombres]) => {
+    const [categoriaId, tipo] = lugar.split('/');
+    const categoria = categoriasDe(categorias).find(({ id }) => id === categoriaId);
+    const subtipoId = categoria?.subtipos.find(({ id }) => id === tipo)?.id;
+    return categoria ? nombres.split(', ').map((nombre) => [nombre, sinVacios({ categoriaId, subtipoId })]) : [];
+  });
+  return { config: [{ ...config, id: 'config', reglasCategoria: Object.fromEntries(reglas) }] };
+}
 
 export function leerMonto(texto) {
   let limpio = texto.trim();
@@ -280,7 +312,7 @@ function presupuestoDesde({ monto, dias, alMes }, nombre) {
 export function categoriaDesde(previa, { nombre, icono, color, tipos, ...general }) {
   exigir(nombre.trim(), 'Escribe el nombre de la categoría.');
   const subtipos = tipos.map((tipo) => ({ ...tipo, nombre: tipo.nombre.trim() }))
-    .filter((tipo) => tipo.id || tipo.nombre || tipo.monto !== undefined)
+    .filter((tipo) => tipo.id || tipo.nombre || tipo.monto !== undefined || tipo.comercios?.trim())
     .map((tipo) => {
       exigir(tipo.nombre, 'Escribe el nombre del tipo, o quítalo.');
       return sinVacios({ id: tipo.id ?? crypto.randomUUID(), nombre: tipo.nombre, presupuesto: presupuestoDesde(tipo, tipo.nombre) });
@@ -289,6 +321,23 @@ export function categoriaDesde(previa, { nombre, icono, color, tipos, ...general
     id: previa?.id ?? crypto.randomUUID(), nombre: nombre.trim(), icono, color, subtipos,
     presupuesto: subtipos.some(({ presupuesto }) => presupuesto) ? undefined : presupuestoDesde(general, nombre.trim()),
   });
+}
+
+export const comerciosDe = ({ config }, categoriaId, subtipoId) => Object.entries(config.reglasCategoria ?? {})
+  .filter(([, regla]) => regla.categoriaId === categoriaId && regla.subtipoId === subtipoId)
+  .map(([nombre]) => nombre.replaceAll(',', '')).join(', ');
+
+export function guardarComercios(estado, { id: categoriaId, subtipos }, tipos) {
+  const { config } = estado;
+  const cambiados = tipos.map(({ id, nombre = '', comercios = '' }) => ({ subtipoId: id ?? subtipos.find((tipo) => tipo.nombre === nombre.trim())?.id, comercios: comercios.trim() }))
+    .filter(({ subtipoId, comercios }) => comercios !== comerciosDe(estado, categoriaId, subtipoId));
+  if (!cambiados.length) return {};
+  const nuevas = cambiados.flatMap(({ subtipoId, comercios }) => comercios.split(/[,\n]+/).map((nombre) => nombre.trim()).filter(slug)
+    .map((nombre) => [nombre, sinVacios({ categoriaId, subtipoId })]));
+  const escritos = new Set(nuevas.map(([nombre]) => slug(nombre)));
+  const quedan = Object.entries(config.reglasCategoria ?? {}).filter(([nombre, regla]) => !escritos.has(slug(nombre))
+    && !cambiados.some(({ subtipoId }) => regla.categoriaId === categoriaId && regla.subtipoId === subtipoId));
+  return { config: [{ ...config, id: 'config', reglasCategoria: Object.fromEntries([...quedan, ...nuevas]) }] };
 }
 
 export function guardarCategoria({ categorias }, nueva) {

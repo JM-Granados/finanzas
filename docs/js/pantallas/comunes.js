@@ -83,6 +83,17 @@ export function contraTope({ gastado, tope, queda, dias, precio }, cerrado) {
   };
 }
 
+export function contraLimite({ limite }, cupo) {
+  if (!limite) return { detalle: 'Ponle su límite para ver cuánto te queda', href: '#ajustes' };
+  if (cupo === undefined) return { detalle: 'Escribe el tipo de cambio en Ajustes', href: '#ajustes' };
+  const total = dinero(limite.monto, limite.moneda);
+  const parte = 1 - cupo / limite.monto;
+  return {
+    href: '#tarjeta', parte, color: cupo < 0 ? 'rojo' : parte >= 0.8 ? 'amarillo' : 'menta', clase: cupo < 0 ? 'mal' : '',
+    valor: dinero(Math.abs(cupo), limite.moneda), detalle: `${cupo < 0 ? 'Te pasaste del límite' : 'Disponibles'} de ${total}`,
+  };
+}
+
 export const nombreDeTipo = (tipo) => POR_TIPO[tipo]?.[0] ?? tipo;
 
 export const signo = (m) => (entra(m) ? '+' : '');

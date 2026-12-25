@@ -83,6 +83,15 @@ test('un plan empezado antes de usar la app solo debe lo que falta', () => {
   assert.equal(cortes[0].corte, '2027-02-28');
 });
 
+test('sin tipo de cambio el cupo no se sabe, pero la tarjeta sigue calculando', () => {
+  const sinTasa = (movimientos, limite) => resumenTarjeta({ cuenta: { ...cuenta, limite }, movimientos, planes: [], hoy: '2026-12-24' });
+  const enDolares = { monto: 60000, moneda: 'USD' };
+  assert.equal(sinTasa([compra(500000)], enDolares).cupo, undefined);
+  assert.equal(sinTasa([compra(500000)], enDolares).cortes[0].pendiente.CRC, 500000);
+  assert.equal(sinTasa([compra(1000, { moneda: 'USD' })], enDolares).cupo, 59000);
+  assert.equal(sinTasa([compra(1000, { moneda: 'USD' })], { monto: 1000000, moneda: 'CRC' }).cupo, undefined);
+});
+
 test('el cupo descuenta todo el saldo a tasa cero', () => {
   const limite = { limite: { monto: 60000, moneda: 'USD' } };
   assert.equal(ver([], [plan], limite).cupo, 0);

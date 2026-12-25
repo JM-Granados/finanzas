@@ -44,10 +44,19 @@ test('todos los meses en español', () => {
   assert.equal(movimiento(compra({ fecha: 'Sep 5, 2026, 09:00' })).fecha, '2026-09-05T09:00');
 });
 
-test('los avisos de Uber del BAC se ignoran, también sus devoluciones', () => {
-  assert.deepEqual(interpretar(compra({ comercio: 'DLC* UBER RIDES' })), ignorado('uber'));
+test('un cobro de Uber del BAC se guarda sin contar, y su devolución se ignora', () => {
+  assert.deepEqual(movimiento(compra({ comercio: 'DLC* UBER RIDES' })), {
+    id: 'bac-000123-20260310T1026-450000', fecha: '2026-03-10T10:26', tipo: 'gasto', monto: 450000, moneda: 'CRC',
+    comercio: 'DLC* UBER RIDES', ultimos4: '1111', origen: 'bac', estado: 'ignorado',
+  });
   assert.deepEqual(interpretar(compra({ comercio: 'UBER *EATS', tipo: 'DEVOLUCION' })), ignorado('uber'));
-  assert.equal(movimiento(compra({ comercio: 'HUBER HERMANOS' })).comercio, 'HUBER HERMANOS');
+  assert.deepEqual(interpretar(compra({ comercio: 'UBER *EATS', monto: '' })), NO_ENTENDIDO);
+  assert.equal(movimiento(compra({ comercio: 'HUBER HERMANOS' })).estado, 'por_revisar');
+});
+
+test('la membresía de Uber es una compra normal, porque no trae recibo de viaje', () => {
+  for (const comercio of ['UBER *ONE', 'UBER ONE MEMBERSHIP', 'Uber* Pass']) assert.equal(movimiento(compra({ comercio })).estado, 'por_revisar', comercio);
+  assert.deepEqual(interpretar(uber({ asunto: 'Your Uber One membership receipt' })), ignorado('membresia'));
 });
 
 test('una devolución entra a la tarjeta y no se confunde con la compra', () => {
@@ -133,6 +142,14 @@ test('Uber guarda la fecha del viaje y la del cobro', () => {
   assert.equal(movimiento(uber({ servicio: 'ordering' })).comercio, 'Uber Eats');
 });
 
+test('el recibo de Uber se lee con cualquier saludo', () => {
+  const envio = { saludo: "Here's your receipt for your delivery, ANA" };
+  assert.deepEqual(movimiento(uber(envio)), movimiento(uber()));
+  assert.equal(movimiento(uber({ ...envio, asunto: 'Your Tuesday evening order with Uber Eats' })).comercio, 'Uber Eats');
+  assert.equal(movimiento(uber({ servicio: 'tipping' })).comercio, 'Uber');
+  assert.deepEqual(interpretar(uber({ ...envio, viaje: 'pronto , ya' })), NO_ENTENDIDO);
+});
+
 test('Uber cobra en la tarjeta solo su parte', () => {
   const mixto = uber({ pagos: ['Uber Cash', 'CRC 600.00', '3/3/26 7:40 AM', 'Visa ••••1111', 'CRC 1,500.00', '3/3/26 7:44 AM'] });
   assert.equal(movimiento(mixto).monto, 150000);
@@ -148,7 +165,6 @@ test('Uber sin tarjeta se ignora solo si fue en efectivo', () => {
 test('Uber que no cuadra queda como no entendido', () => {
   for (const cambio of [
     { total: 'US$5.00' },
-    { servicio: 'signing up' },
     { pagos: ['Visa ••••1111', 'CRC 9,999.00', '3/3/26 7:44 AM'] },
     { pagos: ['Visa ••••1111', 'USD 4.00', '3/3/26 7:44 AM'] },
     { pagos: ['Visa ••••1111', 'CRC 2,100.00', 'pronto'] },
@@ -175,6 +191,5 @@ test('solo se acepta un remitente conocido con la firma de su dominio', () => {
 test('la publicidad de Uber y los avisos de Flex que no son cambios se ignoran', () => {
   const anuncio = uber({}, { texto: 'Save 20% on your next ride\nOrder now' });
   assert.deepEqual(interpretar(anuncio), ignorado('no_es_recibo'));
-  assert.deepEqual(interpretar(uber({ servicio: 'tipping' })), NO_ENTENDIDO);
   assert.deepEqual(interpretar(flex({ asunto: 'Código de seguridad', texto: 'Su código es 1234' })), ignorado('no_es_cambio'));
 });
