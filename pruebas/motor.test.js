@@ -163,7 +163,7 @@ test('los dólares se suman en colones', () => {
 
 test('sin tarjeta ni quincena configuradas también funciona', () => {
   const r = resumen({ cuentas: [debito(40000)], movimientos: [], planes: [], apartados: [], config: {} }, '2026-11-29');
-  assert.deepEqual(r, { banco: 40000, comprometido: 0, apartado: 0, disponible: 40000, margen: 40000, quincenas: [] });
+  assert.deepEqual(r, { banco: 40000, comprometido: 0, apartado: 0, disponible: 40000, margen: 40000, quincenas: [], proximos: [], hasta: '2026-11-29' });
 });
 
 test('el saldo rechaza un monto en otra moneda sin su equivalente', () => {

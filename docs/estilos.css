@@ -239,6 +239,7 @@ button:disabled { opacity: .5; }
 .renglon:not(:has(> .insignia)) .carril { padding-left: 0; }
 .medida { display: block; height: 6px; border-radius: 0 3px 3px 0; background: var(--c); }
 .panel { padding-top: 14px; }
+section[id] { scroll-margin-top: calc(env(safe-area-inset-top) + 8px); }
 .panel > .nota { margin: 10px 16px 14px; }
 .lectura { display: flex; flex-wrap: wrap; gap: 4px 18px; padding: 0 16px; font-size: .92rem; }
 .lectura > small { width: 100%; }
@@ -251,7 +252,7 @@ button:disabled { opacity: .5; }
 .guia line, .cursor { stroke: var(--linea); }
 .cursor { stroke: var(--suave); }
 .elegida { fill: rgb(255 255 255 / .06); }
-.linea { fill: none; stroke: var(--c); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.grafica .linea { fill: none; stroke: var(--c); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .relleno { opacity: .1; }
 .bola { stroke: #151819; stroke-width: 2; }
 

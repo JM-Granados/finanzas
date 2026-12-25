@@ -34,7 +34,7 @@ export function deudas(ctx) {
       prestamos.map((prestamo) => filaDePrestamo(ctx, prestamo)),
       plegable({ icono: 'plus', color: 'menta', titulo: 'Agregar uno que ya tenías', nuevo: true }, formDeuda(ctx))),
     h('div', { class: 'botones' }, enlace('Presté', '#prestamo/presto'), enlace('Me prestaron', '#prestamo/me_prestan')),
-    subtitulo('Pagos fijos'),
+    subtitulo('Pagos fijos', h('a', { href: '#calendario' }, 'Ver calendario')),
     grupo(
       enOrden(estado.fijos).filter((fijo) => siguePagandose(fijo, estado.cuentas)).map((fijo) => filaDeFijo(ctx, fijo)),
       plegable({ icono: 'plus', color: 'menta', titulo: 'Agregar pago fijo', nuevo: true }, formFijo(ctx))),

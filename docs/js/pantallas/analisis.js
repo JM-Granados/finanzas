@@ -3,15 +3,16 @@ import { diasDePago, sumarDias, sumarMeses } from '../fechas.js';
 import { icono } from '../iconos.js';
 import { elegirPeriodo } from '../periodos.js';
 import { presupuestos } from '../presupuesto.js';
+import { patrimonioEnElTiempo } from '../patrimonio.js';
 import { categoriasDe } from '../registro.js';
 import { cabeceraHoja, cifra, dinero, enlace, fecha, grupo, h, plegable, renglon, subtitulo } from '../ui.js';
 import { conBarra, contraTope, iconoDeCategoria, modoDePeriodo, nombreDePeriodo, rotulo, selectorDePeriodo, tituloDePeriodo } from './comunes.js';
 
 const ANCHO = 320;
 const ALTO = 172;
-const PLANO = { derecha: 272, arriba: 10, abajo: 144 };
+const PLANO = { derecha: 262, arriba: 10, abajo: 144 };
 const conComa = (numero) => String(Math.round(numero * 100) / 100).replace('.', ',');
-const corto = (colones) => (colones >= 1e6 ? `${conComa(colones / 1e6)} M` : colones >= 1000 ? `${conComa(colones / 1000)} mil` : conComa(colones));
+export const corto = (colones) => (colones < 0 ? `−${corto(-colones)}` : colones >= 1e6 ? `${conComa(colones / 1e6)} M` : colones >= 1000 ? `${conComa(colones / 1000)} mil` : conComa(colones));
 const PASADO = { quincena: 'la quincena anterior', mes: 'el mes anterior' };
 
 function porciento(parte) {
@@ -57,8 +58,24 @@ export function analisis(ctx, pedido, categoriaId, subtipoId) {
     subtitulo('Entra y sale por quincena'),
     graficaDeQuincenas(estado, hasta, hoy),
     subtitulo('Lo que debes'),
-    graficaDeDeuda(estado, hasta, hoy),
+    graficaEnElTiempo(deudaEnElTiempo(estado, desdeCuando(estado, hasta, hoy), hasta), hoy, DEUDA),
+    seccionDeTotal(estado, hasta, hoy),
   ];
+}
+
+function seccionDeTotal(estado, hasta, hoy) {
+  const puntos = patrimonioEnElTiempo(estado, desdeCuando(estado, hasta, hoy), hasta);
+  const { cuentas, ahorros, aFavor, debo, meDeben } = puntos.at(-1);
+  return h('section', { id: 'total' },
+    subtitulo('Cuánto tienes en total'),
+    graficaEnElTiempo(puntos, hoy, TOTAL),
+    grupo(
+      renglon({ icono: 'bank', color: 'menta', titulo: 'En tus cuentas', valor: dinero(cuentas), clase: cuentas < 0 ? 'mal' : '' }),
+      renglon({ icono: 'piggy-bank', color: 'verde', titulo: 'Ahorros', valor: dinero(ahorros) }),
+      aFavor > 0 && renglon({ icono: 'credit-card', color: 'azul', titulo: 'A tu favor en tarjetas', valor: dinero(aFavor) }),
+      renglon({ icono: 'coins', color: 'naranja', titulo: 'Lo que debes', valor: `${debo > 0 ? '−' : ''}${dinero(debo)}` }),
+      meDeben > 0 && renglon({ icono: 'users', color: 'gris', titulo: 'Te deben', detalle: 'Aparte: no lo sumo hasta que te paguen', valor: dinero(meDeben) })),
+    estado.cuentas.some(({ moneda }) => moneda === 'USD') && h('p', { class: 'nota' }, 'Tus dólares van al precio de hoy, también en los días de antes.'));
 }
 
 const irA = (periodo, nombre, texto) => h('button', {
@@ -140,13 +157,17 @@ function detalle({ estado, hoy, volver }, { modo, periodo, hasta }, categoriaId,
   ];
 }
 
-function escala(mayor) {
-  const base = 10 ** Math.floor(Math.log10(mayor / 2));
-  const paso = [1, 2, 2.5, 5, 10].map((n) => n * base).find((n) => n * 2 >= mayor);
-  return { tope: paso * 2, y: (monto) => PLANO.abajo - (monto / (paso * 2)) * (PLANO.abajo - PLANO.arriba) };
+export function escala(mayor, menor = 0) {
+  const caben = mayor > 0 && menor < 0 ? 3 : 2;
+  const base = 10 ** Math.floor(Math.log10((mayor - menor) / caben));
+  const paso = [1, 2, 2.5, 5, 10, 20, 25, 50].map((n) => n * base).find((n) => Math.ceil(mayor / n) - Math.floor(menor / n) <= caben);
+  const piso = Math.floor(menor / paso);
+  const cuantas = menor < 0 ? Math.ceil(mayor / paso) - piso : 2;
+  const lineas = Array.from({ length: cuantas + 1 }, (_, i) => (piso + i) * paso);
+  return { lineas, y: (monto) => PLANO.abajo - ((monto - lineas[0]) / (cuantas * paso)) * (PLANO.abajo - PLANO.arriba) };
 }
 
-const rejilla = ({ tope, y }) => [0, tope / 2, tope].map((valor) => svg('g', { class: 'guia' },
+const rejilla = ({ lineas, y }) => lineas.map((valor) => svg('g', { class: 'guia' },
   svg('line', { x1: 0, x2: PLANO.derecha, y1: y(valor), y2: y(valor) }),
   svg('text', { x: ANCHO, y: y(valor) + 4, 'text-anchor': 'end' }, corto(valor / 100))));
 
@@ -190,7 +211,7 @@ function graficaDeQuincenas(estado, hasta, hoy) {
   const mayor = Math.max(...quincenas.flatMap((q) => [q.entra, q.sale]));
   if (quincenas.length < 2 || !mayor) return h('div', { class: 'grupo panel' }, leyenda, h('p', { class: 'nota' }, 'Con la próxima quincena vas a poder compararlas.'));
 
-  const { tope, y } = escala(mayor);
+  const { lineas, y } = escala(mayor);
   const ancho = Math.min(18, (banda - 10) / 2);
   const columna = (i, lado, monto, color) => {
     const x = i * banda + banda / 2 + (lado ? 1 : -1 - ancho);
@@ -202,7 +223,7 @@ function graficaDeQuincenas(estado, hasta, hoy) {
   };
   return h('div', { class: 'grupo panel' }, leyenda,
     lienzo(`Lo que entra y sale en ${quincenas.length} quincenas`, quincenas.length, (x) => Math.floor(x / banda), elegir,
-      fondo, rejilla({ tope, y }),
+      fondo, rejilla({ lineas, y }),
       quincenas.flatMap((q, i) => [...columna(i, 0, q.entra, 'menta'), ...columna(i, 1, q.sale, 'morado'),
         svg('text', { x: (i + 0.5) * banda, y: ALTO - 8, 'text-anchor': 'middle' }, fecha(q.desde))])),
     losNumeros(quincenas.toReversed().map((q) => renglon({
@@ -210,19 +231,24 @@ function graficaDeQuincenas(estado, hasta, hoy) {
     }))));
 }
 
-function graficaDeDeuda(estado, hasta, hoy) {
-  const desde = [inicioDe(estado, hoy), sumarMeses(hasta, -12, Number(hasta.slice(8)))].sort()[1];
-  const puntos = deudaEnElTiempo(estado, desde, hasta);
+const DEUDA = { nombre: 'Debes', color: 'naranja', resumen: 'Lo que debes', vacio: 'No debes nada.' };
+const TOTAL = { nombre: 'Tienes', color: 'menta', resumen: 'Cuánto tienes en total', vacio: 'Todavía no hay nada que sumar.' };
+
+const desdeCuando = (estado, hasta, hoy) => [inicioDe(estado, hoy), sumarMeses(hasta, -12, Number(hasta.slice(8)))].sort()[1];
+
+function graficaEnElTiempo(puntos, hoy, { nombre, color, resumen, vacio }) {
+  const [desde, hasta] = [puntos[0].fecha, puntos.at(-1).fecha];
   const monto = h('strong', null);
   const titulo = h('small', null);
-  const lectura = h('div', { class: 'lectura' }, titulo, h('div', null, 'Debes', monto));
+  const lectura = h('div', { class: 'lectura' }, titulo, h('div', null, nombre, monto));
   const instante = (dia) => Date.parse(`${dia}T00:00Z`);
   const total = instante(hasta) - instante(desde) || 1;
   const lugares = puntos.map((punto) => 6 + ((instante(punto.fecha) - instante(desde)) / total) * (PLANO.derecha - 12));
-  const mayor = Math.max(...puntos.map((punto) => punto.monto));
-  const { tope, y } = escala(mayor || 1);
+  const valores = puntos.map((punto) => punto.monto);
+  const hay = valores.some(Boolean);
+  const { lineas, y } = escala(hay ? Math.max(0, ...valores) : 1, Math.min(0, ...valores));
   const guia = svg('line', { class: 'cursor', y1: PLANO.arriba, y2: PLANO.abajo });
-  const bola = svg('circle', { class: 'bola naranja', r: 5 });
+  const bola = svg('circle', { class: `bola ${color}`, r: 5 });
   const elegir = (i) => {
     titulo.textContent = puntos[i].fecha === hoy ? 'Hoy' : `El ${fecha(puntos[i].fecha)}`;
     monto.textContent = dinero(puntos[i].monto);
@@ -231,14 +257,14 @@ function graficaDeDeuda(estado, hasta, hoy) {
     bola.setAttribute('cy', y(puntos[i].monto));
   };
   elegir(puntos.length - 1);
-  if (puntos.length < 2 || !mayor) return h('div', { class: 'grupo panel' }, lectura, h('p', { class: 'nota' }, mayor ? 'En unos días vas a ver aquí si sube o baja.' : 'No debes nada.'));
+  if (puntos.length < 2 || !hay) return h('div', { class: 'grupo panel' }, lectura, h('p', { class: 'nota' }, hay ? 'En unos días vas a ver aquí si sube o baja.' : vacio));
 
   const linea = puntos.map((punto, i) => `${lugares[i]} ${y(punto.monto)}`).join('L');
   const masCercano = (x) => lugares.reduce((mejor, lugar, i) => (Math.abs(lugar - x) < Math.abs(lugares[mejor] - x) ? i : mejor), 0);
   return h('div', { class: 'grupo panel' }, lectura,
-    lienzo(`Lo que debes, del ${fecha(desde)} al ${fecha(hasta)}`, puntos.length, masCercano, elegir,
-      rejilla({ tope, y }), svg('path', { class: 'relleno naranja', d: `M${lugares[0]} ${PLANO.abajo}L${linea}L${lugares.at(-1)} ${PLANO.abajo}z` }),
-      svg('path', { class: 'linea naranja', d: `M${linea}` }), guia, bola,
+    lienzo(`${resumen}, del ${fecha(desde)} al ${fecha(hasta)}`, puntos.length, masCercano, elegir,
+      rejilla({ lineas, y }), svg('path', { class: `relleno ${color}`, d: `M${lugares[0]} ${y(0)}L${linea}L${lugares.at(-1)} ${y(0)}z` }),
+      svg('path', { class: `linea ${color}`, d: `M${linea}` }), guia, bola,
       svg('text', { x: 0, y: ALTO - 8 }, fecha(desde)), svg('text', { x: PLANO.derecha, y: ALTO - 8, 'text-anchor': 'end' }, hasta === hoy ? 'hoy' : fecha(hasta))),
     losNumeros(puntos.toReversed().map((punto) => renglon({ titulo: fecha(punto.fecha), valor: dinero(punto.monto) }))));
 }

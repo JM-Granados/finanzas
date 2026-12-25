@@ -57,14 +57,15 @@ function leerCompra({ texto }) {
   const importe = leerImporte(valorDe(lineas, 'Monto:'));
   const fecha = fechaConMes(valorDe(lineas, 'Fecha:'));
   const tarjeta = /^\*{4,} ?(\d{4})$/m.exec(texto);
-  const tipo = TIPOS_DE_AVISO.get(valorDe(lineas, 'Tipo de Transacción:'));
+  const aviso = valorDe(lineas, 'Tipo de Transacción:');
+  const tipo = TIPOS_DE_AVISO.get(aviso);
   if (!importe || !fecha || !tarjeta || !tipo) return null;
   const deUber = esperaRecibo(comercio);
   if (deUber && tipo === 'ingreso') return { motivo: 'uber' };
   return {
     id: `${tipo === 'gasto' ? 'bac' : 'devolucion'}-${valorDe(lineas, 'Autorización:').replace(/\W/g, '')}-${compacta(fecha)}-${importe.monto}`,
     fecha, tipo, ...importe, comercio, ultimos4: tarjeta[1], origen: 'bac',
-    ...(deUber && { estado: 'ignorado' }),
+    ...(aviso === 'CARGO AUTOMATICO' && { automatico: true }), ...(deUber && { estado: 'ignorado' }),
   };
 }
 

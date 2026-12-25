@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { contraLimite, contraTope, efectoDeAbonar, gastoDelDia, ingresoDe, iconoDeCategoria, loQueMueve, rangoDe, resumenDeCorreos, rotulo } from '../docs/js/pantallas/comunes.js';
+import { contraLimite, contraTope, efectoDeAbonar, gastoDelDia, ingresoDe, iconoDeCategoria, loQueMueve, preguntaDeFijo, rangoDe, resumenDeCorreos, rotulo } from '../docs/js/pantallas/comunes.js';
+import { corto, escala } from '../docs/js/pantallas/analisis.js';
+import { loQueViene, masBajoEn } from '../docs/js/pantallas/calendario.js';
 import { sumarMeses } from '../docs/js/fechas.js';
 import { leerMonto } from '../docs/js/registro.js';
 import { comoTexto, dinero, elDia, momentoLocal } from '../docs/js/ui.js';
@@ -17,7 +19,7 @@ test('un monto escrito en un campo se vuelve a leer igual', () => {
 test('los céntimos solo se ven cuando existen', () => {
   assert.equal(dinero(1500000), '₡15.000');
   assert.equal(dinero(1500050), '₡15.000,50');
-  assert.equal(dinero(-10000, 'USD'), '-$100');
+  assert.equal(dinero(-10000, 'USD'), '−$100');
   assert.equal(dinero(0), '₡0');
 });
 
@@ -221,4 +223,55 @@ test('una fecha dentro de una frase dice hoy, ayer o el día', () => {
   assert.equal(elDia('2026-12-31', '2027-01-01'), 'ayer');
   assert.match(elDia('2026-12-20', '2026-12-25'), /^el 20 dic/);
   assert.match(elDia('2027-07-13', '2026-12-25'), /^el 13 jul.* 2027$/);
+});
+
+test('cada cosa que viene dice cuándo es y cuánto quedaría', () => {
+  const ver = (extra) => {
+    const { titulo, detalle, valor, clase } = loQueViene({ fecha: '2027-01-03', clase: 'fijo', nombre: 'Internet', montos: { CRC: 2500000 }, monto: -2500000, queda: 9000000, ...extra }, '2026-12-25');
+    return [titulo, detalle.replaceAll('.', ''), valor, clase];
+  };
+  assert.deepEqual(ver(), ['Internet', '3 ene · quedan ₡90000', '₡25.000', '']);
+  assert.equal(ver({ queda: 0 })[1], '3 ene · quedan ₡0');
+  assert.deepEqual(ver({ queda: -500000 }), ['Internet', '3 ene · faltan ₡5000', '₡25.000', 'mal']);
+  assert.deepEqual(ver({ clase: 'quincena', nombre: 'Quincena', monto: 2500000 }).toSpliced(1, 1), ['Quincena', '+₡25.000', 'entra']);
+  assert.deepEqual(ver({ clase: 'tarjeta', nombre: 'Visa', montos: { CRC: 100000, USD: 1000 } }).toSpliced(1, 1), ['Pago de Visa', '₡1.000 + $10', '']);
+  assert.equal(ver({ clase: 'cuota', nombre: 'BN' })[0], 'Cuota de BN');
+  assert.equal(ver({ clase: 'aporte', nombre: 'Multimoney' })[0], 'Traspaso a Multimoney');
+  assert.deepEqual(ver({ clase: 'objetivo', nombre: 'Viaje', montos: undefined, monto: undefined, queda: undefined }), ['Vence tu objetivo Viaje', '3 ene · pásalo a tu cuenta', undefined, '']);
+  assert.match(ver({ fecha: '2026-12-25' })[1], /^Hoy · /);
+  assert.match(ver({ fecha: '2026-12-24' })[1], /^Venció ayer · /);
+  assert.match(ver({ fecha: '2026-12-20' })[1], /^Venció el 20 dic · /);
+});
+
+test('el punto más bajo explica de qué día es', () => {
+  const ver = (extra) => masBajoEn({ queda: 100, fecha: '2027-01-11', clase: 'tarjeta', nombre: 'Visa', ...extra }, '2026-12-25').replaceAll('.', '');
+  assert.equal(ver(), 'El 11 ene, después de pagar Visa');
+  assert.equal(ver({ clase: 'aporte', nombre: 'Multimoney' }), 'El 11 ene, después del traspaso a Multimoney');
+  assert.equal(ver({ fecha: '2026-12-20', nombre: 'Internet', clase: 'fijo' }), 'Hoy, después de pagar Internet');
+  assert.equal(ver({ fecha: '2026-12-25', nombre: 'Internet', clase: 'fijo' }), 'Hoy, después de pagar Internet');
+  assert.equal(ver({ fecha: '2026-12-25', clase: undefined, nombre: undefined }), 'Es lo que tienes hoy');
+});
+
+test('la pregunta de pago fijo dice por qué lo cree', () => {
+  const m = { fecha: '2026-12-20T04:00', comercio: 'STREAMING EJEMPLO 24', monto: 400000, moneda: 'CRC' };
+  const { titulo, detalle, valor } = preguntaDeFijo({ m: { ...m, automatico: true } }, '2026-12-25');
+  assert.deepEqual([titulo, detalle.replaceAll('.', ''), valor], ['¿Es fijo STREAMING EJEMPLO?', 'Se cobró solo el 20 dic', '₡4.000']);
+  const { detalle: dos } = preguntaDeFijo({ m, previo: { ...m, fecha: '2026-11-19T04:00' } }, '2026-12-25');
+  assert.equal(dos.replaceAll('.', ''), 'Te cobró el 19 nov y el 20 dic');
+  assert.equal(preguntaDeFijo({ m: { ...m, automatico: true }, previo: { ...m, fecha: '2026-11-19T04:00' } }, '2026-12-25').detalle.replaceAll('.', ''), 'Se cobró solo el 20 dic');
+});
+
+test('la escala de la gráfica cabe con montos negativos y deja el cero a la vista', () => {
+  const lineas = (...datos) => escala(...datos).lineas;
+  assert.deepEqual(lineas(300), [0, 200, 400]);
+  assert.deepEqual(lineas(100, -50), [-50, 0, 50, 100]);
+  assert.deepEqual(lineas(0, -300), [-400, -200, 0]);
+  assert.deepEqual(lineas(1000, -10), [-500, 0, 500, 1000]);
+  const montos = [0, 1, 3, 7, 10, 95, 150, 700, 12345, 999999, 1450000, 29000000, 450000000];
+  for (const [mayor, menor] of montos.flatMap((mayor) => montos.map((menor) => [mayor, -menor])).filter(([mayor, menor]) => mayor || menor)) {
+    const { lineas: suyas, y } = escala(mayor, menor);
+    assert.ok(suyas.length <= 4 && suyas.includes(0) && suyas[0] <= menor && suyas.at(-1) >= mayor, `${mayor} ${menor}`);
+    assert.ok(y(mayor) >= 10 && y(menor) <= 144 && y(mayor) <= y(menor), `${mayor} ${menor}`);
+  }
+  assert.deepEqual([1500000, -1500000, -2500, 0].map(corto), ['1,5 M', '−1,5 M', '−2,5 mil', '0']);
 });

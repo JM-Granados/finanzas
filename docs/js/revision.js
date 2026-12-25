@@ -1,13 +1,15 @@
 import { gastosDe } from './analisis.js';
-import { esPrestamo } from './deudas.js';
+import { esPrestamo, fijosPendientes } from './deudas.js';
 import { aCRC, formato } from './dinero.js';
 import { sumarDias } from './fechas.js';
 import { costoDe, entra, partesDe } from './movimientos.js';
-import { movimientoDesde, prestamoDesde, slug, tiposDeParte } from './registro.js';
+import { movimientoDesde, pagarFijo, prestamoDesde, slug, tiposDeParte } from './registro.js';
 
 const DIA = 24 * 60 * 60 * 1000;
 const DOS_HORAS = 2 * 60 * 60 * 1000;
 const UMBRAL_TASA_CERO = 5000000;
+const UN_MES = [26, 35];
+const PARECIDO = 0.2;
 const ACCIONES = {
   gasto: 'gasto', de_paso_salida: 'de_paso', de_paso_entrada: 'de_paso',
   presto: 'prestamo', me_prestan: 'prestamo', abono_mio: 'pago_prestamo', abono_recibido: 'pago_prestamo', ahorro: 'ahorro',
@@ -205,6 +207,37 @@ export function nombreDeRegla({ comercio, concepto }) {
   const cualquiera = /^(super|tienda|soda|farmacia|restaurante|bar|pulperia|parqueo|hotel)$/.test(slug(nombre));
   return cualquiera || nombre.replace(/\P{L}/gu, '').length < 3 ? comercio : nombre;
 }
+
+const claveDeFijo = (m) => slug(nombreDeRegla(m));
+const diasEntre = (antes, despues) => (dia(despues) - dia(antes)) / DIA;
+const seParecen = (a, b) => a.moneda === b.moneda && Math.abs(a.monto - b.monto) <= PARECIDO * Math.max(a.monto, b.monto);
+
+export function fijoSugerido({ movimientos, fijos, config: { noSonFijos = [] } }, hoy) {
+  const cobros = movimientos.filter((m) => m.tipo === 'gasto' && m.origen === 'bac' && m.estado === 'ok' && m.comercio && !m.planId)
+    .sort((a, b) => b.fecha.localeCompare(a.fecha));
+  const preguntados = fijosPendientes(fijos, movimientos, hoy).map(({ posible }) => posible);
+  const porComercio = Map.groupBy(cobros, claveDeFijo);
+  for (const m of cobros.filter((cobro) => diasEntre(cobro, { fecha: hoy }) <= UN_MES[1])) {
+    const clave = claveDeFijo(m);
+    const suyos = porComercio.get(clave).filter((otro) => otro !== m);
+    const conocido = m.fijoId || preguntados.includes(m) || noSonFijos.includes(clave)
+      || suyos.some((otro) => otro.fijoId && seParecen(otro, m)) || fijos.some(({ nombre }) => contiene(m.comercio, nombre));
+    const [previo] = suyos;
+    const cadaMes = previo && seParecen(previo, m) && diasEntre(previo, m) >= UN_MES[0] && diasEntre(previo, m) <= UN_MES[1];
+    if (!conocido && (m.automatico || cadaMes)) return { m, previo };
+  }
+  return undefined;
+}
+
+export function aceptarFijo(estado, m) {
+  const proximo = m.fecha.slice(0, 10);
+  return pagarFijo(estado, {
+    id: crypto.randomUUID(), nombre: nombreDeRegla(m), monto: m.monto, moneda: m.moneda, dia: Number(proximo.slice(8)), cadaMeses: 1, proximo,
+    ...(m.automatico && { automatico: true }),
+  }, m);
+}
+
+export const noEsFijo = ({ config }, m) => ({ config: [{ ...config, id: 'config', noSonFijos: [...config.noSonFijos ?? [], claveDeFijo(m)] }] });
 
 const contiene = (texto, frase) => `-${slug(texto)}-`.includes(`-${slug(frase)}-`);
 

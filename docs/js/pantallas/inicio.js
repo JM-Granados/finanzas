@@ -8,19 +8,22 @@ import { sumarDias } from '../fechas.js';
 import { icono } from '../iconos.js';
 import { puedoPagar, resumen, saldoBanco } from '../motor.js';
 import { objetivosVencidos } from '../objetivos.js';
+import { patrimonio } from '../patrimonio.js';
 import { elegirPeriodo } from '../periodos.js';
 import { presupuestos } from '../presupuesto.js';
 import { categoriasDe, leerMonto } from '../registro.js';
 import { resumenTarjeta } from '../tarjeta.js';
 import { cabecera, campo, cifra, dinero, fecha, ficha, formulario, grupo, h, insignia, monto, renglon, selector, subtitulo } from '../ui.js';
 import { encenderAvisos } from './ajustes.js';
+import { loQueViene } from './calendario.js';
 import {
-  avisosDeFijos, avisosDeQuincena, conBarra, contraLimite, contraTope, filaDeMovimiento, iconoDeCategoria, modoDePeriodo, rangoDe, resumenDeCorreos,
+  avisoDeFijoNuevo, avisosDeFijos, avisosDeQuincena, conBarra, contraLimite, contraTope, filaDeMovimiento, iconoDeCategoria, modoDePeriodo, rangoDe, resumenDeCorreos,
 } from './comunes.js';
 import { montos } from './tarjeta.js';
 
 const SVG = 'http://www.w3.org/2000/svg';
 const DIAS_A_LA_VISTA = 5;
+const PAGOS_A_LA_VISTA = 3;
 
 function arco(parte) {
   const svg = document.createElementNS(SVG, 'svg');
@@ -119,6 +122,8 @@ export function inicio(ctx) {
 function completo(ctx, conectada) {
   const { estado, hoy } = ctx;
   const r = resumen(estado, hoy);
+  const pagos = r.proximos.filter(({ monto: cambio }) => cambio < 0).slice(0, PAGOS_A_LA_VISTA);
+  const { total } = patrimonio(estado, hoy);
   const debitos = estado.cuentas.filter(({ clase }) => clase === 'debito');
   const conEfectivo = debitos.some(({ efectivo }) => efectivo);
   const cuadrados = debitos.filter(({ efectivo }) => !efectivo).map(({ cuadrado }) => cuadrado);
@@ -148,22 +153,22 @@ function completo(ctx, conectada) {
     avisosApagados(ctx),
     avisosDeQuincena(ctx),
     avisosDeFijos(ctx),
+    avisoDeFijoNuevo(ctx),
     paraVer(ctx),
     grupo(renglon(resumenDeCorreos(estado, conectada))),
     cuentas(ctx),
     gastosDelPeriodo(ctx),
-    subtitulo('Lo que guardas'),
-    grupo(filaDeAhorros(ctx)),
+    subtitulo('Lo que viene', h('a', { href: '#calendario' }, 'Ver calendario')),
+    grupo(pagos.length
+      ? pagos.map((cada) => renglon({ ...loQueViene(cada, hoy), href: '#calendario' }))
+      : renglon({ icono: 'calendar-blank', color: 'menta', titulo: 'Nada por pagar', detalle: 'Aquí salen tus próximos pagos', href: '#calendario' })),
+    subtitulo('Lo que tienes'),
+    grupo(filaDeAhorros(ctx), renglon({
+      icono: 'coins', color: 'amarillo', titulo: 'En total', detalle: 'Cuentas y ahorros, menos lo que debes', valor: dinero(total), clase: total < 0 ? 'mal' : '', href: '#analisis/total',
+    })),
     ultimos.length > 0 && [
       subtitulo('Últimos movimientos', h('a', { href: '#movimientos' }, 'Ver todos')),
       grupo(ultimos.map((m) => filaDeMovimiento(estado, m))),
-    ],
-    r.quincenas.length > 0 && [
-      subtitulo('Próximas quincenas'),
-      grupo(r.quincenas.map((q) => renglon({
-        icono: 'calendar-blank', color: 'menta', titulo: fecha(q.fecha), valor: dinero(q.queda), clase: q.queda < 0 ? 'mal' : '',
-        detalle: `Entra ${dinero(q.entra)} · sale ${dinero(q.comprometido)}`,
-      }))),
     ],
     subtitulo('¿Puedo pagar esto?'),
     formulario('Calcular', (datos) => {

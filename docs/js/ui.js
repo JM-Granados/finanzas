@@ -15,14 +15,14 @@ export function h(etiqueta, props, ...hijos) {
   return nodo;
 }
 
-export const dinero = (monto, moneda = 'CRC') => formato(monto, moneda).replace(/,00$/, '');
+export const dinero = (monto, moneda = 'CRC') => formato(monto, moneda).replace(/,00$/, '').replace('-', '−');
 
 export const comoTexto = (centimos) => (centimos === undefined ? '' : dinero(centimos).slice(1));
 
 export function cifra(monto, moneda = 'CRC') {
   const [, signo, simbolo, enteros, centimos] = /^(-?)(\D)([\d.]+)(,\d+)$/.exec(formato(monto, moneda));
   return h('p', { class: `cifra ${enteros.length > 7 ? 'larga' : ''} ${monto < 0 ? 'mal' : ''}` },
-    signo, h('small', null, simbolo), enteros, h('small', { class: 'centimos' }, centimos));
+    signo && '−', h('small', null, simbolo), enteros, h('small', { class: 'centimos' }, centimos));
 }
 
 export const fecha = (texto) => new Intl.DateTimeFormat('es-CR', { day: 'numeric', month: 'short', timeZone: 'UTC' })

@@ -182,7 +182,7 @@ test('la app y la hoja se entienden: dos teléfonos terminan iguales', async () 
     fijos: [{ nombre: 'Internet', monto: 100, moneda: 'CRC', dia: 5, cadaMeses: 1, proximo: '2027-01-05' }],
     apartados: [{ fijoId: 'f', nombre: 'Internet', monto: 100, moneda: 'CRC', estado: 'activo' }],
     categorias: [{ nombre: 'Transporte', subtipos: [{ id: 'bus', nombre: 'Bus' }] }],
-    config: [{ id: 'config', quincena: { monto: 40000, moneda: 'CRC', cuentaId: 'bac' }, feriados: ['01-01'], tasaRef: 442.75, umbralTasaCero: 5000000, palabras: {}, reglasCategoria: {} }],
+    config: [{ id: 'config', quincena: { monto: 40000, moneda: 'CRC', cuentaId: 'bac' }, feriados: ['01-01'], tasaRef: 442.75, umbralTasaCero: 5000000, palabras: {}, reglasCategoria: {}, noSonFijos: ['tienda-ejemplo'] }],
   }, uno);
   await sincronizarCon(uno);
   await sincronizarCon(dos);
@@ -199,6 +199,7 @@ test('la app y la hoja se entienden: dos teléfonos terminan iguales', async () 
   assert.deepEqual(final, await sinHora(dos));
   assert.deepEqual(final.movimientos.map(({ monto }) => monto).sort(), [1, 2]);
   assert.equal(final.config.tasaRef, 442.75);
+  assert.deepEqual(final.config.noSonFijos, ['tienda-ejemplo']);
   assert.equal(final.pendientes, 0);
 });
 
@@ -208,4 +209,10 @@ test('un texto que parece fórmula se guarda como texto', () => {
   const movimientos = textos.map((concepto, i) => mov({ id: `m${i}`, concepto }));
   s.pedir({ cambios: { movimientos } });
   assert.deepEqual(s.pedir({}).cambios.movimientos.map(({ concepto }) => concepto), textos);
+});
+
+test('el servidor guarda si un cobro fue automático', () => {
+  const s = servidor();
+  s.pedir({ cambios: { movimientos: [mov({ id: 'auto', automatico: true })] } });
+  assert.equal(s.pedir({}).cambios.movimientos[0].automatico, true);
 });

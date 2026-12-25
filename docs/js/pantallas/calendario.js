@@ -1,0 +1,51 @@
+import { calendario as todoLoQueViene } from '../calendario.js';
+import { cabeceraHoja, cifra, dinero, elDia, fecha, grupo, h, renglon, subtitulo } from '../ui.js';
+import { nombreDePeriodo } from './comunes.js';
+import { montos } from './tarjeta.js';
+
+const CLASES = {
+  quincena: { icono: 'arrow-down-left', color: 'menta', titulo: 'Quincena' },
+  tarjeta: { icono: 'credit-card', color: 'azul', antes: 'Pago de ', href: '#tarjeta' },
+  cuota: { icono: 'bank', color: 'naranja', antes: 'Cuota de ', href: '#deudas' },
+  fijo: { icono: 'calendar-blank', color: 'azul', antes: '', href: '#deudas' },
+  aporte: { icono: 'piggy-bank', color: 'verde', antes: 'Traspaso a ', href: '#ahorros' },
+  objetivo: { icono: 'piggy-bank', color: 'amarillo', antes: 'Vence tu objetivo ', href: '#ahorros' },
+};
+
+const cuando = (dia, hoy) => (dia < hoy ? `Venció ${elDia(dia, hoy)}` : dia === hoy ? 'Hoy' : fecha(dia));
+
+export function loQueViene({ fecha: dia, clase: cual, nombre, montos: suyos, monto, queda }, hoy) {
+  const { antes, ...datos } = CLASES[cual];
+  const quedaria = queda < 0 ? `faltan ${dinero(-queda)}` : `quedan ${dinero(queda ?? 0)}`;
+  return {
+    ...datos, titulo: datos.titulo ?? `${antes}${nombre}`,
+    detalle: `${cuando(dia, hoy)} · ${queda === undefined ? 'pásalo a tu cuenta' : quedaria}`,
+    valor: suyos && `${monto > 0 ? '+' : ''}${montos(suyos)}`, clase: monto > 0 ? 'entra' : queda < 0 ? 'mal' : '',
+  };
+}
+
+export function masBajoEn({ fecha: dia, clase, nombre }, hoy) {
+  if (!clase) return 'Es lo que tienes hoy';
+  return `${dia <= hoy ? 'Hoy' : `El ${fecha(dia)}`}, después ${clase === 'aporte' ? 'del traspaso a' : 'de pagar'} ${nombre}`;
+}
+
+export function calendario({ estado, hoy, volver }) {
+  const { proximos, quincenas, masBajo } = todoLoQueViene(estado, hoy);
+  const meses = Map.groupBy(proximos, ({ fecha: dia }) => (dia < hoy ? 'Ya venció' : nombreDePeriodo('mes', { hasta: dia })));
+  return [
+    cabeceraHoja('Lo que viene', volver, { icono: 'caret-left', texto: 'Volver' }),
+    h('div', { class: 'gastado' },
+      h('small', null, 'Lo menos que vas a tener'), cifra(masBajo.queda), h('small', null, masBajoEn(masBajo, hoy))),
+    h('p', { class: 'nota' }, `Es lo mismo que “${masBajo.queda < 0 ? 'Te faltan' : 'Sin riesgo'}” en Inicio. No cuenta lo que gastes de aquí en adelante.`),
+    !proximos.length && h('p', { class: 'nota' }, 'Aquí salen tus quincenas, pagos de tarjeta, cuotas y pagos fijos.'),
+    [...meses].map(([mes, suyos]) => [subtitulo(mes), grupo(suyos.map((cada) => renglon(loQueViene(cada, hoy))))]),
+    quincenas.length > 0 && [
+      subtitulo('Próximas quincenas'),
+      grupo(quincenas.map((q) => renglon({
+        icono: 'calendar-blank', color: 'menta', titulo: fecha(q.fecha), valor: dinero(q.queda), clase: q.queda < 0 ? 'mal' : '',
+        detalle: `Entra ${dinero(q.entra)} · sale ${dinero(q.comprometido)}`,
+      }))),
+      h('p', { class: 'nota' }, 'Aquí el número es tu disponible: aparta de una vez lo que vence antes de la quincena siguiente.'),
+    ],
+  ];
+}

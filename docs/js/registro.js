@@ -90,6 +90,7 @@ export function movimientoDesde(estado, datos, hoy) {
     extra: esPrestamo({ tipo }) && datos.extra ? true : undefined,
     fijoId: previo.fijoId,
     directo: previo.directo,
+    automatico: previo.automatico,
     partes,
     devuelveId: tipo === 'ingreso' ? devuelveId : undefined,
     corte: mismaCompra ? previo.corte : undefined,

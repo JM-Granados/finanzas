@@ -41,7 +41,7 @@ const TABLAS = new Map(Object.entries({
       estado: opcion('ok', 'por_revisar', 'ignorado'), planId: ID, deudaId: ID, corte: FECHA, quincena: FECHA,
       asignacion: OBJETO, origen: opcion('manual', 'bac', 'uber', 'flex'), editado: SI_NO,
       ultimos4: TEXTO, ultimos4Destino: TEXTO, fijoId: ID, extra: SI_NO, interes: MONTO,
-      partes: OBJETO, devuelveId: ID, directo: SI_NO,
+      partes: OBJETO, devuelveId: ID, directo: SI_NO, automatico: SI_NO,
     },
   },
   planes: {
@@ -82,7 +82,7 @@ const TABLAS = new Map(Object.entries({
   config: {
     obligatorios: [],
     campos: {
-      quincena: OBJETO, feriados: OBJETO, tasaRef: NUMERO, umbralTasaCero: MONTO, palabras: OBJETO, reglasCategoria: OBJETO,
+      quincena: OBJETO, feriados: OBJETO, tasaRef: NUMERO, umbralTasaCero: MONTO, palabras: OBJETO, reglasCategoria: OBJETO, noSonFijos: OBJETO,
     },
   },
 }));

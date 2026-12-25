@@ -22,6 +22,12 @@ test('compra con tarjeta', () => {
   });
 });
 
+test('un cargo automático queda marcado; una compra normal, no', () => {
+  assert.equal(movimiento(compra({ tipo: 'CARGO AUTOMATICO' })).automatico, true);
+  assert.equal('automatico' in movimiento(compra()), false);
+  assert.equal('automatico' in movimiento(compra({ tipo: 'DEVOLUCION' })), false);
+});
+
 test('compra en dólares, American Express y referencia vacía', () => {
   const m = movimiento(compra({ marca: 'AMEX', tarjeta: '***********2222', monto: 'USD 19.95', referencia: '' }));
   assert.deepEqual([m.monto, m.moneda, m.ultimos4], [1995, 'USD', '2222']);

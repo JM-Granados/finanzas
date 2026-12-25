@@ -1,10 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { automaticos } from '../docs/js/automaticos.js';
 import { resumen } from '../docs/js/motor.js';
 import { tasaDeFlex } from '../docs/js/movimientos.js';
 import {
   asignarDigitos, borrarRegla, clasificar, correoAtrasado, descartarDigitos, digitosSinCuenta, faltanPorRevisar, guardarRegla, pendientes, personaDe, responderDePaso, responderDoble, responderPrestamo, responderRepetido,
-  cuentasDeTraspaso, nombreDeRegla, sePuedeRecordar, sinRecibo, tipoDeRegla,
+  aceptarFijo, cuentasDeTraspaso, noEsFijo, nombreDeRegla, sePuedeRecordar, sinRecibo, tipoDeRegla, fijoSugerido,
 } from '../docs/js/revision.js';
 
 const HOY = '2026-03-12';
@@ -322,4 +323,67 @@ test('un cobro doble queda marcado para reclamar y sigue contando; si eran dos c
   }
   const nueva = pendientes(hacer([compra(), compra({ id: 'bac-2' })]));
   assert.deepEqual(nueva.map(({ m: { id }, pregunta }) => `${id} ${pregunta}`), ['bac-1 clasificar', 'bac-2 doble']);
+});
+
+const cobro = (fecha, extra) => compra({ id: `bac-${fecha}`, fecha: `${fecha}T04:00`, comercio: 'STREAMING EJEMPLO', monto: 400000, estado: 'ok', categoriaId: 'entretenimiento', subtipoId: 'peliculas', ...extra });
+const sugerido = (movimientos, extra) => fijoSugerido(hacer(movimientos, extra), HOY)?.m.id;
+
+test('un cargo automático propone un pago fijo desde el primero', () => {
+  assert.equal(sugerido([cobro('2026-03-10', { automatico: true })]), 'bac-2026-03-10');
+  assert.equal(sugerido([cobro('2026-03-10')]), undefined);
+  for (const extra of [{ estado: 'por_revisar' }, { estado: 'ignorado' }, { planId: 'p' }, { fijoId: 'f' }, { origen: 'uber' }, { tipo: 'ingreso' }, { comercio: undefined }]) {
+    assert.equal(sugerido([cobro('2026-03-10', { automatico: true, ...extra })]), undefined, JSON.stringify(extra));
+  }
+  assert.equal(sugerido([cobro('2026-02-05', { automatico: true })]), 'bac-2026-02-05');
+  assert.equal(sugerido([cobro('2026-02-04', { automatico: true })]), undefined, 'uno viejo ya no se propone');
+});
+
+test('dos cobros parecidos del mismo comercio, con un mes en medio, también lo proponen', () => {
+  const dos = (antes, extra, ...otros) => sugerido([cobro(antes, extra), cobro('2026-03-10'), ...otros]);
+  assert.equal(dos('2026-02-10'), 'bac-2026-03-10');
+  assert.deepEqual([dos('2026-02-12'), dos('2026-02-13'), dos('2026-02-03'), dos('2026-02-02')], ['bac-2026-03-10', undefined, 'bac-2026-03-10', undefined]);
+  assert.deepEqual([dos('2026-02-10', { monto: 320000 }), dos('2026-02-10', { monto: 319999 }), dos('2026-02-10', { monto: 500000 }), dos('2026-02-10', { monto: 500001 })], ['bac-2026-03-10', undefined, 'bac-2026-03-10', undefined]);
+  assert.equal(dos('2026-02-10', { moneda: 'USD' }), undefined);
+  assert.equal(dos('2026-02-10', { comercio: 'OTRO SITIO' }), undefined);
+  assert.equal(dos('2026-02-10', {}, cobro('2026-02-25')), undefined, 'un lugar al que vas seguido no es un pago fijo');
+  assert.equal(sugerido([cobro('2026-02-03'), cobro('2026-03-05'), cobro('2026-03-10')]), undefined, 'ni si dos de tus visitas quedaron a un mes');
+  assert.equal(dos('2026-02-10', { comercio: 'STREAMING EJEMPLO 24' }), 'bac-2026-03-10');
+});
+
+test('no propone lo que ya es un pago fijo', () => {
+  const nuevo = cobro('2026-03-10', { automatico: true });
+  const fijo = { id: 'f', nombre: 'Mis series', monto: 400000, moneda: 'CRC', dia: 10, cadaMeses: 1, proximo: '2026-05-10', automatico: true };
+  assert.equal(sugerido([cobro('2026-02-10', { fijoId: 'f' }), nuevo], { fijos: [fijo] }), undefined);
+  assert.equal(sugerido([cobro('2026-02-10', { fijoId: 'f' }), nuevo]), undefined, 'si borraste el pago fijo, no insiste');
+  assert.equal(sugerido([cobro('2026-02-10', { fijoId: 'f', monto: 1100000 }), nuevo], { fijos: [fijo] }), 'bac-2026-03-10', 'otra suscripción del mismo comercio sí');
+  assert.equal(sugerido([nuevo], { fijos: [{ ...fijo, nombre: 'Streaming', monto: 390000 }] }), undefined, 'lo anotaste a mano antes del primer cobro');
+  assert.equal(sugerido([nuevo], { fijos: [{ ...fijo, proximo: '2026-03-12' }] }), undefined, 'Inicio ya pregunta si ese cobro es el pago');
+});
+
+test('decir que sí lo crea, enlaza el cobro y el siguiente entra solo', () => {
+  const nuevo = cobro('2026-03-10', { automatico: true, comercio: 'STREAMING EJEMPLO 24' });
+  const estado = hacer([nuevo]);
+  const { fijos: [{ id, ...fijo }], movimientos: [enlazado] } = aceptarFijo(estado, nuevo);
+  assert.deepEqual(fijo, { nombre: 'STREAMING EJEMPLO', monto: 400000, moneda: 'CRC', dia: 10, cadaMeses: 1, proximo: '2026-04-10', automatico: true });
+  assert.deepEqual(enlazado, { ...nuevo, fijoId: id });
+  const despues = hacer([enlazado, cobro('2026-04-11', { comercio: 'STREAMING EJEMPLO 24', estado: 'por_revisar', categoriaId: undefined, subtipoId: undefined })], { fijos: [{ id, ...fijo }] });
+  const { cambios } = automaticos(despues, '2026-04-12');
+  assert.deepEqual([cambios.movimientos[0].fijoId, cambios.movimientos[0].categoriaId, cambios.fijos[0].proximo], [id, 'entretenimiento', '2026-05-10']);
+  assert.equal(fijoSugerido(hacer([enlazado], { fijos: [{ id, ...fijo }] }), HOY), undefined);
+  assert.equal('automatico' in aceptarFijo(estado, cobro('2026-03-10')).fijos[0], false, 'si no se cobra solo, te lo recuerdo');
+  assert.equal(aceptarFijo(estado, cobro('2026-01-31')).fijos[0].dia, 31);
+});
+
+test('decir que no lo recuerda para todas sus sucursales', () => {
+  const nuevo = cobro('2026-03-10', { automatico: true });
+  const { config: [config] } = noEsFijo(hacer([nuevo], { config: { tasaRef: 500, feriados: [], noSonFijos: ['otro'] } }), nuevo);
+  assert.deepEqual([config.id, config.noSonFijos, config.tasaRef], ['config', ['otro', 'streaming-ejemplo'], 500]);
+  assert.equal(sugerido([nuevo], { config }), undefined);
+  assert.equal(sugerido([{ ...nuevo, comercio: 'STREAMING EJEMPLO 31' }], { config }), undefined);
+  assert.equal(sugerido([{ ...nuevo, comercio: 'GIMNASIO EJEMPLO' }], { config }), 'bac-2026-03-10');
+});
+
+test('clasificar un cargo automático no le quita la marca', () => {
+  const nuevo = cobro('2026-03-10', { automatico: true, estado: 'por_revisar' });
+  assert.equal(clasificar(hacer([nuevo]), nuevo, { categoriaId: 'casa' }, HOY).movimientos[0].automatico, true);
 });

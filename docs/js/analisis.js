@@ -81,17 +81,19 @@ export function porQuincena(estado, desde, hasta) {
   });
 }
 
-export function deudaEnElTiempo(estado, desde, hasta) {
+export function enElTiempo(estado, desde, hasta, medir) {
   const compras = new Map(estado.movimientos.filter((m) => m.tipo === 'gasto' && m.planId).map((m) => [m.planId, dia(m.fecha)]));
   const fechas = new Set([desde, ...diasDePago(desde, hasta, estado.config.feriados), hasta]);
   return [...fechas].map((fecha) => ({
     fecha,
-    monto: totales({
+    ...medir({
       ...estado,
       movimientos: estado.movimientos.filter((m) => dia(m.fecha) <= fecha),
       planes: estado.planes.filter(({ id }) => (compras.get(id) ?? fecha) <= fecha),
-    }, fecha).debo,
+    }, fecha),
   }));
 }
+
+export const deudaEnElTiempo = (estado, desde, hasta) => enElTiempo(estado, desde, hasta, (entonces, fecha) => ({ monto: totales(entonces, fecha).debo }));
 
 export const inicioDe = ({ cuentas }, hoy) => cuentas.map(({ fechaInicial }) => dia(fechaInicial)).sort()[0] ?? hoy;

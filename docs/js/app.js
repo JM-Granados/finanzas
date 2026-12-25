@@ -5,6 +5,7 @@ import { ahora } from './fechas.js';
 import { ahorros, moverAhorro } from './pantallas/ahorros.js';
 import { ajustes } from './pantallas/ajustes.js';
 import { analisis } from './pantallas/analisis.js';
+import { calendario } from './pantallas/calendario.js';
 import { categoria, categorias } from './pantallas/categorias.js';
 import { cierre } from './pantallas/cierre.js';
 import { cuadre } from './pantallas/cuadre.js';
@@ -25,7 +26,7 @@ let estado;
 let tocado = false;
 let anterior;
 
-const PESTANA = { tarjeta: 'deudas', analisis: 'inicio', ahorros: 'inicio', cierre: 'inicio' };
+const PESTANA = { tarjeta: 'deudas', analisis: 'inicio', ahorros: 'inicio', cierre: 'inicio', calendario: 'inicio' };
 const HOJAS = ['nuevo', 'editar', 'pagar', 'prestamo', 'fijo', 'categoria', 'dividir', 'regla', 'ahorro', 'objetivo'];
 
 function entrar() {
@@ -42,6 +43,7 @@ const PANTALLAS = {
   cuadre,
   ajustes,
   analisis,
+  calendario,
   cierre,
   categorias,
   categoria,
@@ -154,7 +156,11 @@ async function actualizarCorreo() {
 
 contenido.addEventListener('input', () => { tocado = true; });
 contenido.addEventListener('toggle', () => { tocado = true; }, true);
-addEventListener('hashchange', () => { pintar(); scrollTo(0, 0); });
+addEventListener('hashchange', () => {
+  pintar();
+  scrollTo(0, 0);
+  document.getElementById(ruta()[1])?.scrollIntoView();
+});
 addEventListener('online', sincronizarAhora);
 document.addEventListener('visibilitychange', async () => {
   if (document.visibilityState !== 'visible') return;

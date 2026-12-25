@@ -108,10 +108,13 @@ export const siguePagandose = ({ proximo, destinoId }, cuentas = []) => !(proxim
 
 export function pagosPorVencer({ cuentas, deudas = [], fijos = [], movimientos }, hoy, hasta) {
   const cuotas = deudas.filter(({ clase }) => clase !== 'preste')
-    .flatMap((deuda) => verDeuda(deuda, movimientos, hoy, hasta).cuotas.map((cuota) => ({ ...cuota, moneda: deuda.moneda })));
+    .flatMap((deuda) => verDeuda(deuda, movimientos, hoy, hasta).cuotas.map((cuota) => ({ ...cuota, moneda: deuda.moneda, clase: 'cuota', nombre: deuda.persona })));
   const deFijos = fijos.flatMap((fijo) => {
+    const { monto, moneda, nombre, destinoId } = fijo;
     const pagos = [];
-    for (let cada = fijo; cada.proximo <= hasta && siguePagandose(cada, cuentas); cada = avanzar(cada)) pagos.push({ vence: cada.proximo, monto: fijo.monto, moneda: fijo.moneda });
+    for (let cada = fijo; cada.proximo <= hasta && siguePagandose(cada, cuentas); cada = avanzar(cada)) {
+      pagos.push({ vence: cada.proximo, monto, moneda, clase: destinoId ? 'aporte' : 'fijo', nombre });
+    }
     return pagos;
   });
   return [...cuotas, ...deFijos];

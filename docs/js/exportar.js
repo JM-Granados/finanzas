@@ -7,6 +7,7 @@ import { sumarMeses } from './fechas.js';
 import { resumen, saldoBanco } from './motor.js';
 import { entra, gastoDevuelto, partesDe } from './movimientos.js';
 import { nombreDeTipo } from './pantallas/comunes.js';
+import { patrimonio } from './patrimonio.js';
 import { elegirPeriodo } from './periodos.js';
 import { presupuestos } from './presupuesto.js';
 import { categoriasDe } from './registro.js';
@@ -96,6 +97,7 @@ export function resumenTexto(estado, hoy) {
       `Apartado: ${colones(r.apartado)}`,
       `Disponible: ${colones(r.disponible)}`,
       r.margen < 0 ? `Me faltan para pagar a tiempo: ${colones(-r.margen)}` : `Sin riesgo: ${colones(r.margen)}`,
+      `En total, cuentas y ahorros menos lo que debo: ${colones(patrimonio(estado, hoy).total)}`,
       `Debo: ${colones(debo)}`,
       `Me deben: ${colones(meDeben)}`,
       ...(config.tasaRef ? [`Dólar: ${colones(Math.round(config.tasaRef * 100))}`] : []),

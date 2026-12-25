@@ -5,9 +5,11 @@ import { costoDe, entra, esAutomatico, gastoDevuelto, ladosEn } from '../movimie
 import { INGRESOS } from '../presupuesto.js';
 import { proyectar } from '../proyeccion.js';
 import { categoriasDe, leerMonto, pagarFijo, quincenaConfirmada } from '../registro.js';
-import { correoAtrasado, cuentasDeTraspaso, esSinpe, faltanPorRevisar, gastosParaDevolver } from '../revision.js';
 import {
-  accion, campo, dinero, enlace, fecha, fichas, formulario, grupo, h, momentoLocal, monto, plegable, renglon, rueda, segmentos, selector,
+  aceptarFijo, correoAtrasado, cuentasDeTraspaso, esSinpe, faltanPorRevisar, fijoSugerido, gastosParaDevolver, noEsFijo, nombreDeRegla,
+} from '../revision.js';
+import {
+  accion, campo, dinero, elDia, enlace, fecha, fichas, formulario, grupo, h, momentoLocal, monto, plegable, renglon, rueda, segmentos, selector,
 } from '../ui.js';
 
 const SIN_ICONO = ['tag', 'gris'];
@@ -294,3 +296,20 @@ export const avisosDeFijos = (ctx) => fijosPendientes(ctx.estado.fijos, ctx.esta
   plegable({ titulo: posible ? 'No fue ese' : 'Esta vez no lo pago' },
     posible && enlace('Anotar otro pago', `#fijo/${fijo.id}`),
     opcionesDeSaltar(ctx, fijo))));
+
+export function preguntaDeFijo({ m, previo }, hoy) {
+  const dia = (cobro) => elDia(cobro.fecha.slice(0, 10), hoy);
+  return {
+    icono: 'calendar-blank', color: 'azul', titulo: `¿Es fijo ${nombreDeRegla(m)}?`, valor: dinero(m.monto, m.moneda),
+    detalle: m.automatico ? `Se cobró solo ${dia(m)}` : `Te cobró ${dia(previo)} y ${dia(m)}`,
+  };
+}
+
+export function avisoDeFijoNuevo({ estado, hoy, guardar }) {
+  const sugerido = fijoSugerido(estado, hoy);
+  return sugerido && grupo(
+    renglon(preguntaDeFijo(sugerido, hoy)),
+    accion('Sí, cada mes', () => guardar(aceptarFijo(estado, sugerido.m)), 'principal'),
+    accion('No es fijo', () => guardar(noEsFijo(estado, sugerido.m))),
+    h('p', { class: 'nota renglon' }, 'Si es fijo, lo cuento en lo que viene y te aviso si cambia de precio.'));
+}
