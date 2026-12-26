@@ -145,4 +145,5 @@ test('toca cuadrar desde el día siguiente al corte y hasta que se cuadra', () =
   assert.equal(tocaCuadrar(visa, '2027-01-29'), '2027-01-28');
   assert.equal(tocaCuadrar({ ...visa, cuadrado: '2027-01-28' }, '2027-02-20'), undefined);
   assert.equal(tocaCuadrar({ ...visa, cuadrado: '2027-01-28' }, '2027-03-01'), '2027-02-28');
+  assert.equal(tocaCuadrar({ ...visa, terminado: '2027-01-20' }, '2027-01-29'), undefined, 'una tarjeta cerrada no se cuadra');
 });

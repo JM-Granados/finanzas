@@ -1,6 +1,6 @@
 import { ajusteDeCorte, cargoDeCorte, cortesCerrados, cuadrar, cuadrarCorte } from '../cuadre.js';
 import { corteDe } from '../fechas.js';
-import { saldoBanco } from '../motor.js';
+import { abiertas, saldoBanco } from '../motor.js';
 import { leerMonto } from '../registro.js';
 import { accion, cabecera, campo, comoTexto, dinero, fecha, formulario, grupo, h, monto, plegable, renglon, segmentos, selector, subtitulo } from '../ui.js';
 import { avisosDeQuincena, filaDeMovimiento } from './comunes.js';
@@ -11,8 +11,8 @@ const escritos = new Map();
 
 export function cuadre(ctx) {
   const { estado, hoy, momento, guardar } = ctx;
-  const cuentas = estado.cuentas.filter(({ clase }) => clase === 'debito');
-  const tarjetas = estado.cuentas.filter(({ clase }) => clase === 'credito');
+  const cuentas = abiertas(estado, hoy).filter(({ clase }) => clase === 'debito');
+  const tarjetas = abiertas(estado, hoy).filter(({ clase }) => clase === 'credito');
   if (!cuentas.length && !tarjetas.length) return [cabecera('Cuadre'), h('p', { class: 'nota' }, 'Agrega tu cuenta en Ajustes.')];
 
   return [cabecera('Cuadre'), h('p', { class: 'nota' }, 'Compara lo que dice la app con el saldo real de tu banco.'), avisosDeQuincena(ctx), cuentas.map((cuenta) => {

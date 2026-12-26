@@ -149,6 +149,27 @@ test('recibe lo nuevo del servidor y oculta lo borrado', async () => {
   assert.deepEqual(estado.movimientos, []);
 });
 
+test('un dato que la hoja no acepta se queda en el teléfono, avisa y no frena a los demás', async () => {
+  const almacen = almacenFalso();
+  const servidor = servidorFalso();
+  await guardarLocal({ movimientos: [gasto({ id: 'malo' }), gasto({ id: 'bueno' })] }, almacen);
+  let envios = 0;
+  const enviar = async ({ parcial, ...datos }) => {
+    envios += 1;
+    assert.equal(parcial, true);
+    const { movimientos = [], ...otros } = datos.cambios;
+    const respuesta = await servidor.enviar({ ...datos, cambios: { ...otros, movimientos: movimientos.filter(({ id }) => id !== 'malo') } });
+    return { ...respuesta, rechazados: movimientos.filter(({ id }) => id === 'malo').map(({ id }) => ({ tabla: 'movimientos', id, detalle: 'movimientos.monto' })) };
+  };
+  const resultado = await sincronizar({ almacen, enviar });
+  assert.deepEqual([resultado.error, resultado.rechazado, envios], [undefined, 'movimientos.monto', 1]);
+  const estado = await cargar(almacen);
+  assert.deepEqual([estado.movimientos.length, estado.pendientes, [...servidor.guardados.keys()]], [2, 1, ['movimientos/bueno']]);
+  await sincronizar({ almacen, enviar: servidor.enviar });
+  assert.equal((await cargar(almacen)).pendientes, 0);
+  assert.equal('rechazado' in await sincronizar({ almacen, enviar: servidor.enviar }), false);
+});
+
 test('una edición tuya gana aunque el reloj del teléfono esté atrasado', async () => {
   const almacen = almacenFalso();
   const futuro = { ...gasto(), id: 'a', actualizado: '2099-01-01T00:00:00.000Z' };

@@ -106,6 +106,15 @@ test('la deuda en el tiempo termina en lo que dice Deudas y no salta por lo que 
   assert.equal(deudaEnElTiempo(estado, '2027-01-01', HOY).at(-1).monto, totales(estado, HOY).debo);
 });
 
+test('corregir el saldo de un préstamo no cambia lo que debías antes', () => {
+  const deuda = { id: 'bn', clase: 'banco', persona: 'BN', moneda: 'CRC', saldo: 70000, fecha: '2027-02-16T08:00' };
+  const estado = hacer([
+    mov('abono_mio', 12000, '2027-01-29', { deudaId: 'bn', interes: 2000 }), mov('abono_mio', 20000, '2027-02-10', { deudaId: 'bn', interes: 0 }),
+    mov('abono_mio', 5000, '2027-02-18', { deudaId: 'bn' }), mov('abono_mio', 900, '2027-02-11', { deudaId: 'bn', interes: 0, estado: 'ignorado' }),
+  ], { deudas: [deuda] });
+  assert.deepEqual(deudaEnElTiempo(estado, '2027-01-01', HOY).map(({ monto }) => monto), [100000, 100000, 90000, 70000, 65000]);
+});
+
 test('el archivo para tu IA trae el gasto de la quincena, con su tope', () => {
   const movimientos = [mov('gasto', 200000, '2027-02-16', en('transporte', 'uber')), mov('gasto', 100, '2027-02-02', en('comida'))];
   const texto = resumenTexto(hacer(movimientos), HOY);

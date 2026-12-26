@@ -119,33 +119,36 @@ async function enviarPendientes({ almacen = almacenLocal, enviar = (datos) => ll
   try {
     let actualizado;
     let quedan = true;
+    let rechazados = [];
     while (quedan) {
-      const envio = { cambios: {} };
+      const envio = { cambios: {}, parcial: true };
       await almacen((filas, { revision = 0 }) => {
         envio.desde = revision;
         for (const { tabla, objeto, pendiente } of filas) if (pendiente) (envio.cambios[tabla] ??= []).push(objeto);
       });
       const respuesta = await enviar(envio);
+      rechazados = respuesta.rechazados ?? [];
+      const malas = new Set(rechazados.map(({ tabla, id }) => `${tabla}/${id}`));
       await almacen((filas, meta) => {
-        const finales = recibir(filas, envio, respuesta);
-        quedan = [...finales.values()].some(({ pendiente }) => pendiente);
+        const finales = recibir(filas, envio, respuesta, malas);
+        quedan = [...finales].some(([clave, { pendiente }]) => pendiente && !malas.has(clave));
         actualizado = new Date().toISOString();
         const guardadas = new Set(filas);
         return { filas: [...finales.values()].filter((fila) => !guardadas.has(fila)), meta: { ...meta, revision: respuesta.revision, sincronizado: actualizado, correo: respuesta.correo, registro: respuesta.avisos } };
       });
     }
-    return { actualizado };
+    return { actualizado, ...(rechazados.length && { rechazado: rechazados[0].detalle }) };
   } catch (error) {
     return { error: error.message };
   }
 }
 
-function recibir(filas, envio, respuesta) {
+function recibir(filas, envio, respuesta, malas) {
   const finales = porClave(filas);
   if (respuesta.revision < envio.desde) for (const [clave, fila] of finales) finales.set(clave, { ...fila, pendiente: true });
   for (const [clave, { objeto }] of porClave(aFilas(envio.cambios, false))) {
     const fila = finales.get(clave);
-    if (fila.objeto.actualizado === objeto.actualizado) finales.set(clave, { ...fila, pendiente: false });
+    if (fila.objeto.actualizado === objeto.actualizado && !malas.has(clave)) finales.set(clave, { ...fila, pendiente: false });
   }
   for (const [clave, nueva] of porClave(aFilas(respuesta.cambios, false))) {
     const fila = finales.get(clave);

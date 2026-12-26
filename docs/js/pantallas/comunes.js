@@ -9,7 +9,7 @@ import {
   aceptarFijo, correoAtrasado, cuentasDeTraspaso, esSinpe, faltanPorRevisar, fijoSugerido, gastosParaDevolver, noEsFijo, nombreDeRegla,
 } from '../revision.js';
 import {
-  accion, campo, dinero, elDia, enlace, fecha, fichas, formulario, grupo, h, momentoLocal, monto, plegable, renglon, rueda, segmentos, selector,
+  accion, campo, dinero, elDia, enlace, fecha, fichas, formulario, grupo, h, mesDe, momentoLocal, monedaElegida, monto, plegable, renglon, rueda, segmentos, selector, SIMBOLOS, total,
 } from '../ui.js';
 
 const SIN_ICONO = ['tag', 'gris'];
@@ -55,6 +55,17 @@ export const selectorDePeriodo = (alCambiar) => h('div', {
   },
 }, segmentos('periodo', [['quincena', 'Quincena'], ['mes', 'Mes']], modoDePeriodo()));
 
+export const selectorDeMoneda = ({ estado, pintar }) => estado.config.tasaRef > 0 && h('div', {
+  role: 'group',
+  'aria-label': 'Ver los totales en',
+  onchange: ({ target }) => {
+    localStorage.setItem('moneda', target.value);
+    pintar();
+  },
+}, segmentos('totales', SIMBOLOS, monedaElegida(), 'monedas'));
+
+export const alCambio = ({ config: { tasaRef } }) => monedaElegida() === 'USD' && `Totales en dólares, a ${dinero(Math.round(tasaRef * 100))} cada uno.`;
+
 export function nombreDePeriodo(modo, periodo) {
   if (modo === 'quincena') return rangoDe(periodo);
   const nombre = new Intl.DateTimeFormat('es-CR', { month: 'long', timeZone: 'UTC' }).format(new Date(`${periodo.hasta}T00:00Z`));
@@ -71,26 +82,25 @@ export function conBarra(fila, parte, colorDeTope) {
   return fila;
 }
 
-export const porDias = ({ dias, precio }) => `${dias} ${dias === 1 ? 'día' : 'días'} × ${dinero(precio)}`;
+export const porDias = ({ dias, precio }, escribir = total) => `${dias} ${dias === 1 ? 'día' : 'días'} × ${escribir(precio)}`;
 
 export function contraTope({ gastado, tope, queda, dias, precio }, cerrado) {
   if (tope === undefined) return { detalle: 'Sin tope' };
   const parte = tope ? gastado / tope : Number(gastado > 0);
-  const resta = queda > 0 ? `${cerrado ? 'Sobraron' : 'Quedan'} ${dinero(queda)} de ${dinero(tope)}` : 'Llegaste al tope';
+  const resta = queda > 0 ? `${cerrado ? 'Sobraron' : 'Quedan'} ${total(queda)} de ${total(tope)}` : 'Llegaste al tope';
   return {
     parte, color: queda < 0 ? 'rojo' : parte >= 0.8 && dias === undefined ? 'amarillo' : 'menta', clase: queda < 0 ? 'mal' : '',
-    detalle: [queda < 0 ? `Te pasaste por ${dinero(-queda)}` : resta, dias !== undefined && porDias({ dias, precio })].filter(Boolean).join(' · '),
+    detalle: [queda < 0 ? `Te pasaste por ${total(-queda)}` : resta, dias !== undefined && porDias({ dias, precio })].filter(Boolean).join(' · '),
   };
 }
 
 export function contraLimite({ limite }, cupo) {
   if (!limite) return { detalle: 'Ponle su límite para ver cuánto te queda', href: '#ajustes' };
   if (cupo === undefined) return { detalle: 'Escribe el tipo de cambio en Ajustes', href: '#ajustes' };
-  const total = dinero(limite.monto, limite.moneda);
   const parte = 1 - cupo / limite.monto;
   return {
     href: '#tarjeta', parte, color: cupo < 0 ? 'rojo' : parte >= 0.8 ? 'amarillo' : 'menta', clase: cupo < 0 ? 'mal' : '',
-    valor: dinero(Math.abs(cupo), limite.moneda), detalle: `${cupo < 0 ? 'Te pasaste del límite' : 'Disponibles'} de ${total}`,
+    valor: dinero(Math.abs(cupo), limite.moneda), detalle: `${cupo < 0 ? 'Te pasaste del límite' : 'Disponibles'} de ${dinero(limite.monto, limite.moneda)}`,
   };
 }
 
@@ -153,7 +163,7 @@ export function eleccionDeGasto(estado, m, vacio, elegido = m.devuelveId) {
 export function eleccionDeCuenta(estado, m, elegida) {
   const cuentas = cuentasDeTraspaso(estado, m);
   return cuentas.length ? grupo(campo('¿Cuál cuenta?', selector('ahorroId', cuentas.map(({ id, nombre }) => [id, nombre]), elegida)))
-    : h('div', null, h('p', { class: 'nota' }, `Primero agrega esa cuenta en ${m.moneda === 'CRC' ? 'colones' : 'dólares'}, o tu ahorro.`), enlace('Ir a Ahorros', '#ahorros'));
+    : h('div', null, h('p', { class: 'nota' }, `Primero agrega esa cuenta${m.moneda ? ` en ${m.moneda === 'CRC' ? 'colones' : 'dólares'}` : ''}, o tu ahorro.`), enlace('Ir a Ahorros', '#ahorros'));
 }
 
 function divisionDe({ tipo, monto, moneda, partes }) {
@@ -239,7 +249,6 @@ export function opcionesDeSaltar({ guardar }, original) {
 }
 
 const CADA_ABONO = [['una', 'Una vez'], ['quincena', 'Quincenal'], ['mes', 'Mensual']];
-const mesDe = (dia) => new Intl.DateTimeFormat('es-CR', { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${dia}T00:00Z`));
 const contar = (cuantos, uno, varios) => cuantos > 0 && `${cuantos} ${cuantos === 1 ? uno : varios}`;
 const enMeses = (meses) => [contar(Math.floor(meses / 12), 'año', 'años'), contar(meses % 12, 'mes', 'meses')].filter(Boolean).join(' y ');
 

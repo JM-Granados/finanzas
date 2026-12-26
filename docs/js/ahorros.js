@@ -7,9 +7,9 @@ const MAXIMO_DE_APORTES = 1200;
 
 export const ahorrosDe = ({ cuentas }) => cuentas.filter(({ clase, terminado }) => clase === 'ahorro' && !terminado);
 
-export const terminadosDe = ({ cuentas }) => cuentas.filter(({ terminado }) => terminado).sort((a, b) => b.terminado.localeCompare(a.terminado));
+export const terminadosDe = ({ cuentas }) => cuentas.filter(({ clase, terminado }) => clase === 'ahorro' && terminado).sort((a, b) => b.terminado.localeCompare(a.terminado));
 
-export const debitosPara = ({ cuentas }, moneda) => cuentas.filter(({ clase, efectivo }) => clase === 'debito' && !efectivo)
+export const debitosPara = ({ cuentas }, moneda) => cuentas.filter(({ clase, efectivo, terminado }) => clase === 'debito' && !efectivo && !terminado)
   .sort((a, b) => (b.moneda === moneda) - (a.moneda === moneda));
 
 export function totalAhorrado(estado, hoy) {

@@ -29,6 +29,12 @@ export const movimientosDe = (deuda, movimientos, hoy) => movimientos
     && m.fecha >= (deuda.fecha ?? '') && m.fecha.slice(0, 10) <= hoy)
   .sort((a, b) => a.fecha.localeCompare(b.fecha));
 
+export const deudaAntes = (deuda, movimientos, fecha) => ({
+  ...deuda,
+  saldo: deuda.saldo - sumar(movimientos.filter((m) => m.deudaId === deuda.id && m.interes !== undefined && cuenta(m) && m.fecha.slice(0, 10) > fecha),
+    ({ tipo, monto, interes }) => EFECTO[tipo] * (monto - interes)),
+});
+
 export function verDeuda(deuda, movimientos, hoy, hasta = hoy) {
   const { cuota, proximo, diaPago, tasaAnual } = deuda;
   const suyos = movimientosDe(deuda, movimientos, hoy);

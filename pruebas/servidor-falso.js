@@ -31,10 +31,10 @@ export function gmailFalso(correos = [], porPagina = 20) {
         return { ...(messages.length && { messages }), ...(hallados.length > inicio + porPagina && { nextPageToken: String(inicio + porPagina) }) };
       },
       get(usuario, id) {
-        const { de, asunto, fecha, autenticacion, texto } = correos.find((correo) => correo.id === id);
+        const { de, asunto, fecha, autenticacion, texto, contenido = 'text/plain' } = correos.find((correo) => correo.id === id);
         return { id, internalDate: String(Date.parse(fecha)), payload: {
-          mimeType: 'text/plain',
-          headers: [['From', de], ['Subject', asunto], ['Authentication-Results', autenticacion]].map(([name, value]) => ({ name, value })),
+          mimeType: contenido.split(';')[0],
+          headers: [['From', de], ['Subject', asunto], ['Authentication-Results', autenticacion], ['Content-Type', contenido]].map(([name, value]) => ({ name, value })),
           body: { data: Buffer.from(texto).toString('base64url') },
         } };
       },

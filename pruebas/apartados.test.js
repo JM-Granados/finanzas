@@ -35,8 +35,9 @@ test('usar lo apartado al pagar no baja el disponible otra vez', () => {
   const { movimientos, fijos, apartados } = pagarFijo(hacer(antes), fijo, gasto({ fecha: '2027-01-05T10:00' }), true);
   assert.equal(apartados[0].estado, 'usado');
   assert.equal(movimientos[0].fijoId, 'internet');
-  assert.equal(fijos[0].proximo, '2027-03-05');
-  assert.equal(disponible({ movimientos, fijos, apartados }), disponible(antes));
+  assert.equal(fijos, undefined, 'el de febrero sigue pendiente');
+  assert.equal(disponible({ movimientos, fijos: [fijo], apartados }), disponible(antes));
+  assert.equal(pagarFijo(hacer({ fijos: [fijo] }), fijo, gasto(), true).fijos[0].proximo, '2027-03-05', 'sin nada apartado es un pago normal');
 });
 
 test('liberarlo sube el disponible y pasarlo a ahorro no', () => {
@@ -94,4 +95,25 @@ test('borrar el pago de un fijo lo deja pendiente otra vez', () => {
   const cambios = borrarMovimiento(hacer({ movimientos, fijos }), 'g');
   assert.equal(cambios.fijos[0].proximo, '2027-01-31');
   assert.equal(borrarMovimiento(hacer({ movimientos: [gasto()] }), 'g').fijos, undefined);
+});
+
+test('borrar un pago viejo no devuelve el fijo, salvo que estuviera repetido', () => {
+  const tras = (proximo, dias, borrado, extra) => {
+    const movimientos = dias.map((dia, i) => gasto({ id: `p${i}`, fijoId: 'net', fecha: `${dia}T10:00` }));
+    const { fijos } = borrarMovimiento(hacer({ movimientos, fijos: [internet({ id: 'net', dia: 5, proximo, ...extra })] }), `p${borrado}`);
+    return fijos?.[0].proximo;
+  };
+  const tresMeses = ['2026-10-05', '2026-11-05', '2026-12-05'];
+  assert.equal(tras('2027-01-05', tresMeses, 0), undefined);
+  assert.equal(tras('2027-01-05', tresMeses, 2), '2026-12-05');
+  assert.equal(tras('2027-02-05', ['2026-12-05', '2026-12-06'], 0), '2027-01-05');
+  assert.equal(tras('2027-01-05', ['2026-10-05', '2026-10-06', '2026-11-05'], 0), '2026-12-05');
+  assert.equal(tras('2026-12-05', ['2026-10-05', '2026-11-25'], 0), undefined);
+  assert.equal(tras('2027-01-05', ['2026-12-06', '2026-12-06'], 0), '2026-12-05');
+  const quincenal = { quincenal: true, dia: 15 };
+  assert.equal(tras('2026-12-31', ['2026-11-30', '2026-12-15'], 0, quincenal), undefined);
+  assert.equal(tras('2027-01-15', ['2026-12-15', '2026-12-16'], 0, quincenal), '2026-12-31');
+  assert.equal(tras('2027-12-31', ['2025-12-30', '2026-11-02'], 0, { cadaMeses: 12, dia: 31 }), undefined);
+  const pagos = ['ok', 'ignorado'].map((estado, i) => gasto({ id: `p${i}`, fijoId: 'net', fecha: `2026-12-0${5 + i}T10:00`, estado }));
+  assert.equal(borrarMovimiento(hacer({ movimientos: pagos, fijos: [internet({ id: 'net', dia: 5, proximo: '2027-01-05' })] }), 'p0').fijos[0].proximo, '2026-12-05');
 });

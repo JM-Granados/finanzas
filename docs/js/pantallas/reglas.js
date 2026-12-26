@@ -38,7 +38,7 @@ export function regla({ estado, guardar, volver }, tabla, codificado) {
   const cabeza = cabeceraHoja('Cambiar regla', volver, { icono: 'x', texto: 'Cancelar' });
   if (!actual) return [cabeza, h('p', { class: 'nota' }, 'Esta regla ya no existe.')];
   const categoria = eleccionDeCategoria(estado, actual);
-  const ahorro = eleccionDeCuenta(estado, { moneda: 'CRC' }, actual.destinoId);
+  const ahorro = h('div', null, eleccionDeCuenta(estado, {}, actual.destinoId), h('p', { class: 'nota' }, 'Solo vale para los SINPE en la moneda de esa cuenta.'));
   const form = formulario('Guardar', async (datos) => {
     await guardar(guardarRegla(estado, tabla, nombre, datos));
     volver();

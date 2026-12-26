@@ -43,7 +43,6 @@ test('una compra a crédito grande pregunta también por las cuotas', () => {
   assert.equal(cuotas({ monto: 100, moneda: 'USD' }), false);
   assert.equal(cuotas({ monto: 100, moneda: 'USD' }, {}), true);
   assert.equal(cuotas({ monto: 5000000, cuentaId: 'colones' }), false);
-  assert.equal(cuotas({ monto: 5000000 }, { umbralTasaCero: 6000000 }), false);
 });
 
 const MULTIMONEY = { id: 'mm', nombre: 'Multimoney', clase: 'ahorro', moneda: 'USD', saldoInicial: 0, fechaInicial: '2026-03-01T08:00' };
@@ -75,6 +74,7 @@ test('un SINPE puede ser un traspaso a cualquier cuenta tuya, menos a la misma o
   const estado = hacer([sinpe()], { cuentas });
   assert.deepEqual(cuentasDeTraspaso(estado, sinpe()).map(({ id }) => id), ['efectivo']);
   assert.deepEqual(cuentasDeTraspaso(estado, directo()).map(({ id }) => id), ['mm']);
+  assert.deepEqual(cuentasDeTraspaso(estado, {}).map(({ id }) => id), ['colones', 'dolares', 'mm', 'efectivo'], 'una regla sirve para cualquier moneda');
   const { movimientos: [m] } = clasificar(estado, sinpe(), { tipo: 'ahorro', ahorroId: 'efectivo' }, HOY);
   assert.deepEqual([m.tipo, m.destinoId], ['traslado', 'efectivo']);
   for (const ahorroId of ['colones', 'visa', 'mm', 'viejo', undefined]) assert.throws(() => clasificar(estado, sinpe(), { tipo: 'ahorro', ahorroId }, HOY), /Elige la cuenta/, ahorroId);
@@ -112,7 +112,16 @@ test('un cambio de Flex queda listo al conocer sus dos cuentas', () => {
 
 test('los dígitos que no son tuyos se ignoran', () => {
   const estado = hacer([compra({ cuentaId: undefined, ultimos4: '9999' }), sinpe()]);
-  assert.deepEqual(descartarDigitos(estado, '9999').movimientos.map(({ id, estado: e, editado }) => [id, e, editado]), [['bac-1', 'ignorado', true]]);
+  const { movimientos, config: [config] } = descartarDigitos(estado, '9999');
+  assert.deepEqual(movimientos.map(({ id, estado: e, editado }) => [id, e, editado]), [['bac-1', 'ignorado', true]]);
+  assert.deepEqual([config.id, config.tasaRef, config.digitosAjenos], ['config', 500, ['9999']]);
+  assert.deepEqual(descartarDigitos({ ...estado, config: { digitosAjenos: ['8888'] } }, '9999').config[0].digitosAjenos, ['8888', '9999']);
+});
+
+test('los dígitos de una cuenta cerrada se vuelven a preguntar', () => {
+  const cuentas = CUENTAS.map((cuenta) => (cuenta.id === 'visa' ? { ...cuenta, terminado: '2026-03-01' } : cuenta));
+  assert.deepEqual(digitosSinCuenta(hacer([compra({ cuentaId: undefined })], { cuentas })).map(({ digitos }) => digitos), ['2222']);
+  assert.deepEqual(digitosSinCuenta(hacer([compra({ cuentaId: undefined })])), []);
 });
 
 test('una compra en dólares con cuenta en colones se completa en el editor', () => {

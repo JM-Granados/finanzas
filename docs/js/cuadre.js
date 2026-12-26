@@ -58,6 +58,7 @@ export function cortesCerrados({ diaCorte, fechaInicial }, hoy) {
 }
 
 export function tocaCuadrar(cuenta, hoy) {
+  if (cuenta.terminado) return undefined;
   const [ultimo] = cortesCerrados(cuenta, hoy);
   return ultimo > (cuenta.cuadrado ?? '') ? ultimo : undefined;
 }

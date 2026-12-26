@@ -1,10 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { quincenasPendientes } from '../docs/js/cuadre.js';
 import { ahora } from '../docs/js/fechas.js';
+import { resumen, saldoBanco } from '../docs/js/motor.js';
 import {
-  borrarCategoria, borrarMovimiento, categoriasDe, categoriaDesde, comerciosDe, cuentaDesde, guardarCategoria, guardarComercios, leerMonto, movimientoDesde, planDesde, quincenaConfirmada,
-  reglasIniciales,
+  borrarCategoria, borrarMovimiento, categoriasDe, categoriaDesde, comerciosDe, cuentaDesde, cuentaEnUso, deudaInicialDe, guardarCategoria, guardarComercios, leerMonto, movimientoDesde, planDesde,
+  quincenaConfirmada, reglasIniciales, porQueNoCierra,
 } from '../docs/js/registro.js';
+import { resumenTarjeta } from '../docs/js/tarjeta.js';
 
 const HOY = '2026-12-10';
 const bac = { id: 'bac', clase: 'debito', moneda: 'CRC', saldoInicial: 100000, fechaInicial: '2026-12-01T08:00' };
@@ -89,12 +92,118 @@ test('editar una compra a cuotas actualiza el total del plan', () => {
   assert.deepEqual([r.planes[0].id, r.planes[0].total, uno(r).planId], [creado.planes[0].id, 72000, creado.planes[0].id]);
 });
 
+test('una compra ya clasificada puede pasar a tasa cero, desde el corte en que cayó', () => {
+  const con = (extra) => {
+    const previo = { ...datos({ cuentaId: 'visa', monto: 60000, categoriaId: 'compras' }), id: 'm1', estado: 'ok', origen: 'bac', ...extra };
+    return movimientoDesde(estado({ movimientos: [previo] }), { ...previo, cuotas: 6 }, HOY);
+  };
+  const normal = con();
+  assert.deepEqual([uno(normal).planId === normal.planes[0].id, normal.planes[0].plazo, normal.planes[0].primerCorte], [true, 6, '2026-12-28']);
+  assert.equal(con({ corte: '2027-01-28' }).planes[0].primerCorte, '2027-01-28');
+  assert.equal(con({ fechaCargo: '2026-12-29T08:00' }).planes[0].primerCorte, '2027-01-28');
+  assert.throws(() => con({ partes: [{ tipo: 'gasto', monto: 60000 }] }), /dividida/);
+});
+
+test('una compra del correo que pasa a cuotas conserva el nombre del comercio', () => {
+  const previo = { ...datos({ cuentaId: 'visa', monto: 60000 }), id: 'm', origen: 'bac', comercio: 'MUEBLES EJEMPLO' };
+  const { planes: [plan] } = movimientoDesde(estado({ movimientos: [previo] }), { ...previo, comercio: undefined, descripcion: '', cuotas: 6 }, HOY);
+  assert.equal(plan.comercio, 'MUEBLES EJEMPLO');
+});
+
 test('borrar una compra a cuotas borra también su plan', () => {
   const e = estado();
   const creado = movimientoDesde(e, datos({ cuentaId: 'visa', monto: 60000, cuotas: 6 }), HOY);
   const r = borrarMovimiento({ ...e, movimientos: creado.movimientos, planes: creado.planes }, uno(creado).id);
   assert.equal(uno(r).borrado, true);
   assert.equal(r.planes[0].borrado, true);
+});
+
+test('las cuotas son un número entero de 2 a 120', () => {
+  const con = (cuotas) => movimientoDesde(estado(), datos({ cuentaId: 'visa', monto: 60000, cuotas }), HOY);
+  for (const cuotas of [150, 121, 1, 6.5, -3, NaN]) assert.throws(() => con(cuotas), /de 2 a 120/, String(cuotas));
+  assert.deepEqual([2, 120].map((cuotas) => con(cuotas).planes[0].plazo), [2, 120]);
+  for (const cuotas of [0, undefined]) assert.equal(con(cuotas).planes, undefined);
+});
+
+test('una compra a cuotas que pasa a débito o a otro tipo se queda sin plan', () => {
+  const e = estado();
+  const { movimientos, planes } = movimientoDesde(e, datos({ cuentaId: 'visa', monto: 60000, cuotas: 6 }), HOY);
+  const corregir = (extra) => movimientoDesde({ ...e, movimientos, planes }, datos({ id: movimientos[0].id, cuentaId: 'visa', monto: 60000, ...extra }), HOY);
+  for (const extra of [{ cuentaId: 'bac' }, { tipo: 'ingreso' }, { tipo: 'traslado', destinoId: 'bac' }]) {
+    const cambios = corregir(extra);
+    assert.deepEqual(cambios.planes, [{ ...planes[0], borrado: true }], JSON.stringify(extra));
+    assert.equal(uno(cambios).planId, undefined);
+  }
+  assert.deepEqual(corregir({}).planes, planes, 'sin cambiarla, el plan sigue igual');
+});
+
+test('corregir la fecha o la tarjeta de una compra a cuotas mueve su primer corte', () => {
+  const otra = { ...visa, id: 'otra', diaCorte: 5 };
+  const e = estado({ cuentas: [bac, visa, otra] });
+  const { movimientos, planes } = movimientoDesde(e, datos({ cuentaId: 'visa', monto: 60000, cuotas: 6 }), HOY);
+  const corregir = (extra) => movimientoDesde({ ...e, movimientos, planes: [{ ...planes[0], primerCorte: '2027-01-28' }] },
+    datos({ id: movimientos[0].id, cuentaId: 'visa', monto: 60000, ...extra }), HOY).planes[0];
+  assert.equal(corregir({ fecha: '2026-11-20T12:00' }).primerCorte, '2026-11-28');
+  assert.deepEqual([corregir({ cuentaId: 'otra' }).primerCorte, corregir({ cuentaId: 'otra' }).cuentaId], ['2027-01-05', 'otra']);
+  assert.equal(corregir({ fecha: '2026-12-10T18:00' }).primerCorte, '2027-01-28', 'cambiar la hora no lo mueve');
+});
+
+test('un abono a tasa cero que era otra cosa no cambia el total de la compra', () => {
+  const plan = { id: 'p', cuentaId: 'visa', total: 60000, moneda: 'CRC', plazo: 6, primerCorte: '2026-12-28', cuotasPagadas: 0 };
+  const abono = { id: 'a', tipo: 'traslado', fecha: '2026-12-10T12:00', monto: 1000, moneda: 'CRC', cuentaId: 'bac', destinoId: 'visa', planId: 'p', estado: 'ok', origen: 'manual' };
+  const cambios = movimientoDesde(estado({ movimientos: [abono], planes: [plan] }), datos({ id: 'a', cuentaId: 'visa' }), HOY);
+  assert.deepEqual([cambios.planes, uno(cambios).planId], [undefined, undefined]);
+});
+
+test('un abono a tasa cero va a una compra de esa tarjeta y en su moneda', () => {
+  const plan = (extra) => ({ id: 'p', cuentaId: 'visa', total: 60000, moneda: 'USD', plazo: 6, primerCorte: '2026-12-28', cuotasPagadas: 0, ...extra });
+  const abonar = (suyo, extra) => movimientoDesde(estado({ planes: [suyo] }), datos({ tipo: 'traslado', destinoId: 'visa', planId: 'p', moneda: 'USD', montoCuenta: 500000, ...extra }), HOY);
+  assert.throws(() => abonar(plan({ cuentaId: 'otra' })), /otra tarjeta/);
+  assert.throws(() => abonar(plan(), { moneda: 'CRC' }), /dólares/);
+  const { movimientos } = abonar(plan());
+  assert.deepEqual([movimientos[0].planId, movimientos[0].monedaDestino], ['p', 'USD']);
+  assert.equal(resumenTarjeta({ cuenta: visa, movimientos, planes: [plan()], hoy: HOY, tasa: 500 }).planes[0].saldo, 59000);
+});
+
+test('una compra a cuotas con abonos no cambia de moneda', () => {
+  const e = estado();
+  const { movimientos, planes } = movimientoDesde(e, datos({ cuentaId: 'visa', monto: 60000, cuotas: 6 }), HOY);
+  const abono = { id: 'a', tipo: 'traslado', fecha: '2026-12-10T12:00', monto: 1000, moneda: 'CRC', cuentaId: 'bac', destinoId: 'visa', planId: planes[0].id, estado: 'ok' };
+  const enDolares = (lista) => movimientoDesde({ ...e, movimientos: lista, planes }, datos({ id: movimientos[0].id, cuentaId: 'visa', monto: 60000, moneda: 'USD' }), HOY);
+  assert.throws(() => enDolares([...movimientos, abono]), /abonos/);
+  assert.equal(enDolares([...movimientos, { ...abono, planId: undefined }]).planes[0].moneda, 'USD');
+  const corregida = movimientoDesde({ ...e, movimientos: [...movimientos, abono], planes }, datos({ id: movimientos[0].id, cuentaId: 'visa', monto: 72000 }), HOY);
+  assert.equal(corregida.planes[0].total, 72000, 'lo demás sí se puede corregir');
+});
+
+test('un traspaso entre cuentas de la misma moneda, escrito en la otra, guarda lo que salió', () => {
+  const caja = { ...bac, id: 'caja', saldoInicial: 0 };
+  const m = uno(movimientoDesde(estado({ cuentas: [bac, caja] }), datos({ tipo: 'traslado', destinoId: 'caja', monto: 1000, moneda: 'USD', montoCuenta: 50000 }), HOY));
+  assert.deepEqual([m.monto, m.moneda, m.montoDestino, m.monedaDestino], [50000, 'CRC', undefined, undefined]);
+  assert.deepEqual([bac, caja].map((cuenta) => saldoBanco(cuenta, [m], HOY)), [50000, 50000]);
+});
+
+test('anotar tu quincena a mano la deja confirmada', () => {
+  const e = estado();
+  const anotar = (extra, otros = []) => uno(movimientoDesde({ ...e, movimientos: otros }, datos({ tipo: 'ingreso', monto: 100000, categoriaId: 'ingresos', fecha: '2026-12-16T09:00', ...extra }), '2026-12-16'));
+  const m = anotar();
+  assert.equal(m.quincena, '2026-12-15');
+  assert.deepEqual(quincenasPendientes({ ...e, movimientos: [m] }, '2026-12-16'), []);
+  assert.equal(anotar({ monto: 90000, subtipoId: 'quincena' }).quincena, '2026-12-15', 'aunque venga con otro monto');
+  assert.equal(anotar({ fecha: '2026-12-14T09:00' }).quincena, '2026-12-15', 'aunque llegue un día antes');
+  assert.equal(anotar({ fecha: '2026-12-29T09:00' }).quincena, '2026-12-15', 'primero la que sigue pendiente');
+  assert.equal(anotar({ fecha: '2026-12-30T09:00' }).quincena, '2026-12-31', 'pero no una de hace más de dos semanas');
+  assert.equal(anotar({ fecha: '2026-12-07T09:00' }).quincena, undefined, 'ni una de antes de tener la cuenta');
+  for (const extra of [{ subtipoId: 'extra' }, { monto: 99999 }, { moneda: 'USD', montoCuenta: 100000 }, { tipo: 'gasto' }]) {
+    assert.equal(anotar(extra).quincena, undefined, JSON.stringify(extra));
+  }
+  const yaEstaba = [{ ...m, id: 'antes' }];
+  assert.equal(anotar({}, yaEstaba).quincena, undefined, 'esa ya estaba');
+  assert.deepEqual(['2026-12-23', '2026-12-24'].map((dia) => anotar({ fecha: `${dia}T09:00` }, yaEstaba).quincena), [undefined, '2026-12-31'], 'la siguiente, hasta una semana antes');
+  assert.equal(anotar({}, [{ ...m, id: 'antes', estado: 'ignorado' }]).quincena, '2026-12-15');
+  assert.equal(anotar({ id: m.id, monto: 80000 }, [m]).quincena, '2026-12-15', 'corregirla no la suelta');
+  assert.equal(anotar({ id: m.id, tipo: 'gasto' }, [m]).quincena, undefined, 'un gasto no es tu quincena');
+  assert.equal(uno(movimientoDesde({ ...e, config: { feriados: [] } }, datos({ tipo: 'ingreso', subtipoId: 'quincena', fecha: '2026-12-15T09:00' }), HOY)).quincena, undefined);
 });
 
 test('confirmar la quincena crea un solo ingreso con su fecha de pago', () => {
@@ -106,6 +215,29 @@ test('la deuda inicial de la tarjeta queda en el corte cerrado y en el abierto',
   const c = cuentaDesde({ nombre: 'Visa', clase: 'credito', diaCorte: '28', diaPago: '11', limite: '1,000,000', limiteMoneda: 'CRC', cerradoCRC: '5000', abiertoUSD: '10' }, undefined, '2026-12-10T10:00');
   assert.deepEqual(c.deudaInicial, [{ monto: 500000, moneda: 'CRC', corte: '2026-11-28' }, { monto: 1000, moneda: 'USD', corte: '2026-12-28' }]);
   assert.deepEqual([c.diaCorte, c.diaPago, c.fechaInicial, c.limite], [28, 11, '2026-12-10T10:00', { monto: 100000000, moneda: 'CRC' }]);
+});
+
+test('la deuda inicial vuelve al corte donde la escribiste, aunque solo haya una', () => {
+  const guardar = (deuda, previa) => cuentaDesde({ nombre: 'Visa', clase: 'credito', diaCorte: '28', diaPago: '11', ...deuda }, previa, '2026-12-10T10:00');
+  const escrito = (c) => Object.fromEntries(['cerrado', 'abierto'].flatMap((cual) => ['CRC', 'USD'].map((moneda) => [cual + moneda, deudaInicialDe(c, cual, moneda)])));
+  const vacio = { cerradoCRC: undefined, cerradoUSD: undefined, abiertoCRC: undefined, abiertoUSD: undefined };
+  assert.deepEqual(escrito(guardar({ cerradoCRC: '5000' })), { ...vacio, cerradoCRC: 500000 });
+  assert.deepEqual(escrito(guardar({ abiertoUSD: '20' })), { ...vacio, abiertoUSD: 2000 });
+  assert.deepEqual(escrito(guardar({ cerradoCRC: '5000', abiertoCRC: '7000' })), { ...vacio, cerradoCRC: 500000, abiertoCRC: 700000 });
+  assert.deepEqual(escrito(undefined), vacio);
+});
+
+test('una cuenta en uso no se ofrece para eliminar ni cambia de moneda', () => {
+  const e = estado({ fijos: [], config: { feriados: [] } });
+  assert.equal(cuentaEnUso(e, 'bac'), false);
+  for (const extra of [{ movimientos: [{ cuentaId: 'bac' }] }, { movimientos: [{ destinoId: 'bac' }] }, { fijos: [{ cuentaId: 'bac' }] }, { planes: [{ cuentaId: 'bac' }] }, { config: { quincena: { cuentaId: 'bac' } } }]) {
+    assert.equal(cuentaEnUso({ ...e, ...extra }, 'bac'), true, JSON.stringify(extra));
+    assert.equal(cuentaEnUso({ ...e, ...extra }, 'visa'), false);
+  }
+  for (const clase of ['debito', 'efectivo']) {
+    const corregir = (datosDeCuenta) => cuentaDesde({ nombre: 'BAC', clase, saldo: '1', ...datosDeCuenta }, { ...bac, moneda: 'USD' }, '2026-12-10T10:00').moneda;
+    assert.deepEqual([corregir(), corregir({ moneda: 'CRC' })], ['USD', 'CRC']);
+  }
 });
 
 test('editar una cuenta no mueve su fecha inicial', () => {
@@ -202,6 +334,7 @@ test('la primera cuenta trae comercios conocidos, solo una vez y solo en categor
   assert.equal(new Set(nombres.map((nombre) => nombre.toLowerCase())).size, nombres.length);
   assert.deepEqual(reglasCategoria.Walmart, { categoriaId: 'comida', subtipoId: 'supermercado' });
   assert.deepEqual(reglasIniciales({ ...vacio, cuentas: [visa] }), {});
+  assert.ok(reglasIniciales({ ...vacio, cuentas: [{ id: 'multi', clase: 'ahorro' }] }).config, 'empezar por un ahorro no las quita');
   assert.deepEqual(reglasIniciales({ ...vacio, config: { reglasCategoria: {} } }), {});
   const propias = reglasIniciales({ ...vacio, categorias: [{ id: 'comida', nombre: 'Comida', subtipos: [] }] }).config[0].reglasCategoria;
   assert.deepEqual([propias.Walmart, propias.Netflix], [{ categoriaId: 'comida' }, undefined]);
@@ -216,7 +349,7 @@ test('los comercios de un tipo se ven, se agregan y se quitan sin tocar los dem�
   assert.equal(comerciosDe(con, 'mascotas', 'perro'), 'SUPER EJEMPLO, VETE S.A.');
   assert.equal(comerciosDe(con, 'mascotas'), 'General');
   assert.equal(comerciosDe({ config: {} }, 'mascotas'), '');
-  const mascotas = { id: 'mascotas', nombre: 'Mascotas', subtipos: [{ id: 'perro', nombre: 'Perro' }, { id: 'nuevo', nombre: 'Pez' }] };
+  const mascotas = { id: 'mascotas', nombre: 'Mascotas', subtipos: [{ id: 'perro', nombre: 'Perro' }, { id: 'gato', nombre: 'Gato' }, { id: 'nuevo', nombre: 'Pez' }] };
   const guardar = (...tipos) => guardarComercios(con, mascotas, tipos);
   assert.deepEqual(guardar({ comercios: 'General' }, { id: 'perro', nombre: 'Can', comercios: 'VETE S.A.,  AJENA, , ***' }, { nombre: ' Pez ', comercios: 'Acuario' }), {
     config: [{ id: 'config', tasaRef: 500, reglasCategoria: {
@@ -227,6 +360,35 @@ test('los comercios de un tipo se ven, se agregan y se quitan sin tocar los dem�
   assert.deepEqual(guardarComercios({ config: {} }, mascotas, [{ comercios: ' ' }]), {});
   assert.deepEqual(guardar({ comercios: 'General' }), {});
   assert.throws(() => categoriaDesde(undefined, { nombre: 'Mascotas', tipos: [{ nombre: '', comercios: 'Acuario' }] }), /nombre del tipo/);
+});
+
+test('quitar un tipo no esconde sus comercios ni sus palabras', () => {
+  const mascotas = { id: 'mascotas', nombre: 'Mascotas', subtipos: [{ id: 'perro', nombre: 'Perro' }] };
+  const con = { config: {
+    reglasCategoria: { VETE: { categoriaId: 'mascotas', subtipoId: 'perro' }, GATERIA: { categoriaId: 'mascotas', subtipoId: 'gato' }, OTRA: { categoriaId: 'comida', subtipoId: 'gato' } },
+    palabras: { gato: { accion: 'gasto', categoriaId: 'mascotas', subtipoId: 'gato' }, mami: { accion: 'de_paso' } },
+  } };
+  const { config: [config] } = guardarComercios(con, mascotas, [{ comercios: '' }, { id: 'perro', comercios: 'VETE' }]);
+  assert.deepEqual(config, { id: 'config',
+    reglasCategoria: { VETE: { categoriaId: 'mascotas', subtipoId: 'perro' }, GATERIA: { categoriaId: 'mascotas' }, OTRA: { categoriaId: 'comida', subtipoId: 'gato' } },
+    palabras: { gato: { accion: 'gasto', categoriaId: 'mascotas' }, mami: { accion: 'de_paso' } },
+  });
+  assert.deepEqual(guardarComercios({ config }, mascotas, [{ comercios: 'GATERIA' }]), {});
+  const { config: [juntas] } = guardarComercios(con, mascotas, [{ comercios: 'Acuario' }]);
+  assert.deepEqual([juntas.reglasCategoria.GATERIA, juntas.reglasCategoria.Acuario], [{ categoriaId: 'mascotas' }, { categoriaId: 'mascotas' }]);
+});
+
+test('una cuenta solo se cierra en cero y si nada la usa', () => {
+  const vacia = { ...bac, id: 'vieja', saldoInicial: 0 };
+  const con = (cuenta, extra) => porQueNoCierra(estado({ cuentas: [bac, cuenta], fijos: [], ...extra }), cuenta, HOY);
+  assert.equal(con(vacia), undefined);
+  assert.match(con({ ...vacia, saldoInicial: 1 }), /cero/);
+  assert.match(con(vacia, { config: { quincena: { monto: 1, moneda: 'CRC', cuentaId: 'vieja' } } }), /quincena/);
+  for (const lado of ['cuentaId', 'destinoId']) assert.match(con(vacia, { fijos: [{ id: 'f', nombre: 'Internet', [lado]: 'vieja' }] }), /Internet/);
+  assert.equal(con(visa), undefined);
+  assert.match(con(visa, { movimientos: [{ ...datos({ cuentaId: 'visa' }), id: 'm', estado: 'ok' }] }), /debes/);
+  assert.match(con(visa, { movimientos: [{ ...datos({ cuentaId: 'bac', destinoId: 'visa', tipo: 'traslado' }), id: 'm', estado: 'ok' }] }), /favor/);
+  assert.match(con(visa, { planes: [{ id: 'p', cuentaId: 'visa', total: 600, moneda: 'CRC', plazo: 6, primerCorte: '2027-05-28', cuotasPagadas: 0 }] }), /debes/);
 });
 
 test('los últimos 4 dígitos se escriben seguidos o separados', () => {

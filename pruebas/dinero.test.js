@@ -10,6 +10,11 @@ test('lee montos sin perder céntimos', () => {
   assert.equal(aCentimos('15000'), 1500000);
 });
 
+test('rechaza un monto que ya no se puede guardar exacto', () => {
+  assert.equal(aCentimos('90071992547409.91'), Number.MAX_SAFE_INTEGER);
+  assert.throws(() => aCentimos('90071992547409.92'), /muy grande/);
+});
+
 test('rechaza lo que no es un monto claro', () => {
   for (const texto of ['abc', '', '-5', '15.000', '15,50', '1,0000', '1.234,56', '1e5']) {
     assert.throws(() => aCentimos(texto), /monto/, texto);

@@ -2,7 +2,7 @@ import { debitosPara, historialDe } from '../ahorros.js';
 import { comisionDe, objetivoDesde, otroIgual, sacarAntes, terminarObjetivo } from '../objetivos.js';
 import { saldoBanco } from '../motor.js';
 import { leerMonto } from '../registro.js';
-import { accion, cabeceraHoja, campo, comoTexto, dinero, elDia, enlace, entrada, formulario, grupo, h, monto, plegable, renglon, selector, subtitulo } from '../ui.js';
+import { accion, cabeceraHoja, campo, comoTexto, dinero, elDia, enlace, entrada, formulario, grupo, h, MONEDAS, monto, plegable, renglon, selector, subtitulo } from '../ui.js';
 
 export const CADA_CUOTA = [['1', 'Cada mes'], ['quincena', 'Cada quincena']];
 const CUESTA = {
@@ -32,7 +32,7 @@ export function objetivo({ estado, hoy, momento, guardar, volver }, id) {
     },
     grupo(
       campo('Nombre', entrada('nombre', { value: igual.nombre ?? '', required: true, placeholder: 'Viaje' })),
-      campo('Moneda', selector('moneda', [['CRC', 'Colones'], ['USD', 'Dólares']], igual.moneda)),
+      campo('Moneda', selector('moneda', MONEDAS, igual.moneda)),
       campo('Ahorrado hasta hoy', monto('saldo', { placeholder: '0' })),
       campo('Vence', entrada('vence', { type: 'date' }), { hoy })),
     subtitulo('Cuota'),
@@ -92,15 +92,17 @@ export function alVencerlo({ estado, momento, guardar }, cuenta, saldo) {
 }
 
 export function terminado({ estado, hoy, guardar }, cuenta) {
-  const { id, nombre, moneda, terminado: dia } = cuenta;
+  const { id, nombre, moneda, vence, terminado: dia } = cuenta;
+  const saldo = saldoBanco(cuenta, estado.movimientos, hoy);
   const { guardado, ganado } = historialDe(estado, cuenta, hoy);
   return plegable({ icono: 'check-circle', color: 'menta', titulo: nombre, detalle: `Terminó ${elDia(dia, hoy)}`, valor: dinero(guardado + ganado, moneda) },
     grupo(
       renglon({ icono: 'piggy-bank', color: 'verde', titulo: 'Ahorraste', valor: dinero(guardado, moneda) }),
       renglon({ icono: 'coins', color: 'amarillo', titulo: ganado < 0 ? 'Perdió' : 'Ganó', valor: dinero(Math.abs(ganado), moneda) }),
       renglon({ icono: 'list-bullets', color: 'azul', titulo: 'Sus movimientos', href: `#movimientos/${id}` })),
-    enlace('Crear otro igual', `#objetivo/${id}`, 'principal'),
-    accion('Volver a abrirlo', () => {
+    vence && enlace('Crear otro igual', `#objetivo/${id}`, 'principal'),
+    saldo !== 0 && h('p', { class: 'nota' }, `Le quedó un saldo de ${dinero(saldo, moneda)}. Ábrelo para pasarlo.`),
+    (saldo !== 0 || !vence) && accion('Volver a abrirlo', () => {
       const { terminado: _, ...abierta } = cuenta;
       return guardar({ cuentas: [abierta] });
     }));

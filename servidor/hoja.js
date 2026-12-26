@@ -82,7 +82,7 @@ const TABLAS = new Map(Object.entries({
   config: {
     obligatorios: [],
     campos: {
-      quincena: OBJETO, feriados: OBJETO, tasaRef: NUMERO, umbralTasaCero: MONTO, palabras: OBJETO, reglasCategoria: OBJETO, noSonFijos: OBJETO,
+      quincena: OBJETO, feriados: OBJETO, tasaRef: NUMERO, palabras: OBJETO, reglasCategoria: OBJETO, noSonFijos: OBJETO, digitosAjenos: OBJETO,
     },
   },
 }));
@@ -91,11 +91,31 @@ function columnasDe(tabla) {
   return { ...COMUNES, recibido: ENTERO, ...TABLAS.get(tabla).campos };
 }
 
-function sincronizar({ desde, cambios }) {
+function sincronizar({ desde, cambios, parcial }) {
   exigir(esMonto(desde), 'desde');
   exigir(esObjeto(cambios), 'cambios');
-  Object.entries(cambios).forEach(([tabla, objetos]) => validar(tabla, objetos));
-  return conCandado(() => aplicar(desde, cambios));
+  const rechazados = [];
+  const buenos = {};
+  for (const [tabla, objetos] of Object.entries(cambios)) {
+    if (!parcial) validar(tabla, objetos);
+    exigir(Array.isArray(objetos), tabla);
+    const validos = objetos.filter((objeto) => {
+      const detalle = parcial && errorEn(tabla, objeto);
+      if (detalle) rechazados.push({ tabla, ...(objeto && { id: objeto.id }), detalle });
+      return !detalle;
+    });
+    if (validos.length) buenos[tabla] = validos;
+  }
+  return { ...conCandado(() => aplicar(desde, buenos)), ...(rechazados.length && { rechazados }) };
+}
+
+function errorEn(tabla, objeto) {
+  try {
+    validar(tabla, [objeto]);
+    return '';
+  } catch (error) {
+    return error.message;
+  }
 }
 
 function aplicar(desde, cambios) {
@@ -211,20 +231,4 @@ function huellaDe(texto) {
   let suma = 2166136261;
   for (let i = 0; i < texto.length; i += 1) suma = Math.imul(suma ^ texto.charCodeAt(i), 16777619);
   return suma >>> 0;
-}
-
-function probarHoja() {
-  const libro = SpreadsheetApp.getActive();
-  const hoja = libro.insertSheet('prueba');
-  try {
-    const textos = ['=1+1', '+1+1', '-1+1', "'hola", '2026-12-24', '00123', '+506', 'true'];
-    const rango = escribirTexto(hoja, [textos]);
-    SpreadsheetApp.flush();
-    const [formulas] = rango.getFormulas();
-    const [leidos] = rango.getDisplayValues();
-    if (formulas.some(Boolean) || leidos.join('|') !== textos.join('|')) throw new Error(`La hoja cambió los textos: ${leidos.join('|')}`);
-    console.log('La hoja guarda los textos sin cambiarlos.');
-  } finally {
-    libro.deleteSheet(hoja);
-  }
 }

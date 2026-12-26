@@ -4,7 +4,7 @@ import { TABLAS } from './datos.js';
 import { cadaCuanto, enOrden, siguePagandose, totales, verDeuda } from './deudas.js';
 import { formato } from './dinero.js';
 import { sumarMeses } from './fechas.js';
-import { resumen, saldoBanco } from './motor.js';
+import { abiertas, resumen, saldoBanco } from './motor.js';
 import { entra, gastoDevuelto, partesDe } from './movimientos.js';
 import { nombreDeTipo } from './pantallas/comunes.js';
 import { patrimonio } from './patrimonio.js';
@@ -110,11 +110,11 @@ export function resumenTexto(estado, hoy) {
       const tope = topes.get(id);
       return `${sinNumeros(categoria?.nombre) || 'Sin categoría'}: ${colones(monto)}${tope === undefined ? '' : ` de un tope de ${colones(tope)}`} (${tipos.map((tipo) => `${nombre(tipo)} ${colones(tipo.monto)}`).join(', ')})`;
     })),
-    ...seccion('Cuentas', cuentas.filter(({ clase }) => clase === 'debito')
+    ...seccion('Cuentas', abiertas(estado, hoy).filter(({ clase }) => clase === 'debito')
       .map((cuenta) => `${sinNumeros(cuenta.nombre)}: ${formato(saldoBanco(cuenta, movimientos, hoy), cuenta.moneda)}`)),
     ...seccion('Ahorros', ahorrosDe(estado).map((cuenta) => `${sinNumeros(cuenta.nombre)}: ${formato(ahorroDe(estado, cuenta, hoy).saldo, cuenta.moneda)}${
       cuenta.meta ? ` de una meta de ${formato(cuenta.meta.monto, cuenta.moneda)}${cuenta.meta.fecha ? ` para el ${cuenta.meta.fecha}` : ''}` : ''}${cuenta.vence ? `, vence el ${cuenta.vence}` : ''}`)),
-    ...seccion('Tarjetas', cuentas.filter(({ clase }) => clase === 'credito').flatMap(deTarjeta)),
+    ...seccion('Tarjetas', abiertas(estado, hoy).filter(({ clase }) => clase === 'credito').flatMap(deTarjeta)),
     ...seccion('Préstamos', deudas.flatMap(dePrestamo)),
     ...seccion('Pagos fijos', enOrden(fijos).filter((fijo) => siguePagandose(fijo, cuentas)).map((fijo) => `${fijo.destinoId ? 'Traspaso a ' : ''}${sinNumeros(fijo.nombre)}: ${formato(fijo.monto, fijo.moneda)} el ${fijo.proximo}, ${cadaCuanto(fijo)}`)),
     ...seccion('Apartados', apartados.filter(({ estado: cual }) => ['activo', 'ahorro'].includes(cual))

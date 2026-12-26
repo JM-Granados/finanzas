@@ -3,7 +3,7 @@ import { esPrestamo, fijosPendientes } from './deudas.js';
 import { aCRC, formato } from './dinero.js';
 import { sumarDias } from './fechas.js';
 import { costoDe, entra, partesDe } from './movimientos.js';
-import { movimientoDesde, pagarFijo, prestamoDesde, slug, tiposDeParte } from './registro.js';
+import { exigir, movimientoDesde, pagarFijo, prestamoDesde, slug, tiposDeParte } from './registro.js';
 
 const DIA = 24 * 60 * 60 * 1000;
 const DOS_HORAS = 2 * 60 * 60 * 1000;
@@ -29,7 +29,7 @@ export function correoAtrasado({ correo, sincronizado }) {
 }
 
 export function digitosSinCuenta({ cuentas, movimientos }) {
-  const conocidos = new Set(cuentas.flatMap(({ ultimos4 = [] }) => ultimos4));
+  const conocidos = new Set(cuentas.flatMap(({ ultimos4 = [], terminado }) => (terminado ? [] : ultimos4)));
   const porDigitos = new Map();
   for (const m of movimientos) {
     if (m.estado !== 'por_revisar') continue;
@@ -58,7 +58,10 @@ export function asignarDigitos(estado, digitos, cuentaId) {
 
 export function descartarDigitos(estado, digitos) {
   const { movimientos } = digitosSinCuenta(estado).find((grupo) => grupo.digitos === digitos);
-  return { movimientos: movimientos.map((m) => ({ ...m, estado: 'ignorado', editado: true })) };
+  return {
+    movimientos: movimientos.map((m) => ({ ...m, estado: 'ignorado', editado: true })),
+    config: [{ ...estado.config, id: 'config', digitosAjenos: [...estado.config.digitosAjenos ?? [], digitos] }],
+  };
 }
 
 const claveDeCobro = ({ cuentaId, ultimos4, comercio, monto, moneda }) => [cuentaId ?? ultimos4, slug(comercio), monto, moneda].join();
@@ -99,7 +102,7 @@ export function pendientes(estado) {
 }
 
 export const cuentasDeTraspaso = ({ cuentas }, { cuentaId, moneda }) => cuentas
-  .filter((cuenta) => cuenta.clase !== 'credito' && cuenta.id !== cuentaId && cuenta.moneda === moneda && !cuenta.terminado);
+  .filter((cuenta) => cuenta.clase !== 'credito' && cuenta.id !== cuentaId && (!moneda || cuenta.moneda === moneda) && !cuenta.terminado);
 
 function parejaDe({ movimientos }, m) {
   const [desde, hasta] = m.tipo === 'de_paso_salida' ? [-DIA, 0] : [0, DIA];
@@ -110,9 +113,9 @@ function parejaDe({ movimientos }, m) {
 }
 
 function quizasTasaCero(estado, { cuentaId, tipo, monto, moneda, planId }) {
-  const { tasaRef, umbralTasaCero = UMBRAL_TASA_CERO } = estado.config;
+  const { tasaRef } = estado.config;
   const enColones = moneda === 'CRC' ? monto : monto * (tasaRef ?? Infinity);
-  return cuentaDe(estado, cuentaId).clase === 'credito' && tipo === 'gasto' && !planId && enColones >= umbralTasaCero;
+  return cuentaDe(estado, cuentaId).clase === 'credito' && tipo === 'gasto' && !planId && enColones >= UMBRAL_TASA_CERO;
 }
 
 export function faltanPorRevisar(estado) {
@@ -152,7 +155,6 @@ export function sugerirDivision({ movimientos }, m) {
 }
 
 export function dividir(estado, m, partes, hoy) {
-  const exigir = (condicion, mensaje) => { if (!condicion) throw new Error(mensaje); };
   const tipo = entra(m) ? 'ingreso' : 'gasto';
   const resta = m.monto - partes.reduce((total, { monto }) => total + monto, 0);
   exigir(sePuedeDividir(estado, m), 'Este movimiento no se puede dividir. Las compras a cuotas y las devoluciones de la tarjeta van enteras.');

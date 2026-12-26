@@ -73,6 +73,8 @@ test('diez dólares desde colones usan el dólar y no rompen los saldos', () => 
 test('la cuenta de donde sale o a donde vuelve empieza por la misma moneda, y nunca es el efectivo', () => {
   const estado = hacer({ cuentas: [{ ...colones, id: 'ef', efectivo: true }, colones, dolares, viaje, { id: 'visa', clase: 'credito' }] });
   assert.deepEqual(['USD', 'CRC'].map((moneda) => debitosPara(estado, moneda).map(({ id }) => id)), [['usd', 'crc'], ['crc', 'usd']]);
+  const cerrada = { ...estado, cuentas: estado.cuentas.map((cuenta) => (cuenta.id === 'usd' ? { ...cuenta, terminado: '2026-12-24' } : cuenta)) };
+  assert.deepEqual([debitosPara(cerrada, 'USD').map(({ id }) => id), terminadosDe(cerrada)], [['crc'], []]);
 });
 
 test('una cuota desde otra moneda pide antes el precio del dólar', () => {

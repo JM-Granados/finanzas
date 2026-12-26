@@ -144,6 +144,21 @@ test('rechaza datos inválidos sin escribir nada', () => {
   }
 });
 
+test('un dato malo no frena a los buenos cuando el teléfono lo sabe manejar', () => {
+  const s = servidor();
+  const malo = mov({ id: 'malo', monto: 1.5 });
+  const cambios = { movimientos: [mov(), malo, mov({ id: 'm3' })], otra: [{ id: 'x' }], cuentas: [null] };
+  const respuesta = s.pedir({ cambios, parcial: true });
+  assert.equal(respuesta.ok, true);
+  assert.deepEqual(respuesta.rechazados, [
+    { tabla: 'movimientos', id: 'malo', detalle: 'movimientos.monto' }, { tabla: 'otra', id: 'x', detalle: 'otra' }, { tabla: 'cuentas', detalle: 'cuentas' },
+  ]);
+  assert.deepEqual(s.pedir({}).cambios, { movimientos: [mov(), mov({ id: 'm3' })] });
+  assert.equal(s.pedir({ cambios: { movimientos: mov() }, parcial: true }).error, 'datos');
+  assert.deepEqual(s.pedir({ cambios: { movimientos: [malo] } }), { ok: false, error: 'datos', detalle: 'movimientos.monto' });
+  assert.equal('rechazados' in s.pedir({ cambios: { movimientos: [mov({ id: 'm4' })] }, parcial: true }), false);
+});
+
 test('sin la clave no se lee ni se escribe', () => {
   const s = servidor();
   assert.deepEqual(s.pedir({ clave: 'x', cambios: { movimientos: [mov()] } }), { ok: false, error: 'clave' });
@@ -182,7 +197,7 @@ test('la app y la hoja se entienden: dos teléfonos terminan iguales', async () 
     fijos: [{ nombre: 'Internet', monto: 100, moneda: 'CRC', dia: 5, cadaMeses: 1, proximo: '2027-01-05' }],
     apartados: [{ fijoId: 'f', nombre: 'Internet', monto: 100, moneda: 'CRC', estado: 'activo' }],
     categorias: [{ nombre: 'Transporte', subtipos: [{ id: 'bus', nombre: 'Bus' }] }],
-    config: [{ id: 'config', quincena: { monto: 40000, moneda: 'CRC', cuentaId: 'bac' }, feriados: ['01-01'], tasaRef: 442.75, umbralTasaCero: 5000000, palabras: {}, reglasCategoria: {}, noSonFijos: ['tienda-ejemplo'] }],
+    config: [{ id: 'config', quincena: { monto: 40000, moneda: 'CRC', cuentaId: 'bac' }, feriados: ['01-01'], tasaRef: 442.75, palabras: {}, reglasCategoria: {}, noSonFijos: ['tienda-ejemplo'], digitosAjenos: ['9999'] }],
   }, uno);
   await sincronizarCon(uno);
   await sincronizarCon(dos);
@@ -200,6 +215,7 @@ test('la app y la hoja se entienden: dos teléfonos terminan iguales', async () 
   assert.deepEqual(final.movimientos.map(({ monto }) => monto).sort(), [1, 2]);
   assert.equal(final.config.tasaRef, 442.75);
   assert.deepEqual(final.config.noSonFijos, ['tienda-ejemplo']);
+  assert.deepEqual(final.config.digitosAjenos, ['9999']);
   assert.equal(final.pendientes, 0);
 });
 

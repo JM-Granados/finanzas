@@ -1,15 +1,14 @@
 import { cadaCuanto, enOrden, siguePagandose, totales, usarApartado, verDeuda } from '../deudas.js';
-import { aCRC } from '../dinero.js';
 import { sumarMeses } from '../fechas.js';
+import { abiertas } from '../motor.js';
 import { deudaDesde, fijoDesde, prestamoPerdido } from '../registro.js';
 import { resumenTarjeta } from '../tarjeta.js';
 import {
-  accion, cabecera, campo, comoTexto, dinero, enlace, entrada, fecha, ficha, formulario, grupo, h, interruptor, monto, plegable, renglon, selector, subtitulo,
+  accion, cabecera, campo, comoTexto, dinero, enlace, entrada, fecha, ficha, formulario, grupo, h, interruptor, MONEDAS, monto, plegable, renglon, selector, subtitulo, total,
 } from '../ui.js';
-import { opcionesDeSaltar, simulador } from './comunes.js';
+import { alCambio, opcionesDeSaltar, selectorDeMoneda, simulador } from './comunes.js';
 import { montos } from './tarjeta.js';
 
-const MONEDAS = [['CRC', 'Colones'], ['USD', 'Dólares']];
 const CLASES = [['banco', 'Le debo a un banco'], ['me_prestaron', 'Le debo a una persona'], ['preste', 'Me deben']];
 export const CADA = [['1', 'Cada mes'], ['quincena', 'Cada quincena'], ['2', 'Cada 2 meses'], ['3', 'Cada 3 meses'], ['6', 'Cada 6 meses'], ['12', 'Cada año']];
 
@@ -18,7 +17,8 @@ export const elegidoDeCada = (fijo) => fijo && (fijo.quincenal ? 'quincena' : St
 export function deudas(ctx) {
   const { estado, hoy } = ctx;
   const { debo, meDeben } = totales(estado, hoy);
-  const tarjetas = estado.cuentas.filter(({ clase }) => clase === 'credito');
+  const tarjetas = abiertas(estado, hoy).filter(({ clase }) => clase === 'credito');
+  const nota = alCambio(estado);
   const prestamos = estado.deudas
     .map((deuda) => ({ deuda, ...verDeuda(deuda, estado.movimientos, hoy, sumarMeses(hoy, 2, 31)) }))
     .filter(({ saldo }) => saldo !== 0)
@@ -26,8 +26,9 @@ export function deudas(ctx) {
   const apartados = estado.apartados.filter(({ estado: cual }) => cual === 'activo');
 
   return [
-    cabecera('Deudas'),
-    h('div', { class: 'fichero' }, ficha('coins', 'naranja', 'Debo', dinero(debo)), ficha('users', 'menta', 'Me deben', dinero(meDeben))),
+    cabecera('Deudas', selectorDeMoneda(ctx)),
+    h('div', { class: 'fichero' }, ficha('coins', 'naranja', 'Debo', total(debo)), ficha('users', 'menta', 'Me deben', total(meDeben))),
+    nota && h('p', { class: 'nota' }, nota),
     tarjetas.length > 0 && [subtitulo('Tarjetas'), grupo(tarjetas.map((cuenta) => filaDeTarjeta(ctx, cuenta)))],
     subtitulo('Préstamos'),
     grupo(
@@ -43,13 +44,15 @@ export function deudas(ctx) {
 }
 
 function filaDeTarjeta({ estado, hoy }, cuenta) {
-  const { movimientos, planes, config: { tasaRef: tasa } } = estado;
-  const { cortes } = resumenTarjeta({ cuenta, movimientos, planes, hoy, tasa });
+  const { movimientos, planes } = estado;
+  const { cortes } = resumenTarjeta({ cuenta, movimientos, planes, hoy });
+  const debe = (moneda) => cortes.reduce((suma, { pendiente }) => suma + pendiente[moneda], 0);
+  const todo = montos({ CRC: debe('CRC'), USD: debe('USD') });
   const proximo = cortes.find(({ pendiente }) => pendiente.CRC || pendiente.USD);
   return renglon({
     icono: 'credit-card', color: 'azul', titulo: cuenta.nombre, href: '#tarjeta',
-    detalle: proximo ? `${montos(proximo.pendiente)} el ${fecha(proximo.vence)}` : 'Nada pendiente',
-    valor: dinero(cortes.reduce((total, { pendiente }) => total + pendiente.CRC + aCRC(pendiente.USD, 'USD', tasa), 0)),
+    detalle: proximo ? `${montos(proximo.pendiente) === todo ? 'Vence' : montos(proximo.pendiente)} el ${fecha(proximo.vence)}` : 'Nada pendiente',
+    valor: todo,
   });
 }
 

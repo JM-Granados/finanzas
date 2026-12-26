@@ -1,4 +1,4 @@
-import { formato } from './dinero.js';
+import { convertir, formato } from './dinero.js';
 import { sumarDias } from './fechas.js';
 import { icono } from './iconos.js';
 import { leerMonto } from './registro.js';
@@ -17,16 +17,36 @@ export function h(etiqueta, props, ...hijos) {
 
 export const dinero = (monto, moneda = 'CRC') => formato(monto, moneda).replace(/,00$/, '').replace('-', '−');
 
+export const MONEDAS = [['CRC', 'Colones'], ['USD', 'Dólares']];
+export const SIMBOLOS = [['CRC', '₡'], ['USD', '$']];
+
+let elegida = 'CRC';
+let cambio;
+
+export function verTotalesEn(moneda, tasa) {
+  elegida = moneda === 'USD' && tasa > 0 ? 'USD' : 'CRC';
+  cambio = tasa;
+}
+
+export const monedaElegida = () => elegida;
+
+export const enLaElegida = (colones) => convertir(colones, 'CRC', elegida, cambio);
+
+export const total = (colones, moneda = elegida) => dinero(convertir(colones, 'CRC', moneda, cambio), moneda);
+
 export const comoTexto = (centimos) => (centimos === undefined ? '' : dinero(centimos).slice(1));
 
-export function cifra(monto, moneda = 'CRC') {
-  const [, signo, simbolo, enteros, centimos] = /^(-?)(\D)([\d.]+)(,\d+)$/.exec(formato(monto, moneda));
+export function cifra(colones) {
+  const monto = enLaElegida(colones);
+  const [, signo, simbolo, enteros, centimos] = /^(-?)(\D)([\d.]+)(,\d+)$/.exec(formato(monto, elegida));
   return h('p', { class: `cifra ${enteros.length > 7 ? 'larga' : ''} ${monto < 0 ? 'mal' : ''}` },
     signo && '−', h('small', null, simbolo), enteros, h('small', { class: 'centimos' }, centimos));
 }
 
 export const fecha = (texto) => new Intl.DateTimeFormat('es-CR', { day: 'numeric', month: 'short', timeZone: 'UTC' })
   .format(new Date(`${texto.slice(0, 10)}T00:00Z`));
+
+export const mesDe = (dia) => new Intl.DateTimeFormat('es-CR', { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${dia}T00:00Z`));
 
 export const momentoLocal = (iso) => new Intl.DateTimeFormat('es-CR', {
   day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', timeZone: 'America/Costa_Rica',
@@ -64,7 +84,7 @@ export const grupo = (...hijos) => h('div', { class: 'grupo' }, hijos);
 
 export const subtitulo = (texto, extra) => h('h2', null, texto, extra);
 
-export const cabecera = (titulo) => h('header', null, h('h1', null, titulo),
+export const cabecera = (titulo, extra) => h('header', null, h('h1', null, titulo), extra,
   h('a', { class: 'redondo', href: '#ajustes', 'aria-label': 'Ajustes' }, icono('gear-six')));
 
 export const cabeceraHoja = (titulo, volver, { icono: nombre, texto }) => h('header', { class: 'hoja' },

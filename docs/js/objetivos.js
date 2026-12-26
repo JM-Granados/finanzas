@@ -2,14 +2,10 @@ import { actualizarSaldo, ahorrosDe, aporteDesde } from './ahorros.js';
 import { avanzar } from './deudas.js';
 import { formato } from './dinero.js';
 import { saldoBanco } from './motor.js';
-import { cuentaDesde } from './registro.js';
+import { cuentaDesde, exigir } from './registro.js';
 
 const COMISION = { CRC: [0.015, 300000], USD: [0.004, 600] };
 const DE_QUINCENA_A_QUINCENA = 20;
-
-function exigir(condicion, mensaje) {
-  if (!condicion) throw new Error(mensaje);
-}
 
 export const objetivosVencidos = (estado, hoy) => ahorrosDe(estado).filter(({ vence }) => vence <= hoy);
 

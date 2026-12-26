@@ -2,10 +2,9 @@ import { activarAvisos } from '../avisos.js';
 import { guardarConexion, leerConexion, llamar, validarConexion } from '../datos.js';
 import { aCopia, cambiosDeCopia, deCopia, entregar, paraVaciar, resumenTexto } from '../exportar.js';
 import { tasaDeFlex } from '../movimientos.js';
-import { cuentaDesde, leerMonto, planDesde, reglasDe, reglasIniciales } from '../registro.js';
-import { accion, cabeceraHoja, campo, comoTexto, dinero, entrada, fecha, formulario, grupo, h, monto, plegable, renglon, selector, subtitulo } from '../ui.js';
+import { cuentaDesde, cuentaEnUso, deudaInicialDe, leerMonto, planDesde, porQueNoCierra, reglasDe, reglasIniciales } from '../registro.js';
+import { accion, cabeceraHoja, campo, comoTexto, dinero, elDia, entrada, fecha, formulario, grupo, h, MONEDAS, monto, plegable, renglon, selector, subtitulo } from '../ui.js';
 
-const MONEDAS = [['CRC', 'Colones'], ['USD', 'Dólares']];
 const CLASES = { debito: 'Cuenta de débito', credito: 'Tarjeta de crédito', efectivo: 'Efectivo' };
 const ASPECTO = { debito: { icono: 'bank', color: 'menta' }, credito: { icono: 'credit-card', color: 'azul' }, efectivo: { icono: 'wallet', color: 'verde' } };
 const claseDe = ({ clase, efectivo }) => (efectivo ? 'efectivo' : clase);
@@ -13,7 +12,8 @@ const agregar = (titulo) => ({ icono: 'plus', color: 'menta', titulo, nuevo: tru
 
 export function ajustes(ctx) {
   const { estado, hoy, guardar, sincronizarAhora, pintar, volver } = ctx;
-  const tarjetas = estado.cuentas.filter(({ clase }) => clase === 'credito');
+  const enUso = estado.cuentas.filter(({ terminado }) => !terminado);
+  const tarjetas = enUso.filter(({ clase }) => clase === 'credito');
   const { config } = estado;
   const guardarCopia = (clase) => accion('Guardar copia', () => entregar(`finanzas-copia-${hoy}.txt`, aCopia(ctx.estado.guardado, hoy)), clase);
   const cuantasReglas = reglasDe(estado).reduce((total, [, lista]) => total + lista.length, 0);
@@ -23,8 +23,8 @@ export function ajustes(ctx) {
     subtitulo('Cuentas y tarjetas'),
     grupo(
       estado.cuentas.filter(({ clase }) => clase !== 'ahorro').map((c) => plegable({
-        ...ASPECTO[claseDe(c)], titulo: c.nombre, detalle: CLASES[claseDe(c)],
-      }, formCuenta(ctx, c))),
+        ...ASPECTO[claseDe(c)], titulo: c.nombre, detalle: c.terminado ? `Cerrada ${elDia(c.terminado, hoy)}` : CLASES[claseDe(c)],
+      }, c.terminado ? yaCerrada(ctx, c) : formCuenta(ctx, c))),
       plegable(agregar('Agregar cuenta o tarjeta'), formCuenta(ctx)),
       renglon({ icono: 'piggy-bank', color: 'verde', titulo: 'Ahorros', detalle: 'Cuentas aparte de tu disponible', href: '#ahorros' })),
     (tarjetas.length > 0 || estado.planes.length > 0) && subtitulo('Compras a tasa cero'),
@@ -53,18 +53,18 @@ export function ajustes(ctx) {
     formulario('Guardar', async (datos) => {
       const feriados = datos.feriados.split(/[\s,]+/).filter(Boolean);
       if (feriados.some((d) => !/^(\d{4}-)?\d{2}-\d{2}$/.test(d))) throw new Error('Los feriados van como 12-25 o 2027-03-25.');
-      const nuevo = { ...config, id: 'config', feriados };
+      const nuevo = { ...ctx.estado.config, id: 'config', feriados };
       if (datos.quincena.trim()) {
         const cuenta = estado.cuentas.find(({ id }) => id === datos.cuentaId);
         if (!cuenta) throw new Error('Primero agrega una cuenta de débito.');
         nuevo.quincena = { monto: leerMonto(datos.quincena), moneda: cuenta.moneda, cuentaId: cuenta.id };
-      }
+      } else if (config.quincena) delete nuevo.quincena;
       if (datos.tasa?.trim()) nuevo.tasaRef = leerMonto(datos.tasa) / 100;
       await guardar({ config: [nuevo] });
       return 'Guardado.';
     }, grupo(
     campo('Quincena', monto('quincena', { value: comoTexto(config.quincena?.monto), placeholder: '0' }), { icono: 'arrow-down-left', color: 'menta' }),
-    campo('Entra a la cuenta', selector('cuentaId', estado.cuentas.filter((c) => claseDe(c) === 'debito').map((c) => [c.id, c.nombre]), config.quincena?.cuentaId), { icono: 'bank', color: 'azul' }),
+    campo('Entra a la cuenta', selector('cuentaId', enUso.filter((c) => claseDe(c) === 'debito').map((c) => [c.id, c.nombre]), config.quincena?.cuentaId), { icono: 'bank', color: 'azul' }),
     tasaDeFlex(estado.movimientos)
       ? renglon({ icono: 'currency-dollar', color: 'verde', titulo: 'Dólar', detalle: 'De tu último cambio en Flex', valor: dinero(Math.round(config.tasaRef * 100)) })
       : campo('Dólar en colones', monto('tasa', { value: config.tasaRef && comoTexto(Math.round(config.tasaRef * 100)), placeholder: '0' }), { icono: 'currency-dollar', color: 'verde' }),
@@ -166,12 +166,32 @@ function cargarCopia(ctx) {
   return [archivo, accion('Elegir archivo', () => archivo.click()), resultado];
 }
 
-function formCuenta({ estado, momento, guardar, pintar }, c) {
-  const deuda = (cual, moneda) => {
-    const corte = c?.deudaInicial?.map((d) => d.corte).sort();
-    const delCorte = c?.deudaInicial?.filter((d) => d.moneda === moneda && d.corte === (cual === 'cerrado' ? corte[0] : corte.at(-1)));
-    return comoTexto(delCorte?.[0]?.monto);
-  };
+function yaCerrada({ guardar, pintar }, { terminado, ...cuenta }) {
+  return [
+    h('p', { class: 'nota' }, 'Ya no sale en Inicio ni al anotar. Sus movimientos siguen ahí y siguen contando.'),
+    accion('Volver a abrirla', async () => {
+      await guardar({ cuentas: [cuenta] });
+      pintar();
+    }),
+  ];
+}
+
+function cerrar({ estado, hoy, guardar, pintar }, c) {
+  const motivo = porQueNoCierra(estado, c, hoy);
+  if (motivo) return h('p', { class: 'nota' }, `¿Ya no la usas? Para cerrarla falta algo. ${motivo}`);
+  return [
+    h('p', { class: 'nota' }, '¿Ya no la usas? Ciérrala: deja de salir en Inicio y sus movimientos se quedan.'),
+    accion('Cerrar cuenta', async () => {
+      await guardar({ cuentas: [{ ...c, terminado: hoy }] });
+      pintar();
+    }, 'peligro'),
+  ];
+}
+
+function formCuenta(ctx, c) {
+  const { estado, momento, guardar, pintar } = ctx;
+  const usada = c && cuentaEnUso(estado, c.id);
+  const deuda = (cual, moneda) => comoTexto(deudaInicialDe(c, cual, moneda));
   const credito = h('div', { class: 'juntos' },
     campo('Día de corte', entrada('diaCorte', { inputmode: 'numeric', value: c?.diaCorte ?? '28' })),
     campo('Día de pago', entrada('diaPago', { inputmode: 'numeric', value: c?.diaPago ?? '11' })),
@@ -187,7 +207,7 @@ function formCuenta({ estado, momento, guardar, pintar }, c) {
     h('p', { class: 'nota renglon' }, 'De la cuenta IBAN y de cada tarjeta, para reconocer tus correos.'));
   const deEfectivo = h('p', { class: 'nota renglon' }, 'Cuando saques del cajero, anótalo como traspaso hacia aquí: no es un gasto.');
   const debito = h('div', { class: 'juntos' },
-    campo('Moneda', selector('moneda', MONEDAS, c?.moneda)),
+    !usada && campo('Moneda', selector('moneda', MONEDAS, c?.moneda)),
     campo(c ? 'Saldo inicial' : 'Saldo de hoy', monto('saldo', { value: comoTexto(c?.saldoInicial), placeholder: '0' })));
   const clase = selector('clase', Object.entries(CLASES), c && claseDe(c), {
     disabled: Boolean(c),
@@ -195,17 +215,16 @@ function formCuenta({ estado, momento, guardar, pintar }, c) {
   });
   const ver = () => { credito.hidden = clase.value !== 'credito'; debito.hidden = clase.value === 'credito'; digitos.hidden = clase.value === 'efectivo'; deEfectivo.hidden = !digitos.hidden; };
   ver();
-  const usada = c && [...estado.movimientos, ...estado.fijos].some((m) => m.cuentaId === c.id || m.destinoId === c.id);
 
   return [formulario('Guardar', async (datos) => {
-    await guardar({ cuentas: [cuentaDesde({ ...datos, clase: clase.value }, c, momento())], ...reglasIniciales(estado) });
+    await guardar({ cuentas: [cuentaDesde({ ...datos, clase: clase.value }, c, momento())], ...reglasIniciales(ctx.estado) });
     pintar();
   }, grupo(
   campo('Nombre', entrada('nombre', { value: c?.nombre ?? '', required: true, placeholder: 'BAC' })),
   campo('Clase', clase),
   digitos, debito, deEfectivo, credito)),
-  c && !usada && accion('Eliminar cuenta', async () => {
+  c && (usada ? cerrar(ctx, c) : accion('Eliminar cuenta', async () => {
     await guardar({ cuentas: [{ ...c, borrado: true }] });
     pintar();
-  }, 'peligro')];
+  }, 'peligro'))];
 }

@@ -1,14 +1,12 @@
 import { actualizarSaldo, ahorroDe, ahorrosDe, aporteDesde, debitosPara, historialDe, terminadosDe } from '../ahorros.js';
 import { cadaCuanto, saltar, siguePagandose } from '../deudas.js';
 import { alVencer } from '../objetivos.js';
-import { cuentaDesde, leerMonto } from '../registro.js';
-import { accion, cabeceraHoja, campo, comoTexto, dinero, elDia, enlace, entrada, fecha, formulario, grupo, h, monto, plegable, renglon, selector, subtitulo } from '../ui.js';
+import { cuentaDesde, leerMonto, porQueNoCierra } from '../registro.js';
+import { accion, cabeceraHoja, campo, comoTexto, dinero, elDia, enlace, entrada, fecha, formulario, grupo, h, mesDe, MONEDAS, monto, plegable, renglon, selector, subtitulo } from '../ui.js';
 import { conBarra } from './comunes.js';
 import { CADA, elegidoDeCada, filaDeApartado } from './deudas.js';
 import { editor } from './movimientos.js';
 import { alVencerlo, CADA_CUOTA, sacarDeObjetivo, terminado } from './objetivos.js';
-
-const mesDe = (dia) => new Intl.DateTimeFormat('es-CR', { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${dia}T00:00Z`));
 
 export function ahorros(ctx) {
   const { estado, volver } = ctx;
@@ -84,6 +82,7 @@ function seccionDe(ctx, cuenta) {
           campo('Saldo de hoy', monto('saldo', { required: true, placeholder: '0' }))))),
       plegable({ icono: 'note-pencil', color: 'gris', titulo: vence ? 'Nombre y fecha en que vence' : 'Nombre, meta e interés' },
         formAhorro(ctx, cuenta, aporte),
+        usada && !vence && !porQueNoCierra(estado, cuenta, hoy) && accion('Cerrar ahorro', () => guardar({ cuentas: [{ ...cuenta, terminado: hoy }] })),
         !usada && accion('Eliminar ahorro', () => guardar({ cuentas: [{ ...cuenta, borrado: true }], fijos: aporte ? [{ ...aporte, borrado: true }] : [] }), 'peligro'))),
     ritmo && h('p', { class: 'nota' }, ritmo),
     vencio ? alVencerlo(ctx, cuenta, saldo)
@@ -99,7 +98,7 @@ const formAhorro = ({ hoy, momento, guardar }, cuenta, aporte) => formulario('Gu
 }, grupo(
   campo('Nombre', entrada('nombre', { value: cuenta?.nombre ?? '', required: true, placeholder: 'Multimoney' })),
   !cuenta && campo('Saldo de hoy', monto('saldo', { required: true, placeholder: '0' })),
-  !cuenta && campo('Moneda', selector('moneda', [['CRC', 'Colones'], ['USD', 'Dólares']])),
+  !cuenta && campo('Moneda', selector('moneda', MONEDAS)),
   cuenta?.vence ? campo('Vence', entrada('vence', { type: 'date', value: cuenta.vence, required: true }), { hoy }) : [
     campo('Meta', monto('meta', { value: comoTexto(cuenta?.meta?.monto), placeholder: 'Opcional' })),
     campo('Fecha de la meta', entrada('metaFecha', { type: 'date', value: cuenta?.meta?.fecha ?? '' }), { hoy }),

@@ -104,6 +104,18 @@ test('un correo que hace fallar al lector no detiene a los demás', () => {
   assert.equal(s.todo().correos.find(({ id }) => id === 'c0').resultado, 'no_entendido');
 });
 
+test('un correo que no se puede abrir queda anotado y no detiene a los demás', () => {
+  const s = preparar([
+    compra({}, { asunto: 'Letra imposible', contenido: 'text/html', texto: '<p>&#99999999;</p>' }),
+    compra({}, { asunto: 'Alfabeto raro', contenido: 'text/plain; charset=x-raro' }),
+    compra({ autorizacion: '000999' }),
+  ]);
+  assert.deepEqual(s.revisar(), { nuevos: 3, quedan: false });
+  assert.equal(s.movimientos().length, 1);
+  assert.deepEqual(s.todo().correos.filter(({ resultado }) => resultado === 'no_entendido').map(({ asunto }) => asunto).sort(), ['Alfabeto raro', 'Letra imposible']);
+  assert.deepEqual(s.revisar(), { nuevos: 0, quedan: false });
+});
+
 test('al registrar los dígitos, lo pendiente encuentra su cuenta sin correos nuevos', () => {
   const s = preparar([compra({ comercio: 'DIDI', tarjeta: '************9999' })]);
   s.revisar();

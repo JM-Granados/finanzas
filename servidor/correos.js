@@ -1,17 +1,3 @@
-const TIPOS_DE_MUESTRA = [
-  ['compra_bac', 'from:NotificacionBAC@baccredomatic.cr COMPRA'],
-  ['compra_bac_usd', 'from:NotificacionBAC@baccredomatic.cr USD'],
-  ['tarjeta_no_compra', 'from:NotificacionBAC@baccredomatic.cr -COMPRA'],
-  ['sinpe_enviado', 'from:notificaciones@baccredomatic.cr "realizó una transferencia SINPE"'],
-  ['sinpe_recibido', 'from:notificaciones@baccredomatic.cr "recibió una transferencia SINPE"'],
-  ['sinpe_rechazado', 'from:notificaciones@baccredomatic.cr "no se aplicó"'],
-  ['transferencia_acreditada', 'from:notificaciones@baccredomatic.cr "se acreditó en la cuenta"'],
-  ['transferencia_debitada', 'from:notificaciones@baccredomatic.cr "debitando su cuenta"'],
-  ['flex', '"Compra/Venta de divisas" "Monto acreditado"'],
-  ['uber', 'from:noreply@uber.com "Thanks for riding"'],
-  ['uber_eats', 'from:noreply@uber.com "Thanks for ordering"'],
-];
-
 const ENTIDADES = {
   nbsp: ' ', amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", bull: '•', middot: '·',
   aacute: 'á', eacute: 'é', iacute: 'í', oacute: 'ó', uacute: 'ú', ntilde: 'ñ', uuml: 'ü',
@@ -34,9 +20,9 @@ function revisarCorreo(reloj) {
   const faltan = listarCorreos(`from:(${[...LECTORES.keys()].join(' OR ')}) after:${Math.floor(desde / 1000)}`)
     .filter((id) => !vistos.has(id)).reverse();
   const leidos = faltan.slice(0, CORREOS_POR_VEZ)
-    .map((id) => convertirMensaje(Gmail.Users.Messages.get('me', id, { format: 'full' })))
-    .sort((a, b) => Date.parse(a.fecha) - Date.parse(b.fecha))
-    .map((correo) => ({ correo, ...entender(correo, inicio) }));
+    .map((id) => Gmail.Users.Messages.get('me', id, { format: 'full' }))
+    .sort((a, b) => Number(a.internalDate) - Number(b.internalDate))
+    .map((mensaje) => entender(mensaje, inicio));
   const hayNuevos = conCandado(() => guardarLeidos(libro, leidos));
   const quedan = faltan.length > CORREOS_POR_VEZ;
   if (!quedan) propiedades.setProperty('correoRevisado', empezo);
@@ -74,16 +60,21 @@ function listarCorreos(consulta) {
   return ids;
 }
 
-function entender(correo, inicio) {
+function entender(mensaje, inicio) {
+  const correo = datosDe(mensaje);
   try {
-    const leido = interpretar(correo);
-    if (!leido.movimiento) return leido;
+    const leido = interpretar(convertirMensaje(mensaje));
+    if (!leido.movimiento) return { correo, ...leido };
     validar('movimientos', [{ ...leido.movimiento, actualizado: correo.fecha }]);
-    return leido.movimiento.fecha < inicio ? { resultado: 'ignorado', motivo: 'anterior' } : leido;
+    return { correo, ...(leido.movimiento.fecha < inicio ? { resultado: 'ignorado', motivo: 'anterior' } : leido) };
   } catch (error) {
     console.error(error);
-    return { resultado: 'no_entendido' };
+    return { correo, resultado: 'no_entendido' };
   }
+}
+
+function datosDe({ id, internalDate, payload }) {
+  return { id, asunto: encabezado(payload, 'Subject'), fecha: new Date(Number(internalDate)).toISOString() };
 }
 
 function guardarLeidos(libro, leidos) {
@@ -113,25 +104,13 @@ function guardarLeidos(libro, leidos) {
   return movimientos.some(({ id, estado }) => estado !== 'ignorado' && (!porId.has(id) || porId.get(id).estado === 'ignorado'));
 }
 
-function leerCorreos(consulta, maximo) {
-  const lista = Gmail.Users.Messages.list('me', {
-    q: `${consulta} -in:trash`,
-    includeSpamTrash: true,
-    maxResults: maximo,
-  });
-  return (lista.messages || []).map(({ id }) =>
-    convertirMensaje(Gmail.Users.Messages.get('me', id, { format: 'full' })));
-}
-
 function convertirMensaje(mensaje) {
   const { payload } = mensaje;
   const html = buscarParte(payload, 'text/html');
   const plano = buscarParte(payload, 'text/plain');
   return {
-    id: mensaje.id,
+    ...datosDe(mensaje),
     de: encabezado(payload, 'From'),
-    asunto: encabezado(payload, 'Subject'),
-    fecha: new Date(Number(mensaje.internalDate)).toISOString(),
     texto: html ? textoDeHtml(contenido(html)) : plano ? contenido(plano).trim() : '',
     autenticacion: payload.headers
       .filter(({ name }) => name.toLowerCase() === 'authentication-results')
@@ -173,38 +152,4 @@ function textoDeHtml(html) {
     .replace(/[\u200b-\u200f\u034f\ufeff\u00ad]/g, '')
     .replace(/[ \u00a0]+/g, ' ')
     .split('\n').map((linea) => linea.trim()).filter(Boolean).join('\n');
-}
-
-function anonimizar(texto) {
-  const saludo = /(?:Hola:?(?: Estimado Cliente)?|Estimado\/a:|Thanks for (?:riding|ordering),)\s+([\p{L} ]{2,80})/iu.exec(texto);
-  const nombres = saludo ? saludo[1].split(' ').filter((palabra) => palabra.length > 2) : [];
-  const sinNombres = nombres.reduce(
-    (resultado, nombre) => resultado.replace(new RegExp(`(?<!\\p{L})${nombre}(?!\\p{L})`, 'giu'), 'NOMBRE'), texto);
-  return sinNombres
-    .replace(/[\w.+=-]+@/g, 'correo@')
-    .replace(/\bCR\d{2}[\dX*]{4,}/g, (cuenta) => cuenta.replace(/\d/g, '0'))
-    .replace(/\d\*+\d/g, (telefono) => telefono.replace(/\d/g, '0'))
-    .replace(/[*•]+\s?\d+/g, (tarjeta) => tarjeta.replace(/\d/g, '0'))
-    .replace(/\b\d{5,}\b(?![.,]\d)/g, (numero) => '0'.repeat(numero.length));
-}
-
-function recortarUber(texto) {
-  const corte = texto.search(/Trip details|Order details|Delivered to|Pickup|Dropoff/i);
-  return texto.slice(0, Math.min(corte < 0 ? 1500 : corte, 1500));
-}
-
-function muestrear() {
-  const filas = TIPOS_DE_MUESTRA.flatMap(([tipo, consulta]) => {
-    const correos = leerCorreos(consulta, 3);
-    if (!correos.length) return [[tipo, '', '', '', '', 'SIN RESULTADOS']];
-    return correos.map(({ de, asunto, fecha, texto, autenticacion }) => {
-      const visible = tipo.startsWith('uber') ? recortarUber(texto) : texto;
-      return [tipo, de, anonimizar(asunto), fecha, anonimizar(autenticacion), anonimizar(visible).slice(0, 40000)];
-    });
-  });
-  const libro = SpreadsheetApp.getActive();
-  const hoja = libro.getSheetByName('muestras') || libro.insertSheet('muestras');
-  hoja.clear();
-  const datos = [['tipo', 'de', 'asunto', 'fecha', 'autenticacion', 'texto'], ...filas];
-  escribirTexto(hoja, datos);
 }

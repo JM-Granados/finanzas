@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { asignacionInicial, puedoPagar, resumen, saldoBanco } from '../docs/js/motor.js';
+import { abiertas, asignacionInicial, puedoPagar, resumen, saldoBanco } from '../docs/js/motor.js';
 
 const FERIADOS = ['01-01', '12-01', '12-25'];
 const debito = (saldoInicial, extra = {}) => ({
@@ -88,14 +88,21 @@ test('puedo pagar hasta el margen exacto, en débito y en crédito', () => {
   }
 });
 
-test('puedo pagar muestra cómo quedan las quincenas sin cambiar tus datos', () => {
+test('puedo pagar convierte los dólares y no cambia tus datos', () => {
   const e = estado(40000);
   const antes = structuredClone(e);
-  const debitoHoy = puedoPagar(e, '2026-11-29', { monto: 10000, moneda: 'CRC', cuentaId: 'bac' });
-  assert.equal(debitoHoy.quincenas[0].queda, 70000);
-  const credito = puedoPagar(e, '2026-11-29', { monto: 240, moneda: 'USD', cuentaId: 'visa' });
-  assert.deepEqual(credito.quincenas.slice(0, 3).map(({ queda }) => queda), [40000, 40000, 40000]);
+  assert.deepEqual(puedoPagar(e, '2026-11-29', { monto: 80, moneda: 'USD', cuentaId: 'bac' }), { alcanza: true, margenDespues: 0 });
+  assert.deepEqual(puedoPagar(e, '2026-11-29', { monto: 321, moneda: 'USD', cuentaId: 'visa' }), { alcanza: false, margenDespues: -500 });
   assert.deepEqual(e, antes);
+});
+
+test('una cuenta cerrada deja de verse, salvo que vuelva a tener algo', () => {
+  const cerrada = (extra) => debito(0, { id: 'vieja', terminado: '2026-11-10', ...extra });
+  const ver = (cuentas, movimientos) => abiertas(estado(0, movimientos, { cuentas }), '2026-11-29').map(({ id }) => id);
+  const tarjeta = { ...visa, terminado: '2026-11-10' };
+  assert.deepEqual(ver([debito(0), cerrada(), visa, { id: 'mm', clase: 'ahorro' }]), ['bac', 'visa']);
+  assert.deepEqual(ver([debito(0), cerrada({ saldoInicial: 5 }), tarjeta]), ['bac', 'vieja']);
+  assert.deepEqual(ver([debito(0), tarjeta], [compra(100, '2026-11-20T10:00')]), ['bac', 'visa']);
 });
 
 test('la plata de paso no cambia el banco', () => {

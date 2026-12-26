@@ -4,7 +4,7 @@ import { periodosDe } from '../periodos.js';
 import { borrarMovimiento, categoriasDe, leerMonto, movimientoDesde, pagarFijo, prestamoDesde } from '../registro.js';
 import { personaDe, sePuedeDividir } from '../revision.js';
 import {
-  accion, cabecera, cabeceraHoja, campo, comoTexto, diaCercano, dinero, enlace, entrada, formulario, grupo, h, interruptor, monto, plegable, renglon, segmentos, selector, subtitulo,
+  accion, cabecera, cabeceraHoja, campo, comoTexto, diaCercano, dinero, enlace, entrada, formulario, grupo, h, interruptor, monto, plegable, renglon, segmentos, selector, SIMBOLOS, subtitulo, total,
 } from '../ui.js';
 import {
   eleccionDeCategoria, eleccionDeGasto, filaDeMovimiento, gastoDelDia, ingresoDe, modoDePeriodo, nombreDePeriodo, nombreDeTipo, rotulo,
@@ -61,18 +61,18 @@ export function movimientos({ estado, hoy, pintar: repintar }, cuentaId) {
       .sort((a, b) => b.fecha.localeCompare(a.fecha));
     const dias = Map.groupBy(encontrados.slice(0, vista.limite), (m) => m.fecha.slice(0, 10));
     const faltan = encontrados.length - vista.limite;
-    const totales = [['Gastos', gastoDelDia(estado, encontrados, intereses, categoria), ''], ['Ingresos', ingresoDe(estado, encontrados, categoria), 'entra']].filter(([, total]) => total > 0);
+    const totales = [['Gastos', gastoDelDia(estado, encontrados, intereses, categoria), ''], ['Ingresos', ingresoDe(estado, encontrados, categoria), 'entra']].filter(([, suma]) => suma > 0);
     filtros.querySelector('summary small').textContent = ['periodo', 'categoria', 'cuenta'].map((cual) => elegida(cual)?.[1]).filter(Boolean).join(' · ') || 'Por fechas, categoría o cuenta';
     quitar.hidden = !filtrado;
     lista.replaceChildren(...[
       (filtrado || texto) && encontrados.length > 0 && [
         subtitulo(encontrados.length === 1 ? '1 movimiento' : `${encontrados.length} movimientos`),
-        totales.length > 0 && grupo(totales.map(([titulo, total, clase]) => renglon({ titulo, valor: dinero(total), clase }))),
+        totales.length > 0 && grupo(totales.map(([titulo, suma, clase]) => renglon({ titulo, valor: total(suma, suya?.moneda), clase }))),
       ],
       [...dias].map(([dia, delDia]) => {
         const gastado = gastoDelDia(estado, encontrados.filter((m) => m.fecha.startsWith(dia)), intereses, categoria);
         return [
-          subtitulo(diaCercano(dia, hoy), gastado > 0 && h('span', null, dinero(gastado))),
+          subtitulo(diaCercano(dia, hoy), gastado > 0 && h('span', null, total(gastado, suya?.moneda))),
           grupo(delDia.flatMap((m) => (categoria ? enCategoria(m, categoria) : [m])).map((m) => filaDeMovimiento(estado, m, suya))),
         ];
       }),
@@ -129,7 +129,7 @@ function anotadoSinCuenta({ estado, guardar, volver }, m, cabeza) {
 }
 
 const botonDeEliminar = ({ estado, guardar, volver }, m) => accion('Eliminar', async () => {
-  if (!confirm('¿Eliminar este movimiento?')) return volver();
+  if (!confirm('¿Eliminar este movimiento?')) return;
   await guardar(borrarMovimiento(estado, m.id));
   volver();
 }, 'peligro');
@@ -159,22 +159,23 @@ const tituloNuevo = (tipo, fijo, extra) => {
   return esPrestamo({ tipo }) ? nombreDeTipo(tipo) : 'Nuevo movimiento';
 };
 
-export function editor(ctx, { id, titulo, cuentaId, destinoId, moneda: monedaInicial, total, dia, tipo, deudaId, extra, fijoId, conApartado }) {
+export function editor(ctx, { id, titulo, cuentaId, destinoId, moneda: monedaInicial, total: montoInicial, dia, tipo, deudaId, extra, fijoId, conApartado }) {
   const { estado, hoy, momento, guardar, volver } = ctx;
   const previo = estado.movimientos.find((m) => m.id === id);
   const fijo = !previo && estado.fijos.find((f) => f.id === fijoId);
   const cabeza = cabeceraHoja(previo ? 'Editar movimiento' : titulo ?? tituloNuevo(tipo, fijo, extra), volver, { icono: 'x', texto: 'Cancelar' });
-  if (!estado.cuentas.length) return [cabeza, h('p', { class: 'nota' }, 'Primero agrega una cuenta.'), h('a', { class: 'boton', href: '#ajustes' }, 'Ir a Ajustes')];
+  const enUso = estado.cuentas.filter(({ terminado }) => !terminado);
+  if (!enUso.length && !previo?.cuentaId) return [cabeza, h('p', { class: 'nota' }, 'Primero agrega una cuenta.'), h('a', { class: 'boton', href: '#ajustes' }, 'Ir a Ajustes')];
   if (previo?.origen === 'manual' && !previo.cuentaId) return anotadoSinCuenta(ctx, previo, cabeza);
-  const debito = estado.cuentas.find(({ clase }) => clase === 'debito');
+  const debito = enUso.find(({ clase }) => clase === 'debito');
   const deuda = estado.deudas.find((d) => d.id === deudaId);
   const pagoAnterior = fijo && estado.movimientos.filter((otro) => otro.fijoId === fijo.id).sort((a, b) => b.fecha.localeCompare(a.fecha))[0];
   const deDebito = destinoId || esPrestamo({ tipo });
-  const deSusDigitos = estado.cuentas.find(({ ultimos4 }) => previo?.ultimos4 && ultimos4?.includes(previo.ultimos4));
+  const deSusDigitos = enUso.find(({ ultimos4 }) => previo?.ultimos4 && ultimos4?.includes(previo.ultimos4));
   const m = previo ? { ...valoresDe(estado, previo), cuentaId: previo.cuentaId ?? deSusDigitos?.id } : {
     tipo: destinoId ? 'traslado' : tipo ?? 'gasto',
-    cuentaId: cuentaId ?? (deDebito ? debito?.id : pagoAnterior?.cuentaId ?? (estado.cuentas.find((c) => c.id === localStorage.getItem('cuenta')) ?? estado.cuentas.find(({ clase }) => clase !== 'ahorro') ?? estado.cuentas[0]).id),
-    destinoId, moneda: monedaInicial ?? deuda?.moneda ?? fijo?.moneda ?? 'CRC', monto: total ?? fijo?.monto, fecha: dia && dia !== hoy ? `${dia}T12:00` : momento(),
+    cuentaId: cuentaId ?? (deDebito ? debito?.id : (enUso.find(({ id: suya }) => suya === pagoAnterior?.cuentaId) ?? enUso.find(({ id: suya }) => suya === localStorage.getItem('cuenta')) ?? enUso.find(({ clase }) => clase !== 'ahorro') ?? enUso[0]).id),
+    destinoId, moneda: monedaInicial ?? deuda?.moneda ?? fijo?.moneda ?? 'CRC', monto: montoInicial ?? fijo?.monto, fecha: dia && dia !== hoy ? `${dia}T23:59` : momento(),
     deudaId, extra, descripcion: fijo?.nombre, categoriaId: pagoAnterior?.categoriaId, subtipoId: pagoAnterior?.subtipoId,
   };
   const dePaso = SENTIDOS.some(([valor]) => valor === m.tipo);
@@ -185,8 +186,15 @@ export function editor(ctx, { id, titulo, cuentaId, destinoId, moneda: monedaIni
   const categoria = eleccionDeCategoria(estado, m);
   const gasto = previo && eleccionDeGasto(estado, m, 'Ninguno');
   const destino = campo('Hacia', selector('destinoId', cuentas, m.destinoId), { icono: 'arrows-left-right', color: 'azul' });
-  const abono = campo('Abono a tasa cero', selector('planId', [['', 'No'],
-    ...estado.planes.map((p) => [p.id, p.comercio || 'Compra a cuotas'])], m.planId), { icono: 'coins', color: 'amarillo' });
+  const abono = h('div', { class: 'juntos' });
+  let tarjetaDelAbono;
+  const ofrecerPlanes = (tarjeta) => {
+    if (tarjeta === tarjetaDelAbono) return;
+    tarjetaDelAbono = tarjeta;
+    const suyos = estado.planes.filter((plan) => plan.cuentaId === tarjeta).map((plan) => [plan.id, plan.comercio || 'Compra a cuotas']);
+    const elegido = m.tipo === 'traslado' && suyos.some(([suyo]) => suyo === m.planId) ? m.planId : '';
+    abono.replaceChildren(...(suyos.length ? [campo('Abono a tasa cero', selector('planId', [['', 'No'], ...suyos], elegido), { icono: 'coins', color: 'amarillo' })] : []));
+  };
   const cobrado = campo('En la otra moneda', monto('montoCuenta', { value: comoTexto(m.montoCuenta), placeholder: '0' }), { icono: 'currency-dollar', color: 'verde' });
   const prestamo = esPrestamo(m) && camposDePrestamo(estado, m);
   const cuotas = campo('Cuotas tasa cero', entrada('cuotas', { inputmode: 'numeric', placeholder: 'No' }), { icono: 'coins', color: 'amarillo' });
@@ -204,8 +212,9 @@ export function editor(ctx, { id, titulo, cuentaId, destinoId, moneda: monedaIni
     if (gasto) gasto.nodo.hidden = datos.tipo !== 'ingreso' || !gasto.gastos.length || Boolean(m.partes);
     categoria.ajustar({ ...datos, ...((m.partes || devuelveA(datos)) && { tipo: undefined }) });
     destino.hidden = !traslado;
-    abono.hidden = !traslado || hacia?.clase !== 'credito' || !estado.planes.length;
-    cuotas.hidden = datos.tipo !== 'gasto' || cuenta?.clase !== 'credito' || (Boolean(previo) && previo.estado !== 'por_revisar');
+    ofrecerPlanes(datos.destinoId);
+    abono.hidden = !traslado;
+    cuotas.hidden = datos.tipo !== 'gasto' || cuenta?.clase !== 'credito' || Boolean(m.partes || (previo?.tipo === 'gasto' && previo.planId));
     const conSaldo = (una) => una && una.clase !== 'credito';
     const falta = conSaldo(cuenta) && datos.moneda !== cuenta.moneda ? cuenta.moneda
       : traslado && conSaldo(hacia) && hacia.moneda !== datos.moneda ? hacia.moneda : null;
@@ -237,7 +246,7 @@ export function editor(ctx, { id, titulo, cuentaId, destinoId, moneda: monedaIni
   m.partes || (!previo && (prestamo || fijo)) ? h('input', { type: 'hidden', name: 'tipo', value: m.tipo }) : segmentos('tipo', tipos, dePaso ? 'de_paso' : m.tipo),
   sentido,
   monto('monto', { class: 'gigante', value: comoTexto(m.monto), required: true, autofocus: !previo, placeholder: '0', 'aria-label': 'Monto' }),
-  segmentos('moneda', [['CRC', '₡'], ['USD', '$']], m.moneda, 'monedas'),
+  segmentos('moneda', SIMBOLOS, m.moneda, 'monedas'),
   categoria.nodo,
   gasto && gasto.nodo,
   m.partes && grupo(renglon({ icono: 'scissors', color: 'morado', titulo: `Dividido en ${m.partes.length} partes`, detalle: loDeCadaParte(estado, m), href: `#dividir/${m.id}` })),

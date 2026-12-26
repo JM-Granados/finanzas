@@ -1,4 +1,5 @@
 import { corteDe, sumarDias, sumarMeses, diasDePago, venceDe } from '../fechas.js';
+import { abiertas } from '../motor.js';
 import { resumenTarjeta } from '../tarjeta.js';
 import { accion, cabeceraHoja, campo, dinero, fecha, grupo, h, plegable, renglon, selector, subtitulo } from '../ui.js';
 import { rotulo, simulador } from './comunes.js';
@@ -9,7 +10,7 @@ const SIN_INTERESES = 'Mira qué pasa si abonas más. A tasa cero no pagas inter
 
 export function tarjeta({ estado, hoy, guardar, volver }) {
   const cabeza = cabeceraHoja('Tarjeta', volver, { icono: 'caret-left', texto: 'Volver' });
-  const tarjetas = estado.cuentas.filter(({ clase }) => clase === 'credito');
+  const tarjetas = abiertas(estado, hoy).filter(({ clase }) => clase === 'credito');
   if (!tarjetas.length) return [cabeza, h('p', { class: 'nota' }, 'Agrega tu tarjeta en Ajustes.')];
 
   return [cabeza, tarjetas.map((cuenta) => {

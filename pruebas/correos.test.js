@@ -43,21 +43,3 @@ test('sin resultado de Google no hay autenticación', () => {
   assert.equal(r.autenticacion, '');
   assert.equal(r.texto, 'hola');
 });
-
-test('oculta datos personales y conserva montos, fechas y comercio', () => {
-  const texto = 'Hola Estimado Cliente ANA MARIA PEREZ SOLIS:\nBAC le comunica que realizó una transferencia desde su cuenta: CR9901XXXXXXXXXXXX1111 al teléfono 7******2 por un monto de 10,000.00 Colones con el número de referencia 2026010100000000012345678, el 23/12/2026 a las 14:10.\nVISA:\n************2222\nAutorización:\n000123\nMonto:\nCRC 292,678.99\nCuenta CR99123456789012343333 ana@correo.com Ana';
-  const r = s.anonimizar(texto);
-  for (const dato of ['ANA', 'Ana', 'PEREZ', 'SOLIS', '1111', '2222', '000123', '2026010100000000012345678', '3333', 'ana@', '7******2']) {
-    assert.ok(!r.includes(dato), dato);
-  }
-  for (const dato of ['10,000.00 Colones', '23/12/2026 a las 14:10', 'CRC 292,678.99', 'BAC le comunica']) {
-    assert.ok(r.includes(dato), dato);
-  }
-});
-
-test('corta los recibos de Uber antes de las direcciones', () => {
-  const r = s.recortarUber('Total\nCRC 2,432.00\nPayments\nVisa ••••2222\nTrip details\nCalle Falsa 123');
-  assert.ok(r.includes('CRC 2,432.00'));
-  assert.ok(!r.includes('Calle Falsa'));
-  assert.ok(s.recortarUber('x'.repeat(5000)).length <= 1500);
-});

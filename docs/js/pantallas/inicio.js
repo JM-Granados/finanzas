@@ -6,18 +6,19 @@ import { leerConexion } from '../datos.js';
 import { aCRC } from '../dinero.js';
 import { sumarDias } from '../fechas.js';
 import { icono } from '../iconos.js';
-import { puedoPagar, resumen, saldoBanco } from '../motor.js';
+import { abiertas, puedoPagar, resumen, saldoBanco } from '../motor.js';
 import { objetivosVencidos } from '../objetivos.js';
 import { patrimonio } from '../patrimonio.js';
 import { elegirPeriodo } from '../periodos.js';
 import { presupuestos } from '../presupuesto.js';
 import { categoriasDe, leerMonto } from '../registro.js';
 import { resumenTarjeta } from '../tarjeta.js';
-import { cabecera, campo, cifra, dinero, fecha, ficha, formulario, grupo, h, insignia, monto, renglon, selector, subtitulo } from '../ui.js';
+import { cabecera, campo, cifra, dinero, fecha, ficha, formulario, grupo, h, insignia, MONEDAS, monto, renglon, selector, subtitulo, total } from '../ui.js';
 import { encenderAvisos } from './ajustes.js';
 import { loQueViene } from './calendario.js';
 import {
-  avisoDeFijoNuevo, avisosDeFijos, avisosDeQuincena, conBarra, contraLimite, contraTope, filaDeMovimiento, iconoDeCategoria, modoDePeriodo, rangoDe, resumenDeCorreos,
+  alCambio, avisoDeFijoNuevo, avisosDeFijos, avisosDeQuincena, conBarra, contraLimite, contraTope, filaDeMovimiento, iconoDeCategoria, modoDePeriodo, rangoDe, resumenDeCorreos,
+  selectorDeMoneda,
 } from './comunes.js';
 import { montos } from './tarjeta.js';
 
@@ -39,12 +40,12 @@ function gastosDelPeriodo({ estado, hoy }) {
   const modo = modoDePeriodo();
   const { periodo } = elegirPeriodo(estado, modo, undefined, hoy);
   const { categorias, queda } = presupuestos(estado, periodo, hoy);
-  const sobra = queda < 0 ? `Te pasaste por ${dinero(-queda)}` : `Quedan ${dinero(queda)}`;
+  const sobra = queda < 0 ? `Te pasaste por ${total(-queda)}` : `Quedan ${total(queda)}`;
   return [
     subtitulo(modo === 'mes' ? 'Este mes' : 'Esta quincena', h('span', null, rangoDe(periodo))),
     grupo(
       renglon({
-        icono: 'chart-bar', color: 'morado', titulo: 'Gastos', href: '#analisis', valor: dinero(porCategoria(estado, periodo.desde, hoy).total),
+        icono: 'chart-bar', color: 'morado', titulo: 'Gastos', href: '#analisis', valor: total(porCategoria(estado, periodo.desde, hoy).total),
         detalle: categorias.length ? `${sobra} en lo que tiene tope` : 'Ver en qué se va',
       }),
       categorias.map((suyo) => {
@@ -52,7 +53,7 @@ function gastosDelPeriodo({ estado, hoy }) {
         const [nombre, color] = iconoDeCategoria(categoria);
         const { parte, color: colorDeBarra, detalle, clase } = contraTope(suyo);
         return conBarra(renglon({
-          icono: nombre, color, titulo: categoria.nombre, detalle, clase, valor: dinero(suyo.gastado), href: `#analisis/${periodo.id}/${suyo.id}`,
+          icono: nombre, color, titulo: categoria.nombre, detalle, clase, valor: total(suyo.gastado), href: `#analisis/${periodo.id}/${suyo.id}`,
         }), parte, colorDeBarra);
       }),
       !categorias.length && renglon({ icono: 'plus', color: 'menta', titulo: 'Poner un presupuesto', detalle: 'Cuánto quieres gastar por quincena en cada cosa', href: '#categorias' })),
@@ -72,7 +73,7 @@ function filaDeCuenta({ estado: { movimientos, planes, config }, hoy }, cuenta) 
 
 const cuentas = (ctx) => [
   subtitulo('Cuentas'),
-  grupo(ctx.estado.cuentas.filter(({ clase }) => clase !== 'ahorro').map((cuenta) => filaDeCuenta(ctx, cuenta))),
+  grupo(abiertas(ctx.estado, ctx.hoy).map((cuenta) => filaDeCuenta(ctx, cuenta))),
 ];
 
 const sinDolar = (ctx) => [
@@ -123,8 +124,9 @@ function completo(ctx, conectada) {
   const { estado, hoy } = ctx;
   const r = resumen(estado, hoy);
   const pagos = r.proximos.filter(({ monto: cambio }) => cambio < 0).slice(0, PAGOS_A_LA_VISTA);
-  const { total } = patrimonio(estado, hoy);
-  const debitos = estado.cuentas.filter(({ clase }) => clase === 'debito');
+  const enTotal = patrimonio(estado, hoy).total;
+  const enUso = abiertas(estado, hoy);
+  const debitos = enUso.filter(({ clase }) => clase === 'debito');
   const conEfectivo = debitos.some(({ efectivo }) => efectivo);
   const cuadrados = debitos.filter(({ efectivo }) => !efectivo).map(({ cuadrado }) => cuadrado);
   const cuadrado = cuadrados.every(Boolean) && cuadrados.sort()[0];
@@ -132,24 +134,24 @@ function completo(ctx, conectada) {
   const resultado = h('div', { role: 'status' });
 
   return [
-    cabecera('Inicio'),
+    cabecera('Inicio', selectorDeMoneda(ctx)),
     h('div', { class: 'medidor' },
       arco(r.banco > 0 ? Math.min(1, Math.max(0, r.disponible / r.banco)) : 0),
       h('div', null,
         h('small', null, 'Disponible'),
         cifra(r.disponible),
-        h('small', null, `de ${dinero(r.banco)} ${conEfectivo ? 'que tienes' : 'en el banco'}`),
+        h('small', null, `de ${total(r.banco)} ${conEfectivo ? 'que tienes' : 'en el banco'}`),
         h('a', { class: `sello ${cuadrado ? 'entra' : ''}`, href: '#cuadre' },
           cuadrado && icono('check-circle'), cuadrado ? `Cuadrado hasta el ${fecha(cuadrado)}` : 'Sin cuadrar con el banco'))),
     h('div', { class: 'fichero' },
-      ficha('credit-card', 'azul', 'Comprometido', dinero(r.comprometido)),
-      r.apartado > 0 && ficha('wallet', 'amarillo', 'Apartado', dinero(r.apartado)),
+      ficha('credit-card', 'azul', 'Comprometido', total(r.comprometido)),
+      r.apartado > 0 && ficha('wallet', 'amarillo', 'Apartado', total(r.apartado)),
       r.margen < 0
-        ? ficha('x-circle', 'rojo', 'Te faltan', dinero(-r.margen), 'mal')
-        : ficha('shield-check', 'menta', 'Sin riesgo', dinero(r.margen))),
+        ? ficha('x-circle', 'rojo', 'Te faltan', total(-r.margen), 'mal')
+        : ficha('shield-check', 'menta', 'Sin riesgo', total(r.margen))),
     h('p', { class: 'nota' }, r.margen < 0
       ? 'Es lo que falta para pagar a tiempo, contando las quincenas que vienen.'
-      : 'Sin riesgo: lo que puedes gastar contando las quincenas que faltan y lo que vence antes.'),
+      : 'Sin riesgo: lo que puedes gastar contando las quincenas que faltan y lo que vence antes.', ' ', alCambio(estado)),
     avisosApagados(ctx),
     avisosDeQuincena(ctx),
     avisosDeFijos(ctx),
@@ -164,7 +166,7 @@ function completo(ctx, conectada) {
       : renglon({ icono: 'calendar-blank', color: 'menta', titulo: 'Nada por pagar', detalle: 'Aquí salen tus próximos pagos', href: '#calendario' })),
     subtitulo('Lo que tienes'),
     grupo(filaDeAhorros(ctx), renglon({
-      icono: 'coins', color: 'amarillo', titulo: 'En total', detalle: 'Cuentas y ahorros, menos lo que debes', valor: dinero(total), clase: total < 0 ? 'mal' : '', href: '#analisis/total',
+      icono: 'coins', color: 'amarillo', titulo: 'En total', detalle: 'Cuentas y ahorros, menos lo que debes', valor: total(enTotal), clase: enTotal < 0 ? 'mal' : '', href: '#analisis/total',
     })),
     ultimos.length > 0 && [
       subtitulo('Últimos movimientos', h('a', { href: '#movimientos' }, 'Ver todos')),
@@ -178,12 +180,12 @@ function completo(ctx, conectada) {
       const { alcanza, margenDespues } = puedoPagar(estado, hoy, gasto);
       resultado.replaceChildren(grupo(renglon({
         icono: alcanza ? 'check-circle' : 'x-circle', color: alcanza ? 'menta' : 'rojo', titulo: alcanza ? 'Sí alcanza' : 'No alcanza',
-        detalle: alcanza ? 'Te quedaría' : 'Te faltarían', valor: dinero(Math.abs(margenDespues)), clase: alcanza ? '' : 'mal',
+        detalle: alcanza ? 'Te quedaría' : 'Te faltarían', valor: total(Math.abs(margenDespues)), clase: alcanza ? '' : 'mal',
       })));
     }, grupo(
       campo('Monto', monto('monto', { required: true, placeholder: '0' })),
-      campo('Moneda', selector('moneda', [['CRC', 'Colones'], ['USD', 'Dólares']])),
-      campo('Con', selector('cuentaId', estado.cuentas.filter(({ clase }) => clase !== 'ahorro').map((c) => [c.id, c.nombre]))))),
+      campo('Moneda', selector('moneda', MONEDAS)),
+      campo('Con', selector('cuentaId', enUso.map((c) => [c.id, c.nombre]))))),
     resultado,
   ];
 }

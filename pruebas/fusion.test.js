@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { categoriasDe, reglasIniciales } from '../docs/js/registro.js';
+import { categoriasDe, movimientoDesde, reglasIniciales } from '../docs/js/registro.js';
 import { resumen } from '../docs/js/motor.js';
 import { cargarServidor } from './cargar.js';
 import { acreditada, compra, debitada, flex, sinpeTiempoReal, uber } from './correos-falsos.js';
@@ -94,6 +94,24 @@ test('un cobro de Uber del BAC no cuenta mientras llega el recibo, y pregunta a 
   assert.ok(!llegó({ ...lejos, fecha: '2026-03-12T10:26', moneda: 'USD' }));
 });
 
+test('un recibo de Uber cubre un solo cobro, y el que queda sin recibo pregunta', () => {
+  const cobro = (id, fecha, monto, extra) => ({ ...leer(compra({ comercio: 'UBER *TRIP' })), id, fecha, monto, ...extra });
+  const recibo = (id, fecha, monto, extra) => ({ ...leer(uber()), id, fecha, fechaCargo: undefined, monto, ...extra });
+  const preguntan = (...movimientos) => fusionar(movimientos, { ahora: '2026-03-20T00:00' })
+    .filter(({ origen, estado }) => origen === 'bac' && estado === 'por_revisar').map(({ id }) => id);
+  const dia = '2026-03-10';
+  assert.deepEqual(preguntan(cobro('a', `${dia}T08:00`, 200000), cobro('b', `${dia}T18:00`, 300000), recibo('r', `${dia}T18:20`, 300000)), ['a']);
+  assert.deepEqual(preguntan(cobro('a', `${dia}T08:00`, 200000), cobro('b', `${dia}T18:00`, 300000), recibo('r', `${dia}T18:20`, 310000)), ['a']);
+  assert.deepEqual(preguntan(cobro('a', '2026-03-08T08:00', 210000), cobro('b', `${dia}T18:00`, 210000), recibo('r', `${dia}T18:20`, 210000)), ['a']);
+  assert.deepEqual(preguntan(cobro('a', `${dia}T08:00`, 200000), cobro('b', `${dia}T09:00`, 10000), recibo('r', `${dia}T08:30`, 210000)), []);
+  assert.deepEqual(preguntan(cobro('a', `${dia}T08:00`, 200000), cobro('b', `${dia}T09:00`, 10001), recibo('r', `${dia}T08:30`, 210000)), ['b']);
+  assert.deepEqual(preguntan(cobro('a', `${dia}T08:00`, 500, { moneda: 'USD' }), cobro('b', `${dia}T09:00`, 10000), recibo('r', `${dia}T08:30`, 210000)), ['b']);
+  assert.deepEqual(preguntan(cobro('a', '2026-03-07T08:00', 210000), cobro('b', `${dia}T18:00`, 200000), recibo('r', `${dia}T18:20`, 210000)), ['b']);
+  assert.deepEqual(preguntan(cobro('a', `${dia}T10:00`, 500000), cobro('b', `${dia}T13:00`, 350000), recibo('r', `${dia}T10:00`, 500000), recibo('s', `${dia}T11:00`, 300000)), []);
+  const contado = cobro('a', `${dia}T08:00`, 210000, { editado: true, estado: 'ok' });
+  assert.deepEqual(preguntan(contado, cobro('b', `${dia}T18:00`, 210000), recibo('r', `${dia}T08:05`, 210000)), []);
+});
+
 test('si el recibo de Uber llega tarde, el cobro deja de preguntar; lo que decidiste se queda', () => {
   const cobro = leer(compra({ comercio: 'UBER *TRIP' }));
   const tarde = { ahora: '2026-03-13T00:00' };
@@ -102,6 +120,16 @@ test('si el recibo de Uber llega tarde, el cobro deja de preguntar; lo que decid
   assert.deepEqual(fusionar([m, recibo], tarde).map(({ estado }) => estado), ['ignorado', 'ok']);
   const decidido = [{ ...m, editado: true, estado: 'ok' }, { ...m, id: 'b', editado: true, estado: 'ignorado' }, { ...m, id: 'c', borrado: true, estado: 'ignorado' }];
   assert.deepEqual(fusionar(decidido, tarde), decidido);
+});
+
+test('corregir el recibo de Uber no hace que el cobro del banco vuelva a preguntar', () => {
+  const cobro = leer(compra({ comercio: 'UBER *TRIP', monto: 'CRC 3,000.00' }));
+  const recibo = { ...leer(uber()), fecha: '2026-03-10T10:20' };
+  const [, listo] = fusionar([cobro, recibo], { ahora: '2026-03-13T00:00' });
+  const estado = { cuentas: CUENTAS, movimientos: [listo], planes: [], apartados: [], config: { feriados: [], tasaRef: 500 } };
+  const { movimientos: [corregido] } = movimientoDesde(estado, { ...listo, descripcion: 'Al aeropuerto' }, '2026-03-13');
+  assert.equal(corregido.ultimos4, recibo.ultimos4);
+  assert.deepEqual(fusionar([cobro, corregido], { ahora: '2026-03-13T00:00' }).map(({ estado: cual }) => cual), ['ignorado', 'ok']);
 });
 
 test('la membresía de Uber usa su propia regla y no espera recibo', () => {
@@ -123,6 +151,22 @@ test('una tarjeta sin registrar no adivina la cuenta', () => {
   assert.equal(una(leer(compra()), { cuentas: dos }).cuentaId, undefined);
 });
 
+test('una cuenta cerrada no recibe movimientos nuevos', () => {
+  const cerrada = CUENTAS.map((cuenta) => (cuenta.id === 'colones' ? { ...cuenta, terminado: '2026-03-01' } : cuenta));
+  assert.deepEqual(ver(una(leer(compra()), { cuentas: cerrada }), 'cuentaId', 'estado'), [undefined, 'por_revisar']);
+  const reemplazo = [...cerrada, { id: 'nueva', clase: 'debito', moneda: 'CRC', ultimos4: ['1111'] }];
+  assert.equal(una(leer(compra()), { cuentas: reemplazo }).cuentaId, 'nueva');
+});
+
+test('una tarjeta que dijiste que no es tuya no vuelve a preguntar', () => {
+  const config = { reglasCategoria: REGLAS, tasaRef: 500, digitosAjenos: ['9999'] };
+  const ajena = una(leer(compra({ tarjeta: '************9999' })), { config });
+  assert.deepEqual(ver(ajena, 'cuentaId', 'estado'), [undefined, 'ignorado']);
+  assert.equal(una(leer(compra({ tarjeta: '************8888' })), { config }).estado, 'por_revisar');
+  assert.equal(una(leer(compra()), { config: { ...config, digitosAjenos: ['1111'] } }).cuentaId, 'colones');
+  assert.equal(una(leer(compra({ monto: 'USD 19.95' })), { config: { ...config, digitosAjenos: ['1111'] } }).estado, 'por_revisar');
+});
+
 test('una compra en dólares no entra a una cuenta en colones, y la app sigue calculando', () => {
   const m = una(leer(compra({ monto: 'USD 19.95' })));
   assert.deepEqual(ver(m, 'cuentaId', 'estado'), [undefined, 'por_revisar']);
@@ -139,7 +183,6 @@ test('una compra a crédito grande pregunta por tasa cero', () => {
   assert.equal(comprar('USD 99.99', '************2222').estado, 'ok');
   assert.equal(comprar('USD 5.00', '************2222', { tasaRef: undefined }).estado, 'por_revisar');
   assert.equal(comprar('CRC 50,000.00', '************1111').estado, 'ok');
-  assert.equal(comprar('CRC 50,000.00', '************2222', { umbralTasaCero: 10000000 }).estado, 'ok');
 });
 
 test('las palabras del SINPE enviado deciden el gasto', () => {
@@ -237,6 +280,18 @@ test('una deuda sigue abierta según sus movimientos, no según el saldo que se 
   assert.equal(pagar(mov('me_prestan', 900000), mov('abono_mio', 900000, { borrado: true })), 'd1');
   assert.equal(pagar(mov('me_prestan', 900000, { fecha: '2026-02-20T08:00' })), undefined);
   assert.equal(pagar(mov('me_prestan', 900000), mov('abono_mio', 900000, { interes: 0 })), 'd1');
+});
+
+test('un préstamo con intereses sigue abierto hasta que lo pagas de verdad', () => {
+  const deuda = { ...DEUDAS[0], saldo: 1000000, tasaAnual: 24, fecha: '2026-01-01T08:00' };
+  const pago = (mes, monto) => ({
+    id: `pago-${mes}`, tipo: 'abono_mio', monto, moneda: 'CRC', cuentaId: 'colones', fecha: `2026-0${mes}-02T08:00`, deudaId: 'd1', origen: 'manual', estado: 'ok',
+  });
+  const pagar = (...previos) => fusionar([...previos, sale('pago préstamo')], { deudas: [deuda] }).at(-1).deudaId;
+  assert.equal(pagar(pago(2, 510000), pago(1, 510000)), 'd1');
+  assert.equal(pagar(pago(1, 510000), pago(2, 520200)), undefined);
+  assert.equal(pagar(pago(2, 520199), pago(1, 510000)), 'd1');
+  assert.equal(pagar(pago(1, 5000), pago(2, 1020000)), undefined);
 });
 
 test('un pago sin cuenta conocida conserva su deuda al repetir', () => {

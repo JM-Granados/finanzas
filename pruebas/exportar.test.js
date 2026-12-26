@@ -75,6 +75,14 @@ test('el resumen trae los mismos números que Inicio y Deudas', () => {
   ]) assert.ok(texto.includes(parte), `falta "${parte}" en\n${texto}`);
 });
 
+test('una cuenta cerrada no sale en el resumen', () => {
+  const con = (extra) => estado({ cuentas: [...estado().cuentas, { id: 'vieja', nombre: 'Coope', fechaInicial: '2026-12-01T08:00', ...extra }] });
+  for (const cuenta of [{ clase: 'debito', moneda: 'CRC', saldoInicial: 0 }, { clase: 'credito', diaCorte: 28, diaPago: 11, limite: { monto: 100000, moneda: 'CRC' } }]) {
+    assert.match(resumenTexto(con(cuenta), HOY), /Coope/);
+    assert.doesNotMatch(resumenTexto(con({ ...cuenta, terminado: HOY }), HOY), /Coope/);
+  }
+});
+
 test('una copia devuelve exactamente lo mismo', () => {
   const original = estado();
   const { fecha, tablas } = deCopia(aCopia(original, HOY));

@@ -170,7 +170,7 @@ function editorDeTope(presupuesto, clase, { quincenas }) {
     if (nuevo.alMes) return { nuevo, texto: `${dinero(valor)} al mes, ${nuevo.alMes === 15 ? 'en la del 15' : 'en la de fin de mes'}` };
     if (!nuevo.dias) return { nuevo, texto: `${dinero(valor)} por quincena` };
     const tope = topeDe(nuevo, quincenas);
-    const cuenta = porDias({ dias: tope.dias, precio: valor });
+    const cuenta = porDias({ dias: tope.dias, precio: valor }, dinero);
     if (tope.dias) nota.textContent = `Esta quincena trae ${cuenta} = ${dinero(tope.monto)}.`;
     return { nuevo, texto: `${cuenta} esta quincena` };
   };

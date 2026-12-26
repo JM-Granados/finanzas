@@ -5,7 +5,7 @@ import { corto, escala } from '../docs/js/pantallas/analisis.js';
 import { loQueViene, masBajoEn } from '../docs/js/pantallas/calendario.js';
 import { sumarMeses } from '../docs/js/fechas.js';
 import { leerMonto } from '../docs/js/registro.js';
-import { comoTexto, dinero, elDia, momentoLocal } from '../docs/js/ui.js';
+import { comoTexto, dinero, elDia, momentoLocal, monedaElegida, total, verTotalesEn } from '../docs/js/ui.js';
 
 test('un monto escrito en un campo se vuelve a leer igual', () => {
   assert.equal(comoTexto(1500000), '15.000');
@@ -21,6 +21,27 @@ test('los céntimos solo se ven cuando existen', () => {
   assert.equal(dinero(1500050), '₡15.000,50');
   assert.equal(dinero(-10000, 'USD'), '−$100');
   assert.equal(dinero(0), '₡0');
+});
+
+test('los totales se ven en la moneda que elegiste, y lo demás en la suya', () => {
+  try {
+    assert.deepEqual([monedaElegida(), total(5050050)], ['CRC', '₡50.500,50']);
+    verTotalesEn('USD', 505.5);
+    assert.deepEqual([monedaElegida(), total(5055000), total(-5055000), total(0), total(-1)], ['USD', '$100', '−$100', '$0', '$0']);
+    assert.deepEqual([dinero(1500000), dinero(1000, 'USD')], ['₡15.000', '$10']);
+    assert.equal(total(5055000, 'CRC'), '₡50.550');
+    assert.equal(contraTope({ gastado: 505500, tope: 1011000, queda: 505500 }).detalle, 'Quedan $10 de $20');
+    assert.match(loQueViene({ fecha: '2026-12-26', clase: 'fijo', nombre: 'Internet', montos: { CRC: 2500000 }, monto: -2500000, queda: 5055000 }, '2026-12-24').detalle, /quedan \$100/);
+    assert.equal(loQueViene({ fecha: '2026-12-26', clase: 'fijo', nombre: 'Internet', montos: { CRC: 2500000 }, monto: -2500000, queda: 5055000 }, '2026-12-24').valor, '₡25.000');
+    for (const [moneda, tasa] of [['USD', undefined], ['USD', 0], [null, 505.5], ['CRC', 505.5]]) {
+      verTotalesEn(moneda, tasa);
+      assert.deepEqual([monedaElegida(), total(5055000)], ['CRC', '₡50.550'], `${moneda} ${tasa}`);
+    }
+    verTotalesEn('CRC', 505.5);
+    assert.equal(total(5055000, 'USD'), '$100');
+  } finally {
+    verTotalesEn('CRC');
+  }
 });
 
 const estado = {

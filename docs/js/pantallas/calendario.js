@@ -1,5 +1,5 @@
 import { calendario as todoLoQueViene } from '../calendario.js';
-import { cabeceraHoja, cifra, dinero, elDia, fecha, grupo, h, renglon, subtitulo } from '../ui.js';
+import { cabeceraHoja, cifra, elDia, fecha, grupo, h, renglon, subtitulo, total } from '../ui.js';
 import { nombreDePeriodo } from './comunes.js';
 import { montos } from './tarjeta.js';
 
@@ -16,7 +16,7 @@ const cuando = (dia, hoy) => (dia < hoy ? `Venció ${elDia(dia, hoy)}` : dia ===
 
 export function loQueViene({ fecha: dia, clase: cual, nombre, montos: suyos, monto, queda }, hoy) {
   const { antes, ...datos } = CLASES[cual];
-  const quedaria = queda < 0 ? `faltan ${dinero(-queda)}` : `quedan ${dinero(queda ?? 0)}`;
+  const quedaria = queda < 0 ? `faltan ${total(-queda)}` : `quedan ${total(queda ?? 0)}`;
   return {
     ...datos, titulo: datos.titulo ?? `${antes}${nombre}`,
     detalle: `${cuando(dia, hoy)} · ${queda === undefined ? 'pásalo a tu cuenta' : quedaria}`,
@@ -42,8 +42,8 @@ export function calendario({ estado, hoy, volver }) {
     quincenas.length > 0 && [
       subtitulo('Próximas quincenas'),
       grupo(quincenas.map((q) => renglon({
-        icono: 'calendar-blank', color: 'menta', titulo: fecha(q.fecha), valor: dinero(q.queda), clase: q.queda < 0 ? 'mal' : '',
-        detalle: `Entra ${dinero(q.entra)} · sale ${dinero(q.comprometido)}`,
+        icono: 'calendar-blank', color: 'menta', titulo: fecha(q.fecha), valor: total(q.queda), clase: q.queda < 0 ? 'mal' : '',
+        detalle: `Entra ${total(q.entra)} · sale ${total(q.comprometido)}`,
       }))),
       h('p', { class: 'nota' }, 'Aquí el número es tu disponible: aparta de una vez lo que vence antes de la quincena siguiente.'),
     ],

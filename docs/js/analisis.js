@@ -1,4 +1,4 @@
-import { interesesDe, totales } from './deudas.js';
+import { deudaAntes, interesesDe, totales } from './deudas.js';
 import { aCRC } from './dinero.js';
 import { diasDePago, sumarDias, sumarMeses } from './fechas.js';
 import { costoDe, gastoDevuelto, partesDe } from './movimientos.js';
@@ -88,6 +88,7 @@ export function enElTiempo(estado, desde, hasta, medir) {
     fecha,
     ...medir({
       ...estado,
+      deudas: estado.deudas.map((deuda) => deudaAntes(deuda, estado.movimientos, fecha)),
       movimientos: estado.movimientos.filter((m) => dia(m.fecha) <= fecha),
       planes: estado.planes.filter(({ id }) => (compras.get(id) ?? fecha) <= fecha),
     }, fecha),

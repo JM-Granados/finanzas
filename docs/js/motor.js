@@ -14,6 +14,14 @@ export function saldoBanco(cuenta, movimientos, hasta) {
   }) + cuenta.saldoInicial;
 }
 
+export function enCero({ movimientos, planes }, cuenta, hoy) {
+  if (cuenta.clase !== 'credito') return saldoBanco(cuenta, movimientos, hoy) === 0;
+  const { cortes, aFavor } = resumenTarjeta({ cuenta, movimientos, planes, hoy });
+  return MONEDAS.every((moneda) => !aFavor[moneda] && cortes.every(({ pendiente }) => !pendiente[moneda]));
+}
+
+export const abiertas = (estado, hoy) => estado.cuentas.filter((cuenta) => cuenta.clase !== 'ahorro' && (!cuenta.terminado || !enCero(estado, cuenta, hoy)));
+
 export function asignacionInicial({ monto, disponible, hoy, vence, pagos }) {
   const quedan = pagos.filter((fecha) => fecha > hoy && fecha <= vence);
   if (monto <= disponible || !quedan.length) return [{ fecha: hoy, monto }];
@@ -77,8 +85,7 @@ export function puedoPagar(estado, hoy, { monto, moneda, cuentaId }) {
   const cuenta = estado.cuentas.find(({ id }) => id === cuentaId);
   if (cuenta.clase === 'debito') {
     const margenDespues = antes.margen - costo;
-    const quincenas = antes.quincenas.map((q) => ({ ...q, queda: q.queda - costo }));
-    return { alcanza: margenDespues >= 0, margenDespues, quincenas };
+    return { alcanza: margenDespues >= 0, margenDespues };
   }
   const asignacion = asignacionInicial({
     monto: costo,
@@ -88,8 +95,8 @@ export function puedoPagar(estado, hoy, { monto, moneda, cuentaId }) {
     pagos: antes.quincenas.map(({ fecha }) => fecha),
   });
   const compra = { tipo: 'gasto', cuentaId, fecha: `${hoy}T23:59`, monto: costo, moneda: 'CRC', asignacion };
-  const { margen, quincenas } = resumen({ ...estado, movimientos: [...estado.movimientos, compra] }, hoy);
-  return { alcanza: margen >= 0, margenDespues: margen, quincenas };
+  const { margen } = resumen({ ...estado, movimientos: [...estado.movimientos, compra] }, hoy);
+  return { alcanza: margen >= 0, margenDespues: margen };
 }
 
 function quincenaAntesDe(vence, feriados) {

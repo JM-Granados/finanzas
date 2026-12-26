@@ -18,7 +18,7 @@ import { regla, reglas } from './pantallas/reglas.js';
 import { revisar } from './pantallas/revisar.js';
 import { tarjeta } from './pantallas/tarjeta.js';
 import { faltanPorRevisar } from './revision.js';
-import { cabecera, h } from './ui.js';
+import { cabecera, h, verTotalesEn } from './ui.js';
 
 const contenido = document.getElementById('contenido');
 const estadoRed = document.getElementById('red');
@@ -92,6 +92,7 @@ function pintar() {
   const cambiaDePantalla = nombre !== anterior;
   anterior = nombre;
   tocado = false;
+  verTotalesEn(localStorage.getItem('moneda'), estado.config.tasaRef);
   let nodos;
   try {
     nodos = (PANTALLAS[nombre] ?? inicio)(contexto(), ...partes);
@@ -133,13 +134,14 @@ async function sincronizarAhora() {
     resultado = await sincronizar();
     await recargar();
   }
-  estadoRed.classList.toggle('mal', Boolean(resultado.error));
-  estadoRed.textContent = resultado.error
-    ? `Sin sincronizar: ${resultado.error}`
-    : `Actualizado ${new Intl.DateTimeFormat('es-CR', { timeStyle: 'short' }).format(new Date(resultado.actualizado))}`;
+  const { error, rechazado } = resultado;
+  estadoRed.classList.toggle('mal', Boolean(error || rechazado));
+  estadoRed.textContent = error ? `Sin sincronizar: ${error}`
+    : rechazado ? `Un dato no se guardó en tu hoja: ${rechazado}.`
+      : `Actualizado ${new Intl.DateTimeFormat('es-CR', { timeStyle: 'short' }).format(new Date(resultado.actualizado))}`;
   repintar();
-  if (!resultado.error) ponerAlDiaLosAvisos().catch(console.error);
-  return resultado.error;
+  if (!error) ponerAlDiaLosAvisos().catch(console.error);
+  return error;
 }
 
 async function ponerAlDiaLosAvisos() {

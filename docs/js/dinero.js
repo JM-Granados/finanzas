@@ -4,7 +4,9 @@ const SIMBOLOS = { CRC: '₡', USD: '$' };
 export function aCentimos(texto) {
   const partes = MONTO.exec(texto.trim());
   if (!partes) throw new Error(`No es un monto válido: ${texto}`);
-  return Number(partes[1].replaceAll(',', '') + (partes[2] ?? '').padEnd(2, '0'));
+  const centimos = Number(partes[1].replaceAll(',', '') + (partes[2] ?? '').padEnd(2, '0'));
+  if (!Number.isSafeInteger(centimos)) throw new Error('Ese monto es muy grande.');
+  return centimos;
 }
 
 export function formato(monto, moneda) {

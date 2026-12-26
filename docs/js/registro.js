@@ -1,7 +1,8 @@
+import { quincenasPendientes } from './cuadre.js';
 import { avanzar, deudasPara, esPrestamo, movimientosDe, usarApartado, verDeuda } from './deudas.js';
 import { aCentimos, aCRC } from './dinero.js';
-import { corteDe, sumarMeses, venceDe } from './fechas.js';
-import { asignacionInicial, resumen } from './motor.js';
+import { corteDe, sumarDias, sumarMeses, venceDe } from './fechas.js';
+import { asignacionInicial, enCero, resumen } from './motor.js';
 import { esAutomatico } from './movimientos.js';
 
 export const slug = (texto) => texto.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
@@ -41,7 +42,7 @@ const COMERCIOS_CONOCIDOS = {
 };
 
 export function reglasIniciales({ cuentas, categorias, config }) {
-  if (cuentas.length || config.reglasCategoria) return {};
+  if (cuentas.some(({ clase }) => clase !== 'ahorro') || config.reglasCategoria) return {};
   const reglas = Object.entries(COMERCIOS_CONOCIDOS).flatMap(([lugar, nombres]) => {
     const [categoriaId, tipo] = lugar.split('/');
     const categoria = categoriasDe(categorias).find(({ id }) => id === categoriaId);
@@ -59,7 +60,7 @@ export function leerMonto(texto) {
   return aCentimos(limpio);
 }
 
-function exigir(condicion, mensaje) {
+export function exigir(condicion, mensaje) {
   if (!condicion) throw new Error(mensaje);
 }
 
@@ -68,8 +69,19 @@ const sinVacios = (objeto) => Object.fromEntries(Object.entries(objeto).filter((
 const DE_PASO = { gasto: 'de_paso_salida', ingreso: 'de_paso_entrada' };
 export const tiposDeParte = (tipo) => [tipo, DE_PASO[tipo]];
 
+const PLAZO = 'El plazo va de 2 a 120 cuotas.';
+const esPlazo = (plazo) => Number.isInteger(plazo) && plazo >= 2 && plazo <= 120;
+
+function quincenaDe(estado, { subtipoId, monto, moneda, fecha }) {
+  const { quincena } = estado.config;
+  const esSueldo = subtipoId ? subtipoId === 'quincena' : monto === quincena?.monto && moneda === quincena.moneda;
+  if (!esSueldo) return undefined;
+  const dia = fecha.slice(0, 10);
+  return quincenasPendientes(estado, sumarDias(dia, 7)).find((pago) => pago >= sumarDias(dia, -14));
+}
+
 export function movimientoDesde(estado, datos, hoy) {
-  const { tipo, fecha, monto, moneda, cuentaId, destinoId, montoCuenta, categoriaId, subtipoId, descripcion, cuotas, planId } = datos;
+  const { tipo, fecha, monto, moneda, cuentaId, destinoId, montoCuenta, categoriaId, subtipoId, descripcion, cuotas = 0, planId } = datos;
   const cuenta = estado.cuentas.find(({ id }) => id === cuentaId);
   exigir(cuenta, 'Elige una cuenta.');
   exigir(monto > 0, 'Escribe un monto mayor que cero.');
@@ -84,13 +96,14 @@ export function movimientoDesde(estado, datos, hoy) {
     origen: previo.origen ?? 'manual',
     comercio: previo.comercio ?? datos.comercio,
     concepto: previo.concepto,
-    quincena: previo.quincena,
+    quincena: tipo === 'ingreso' ? previo.quincena ?? quincenaDe(estado, datos) : undefined,
     deudaId: esPrestamo({ tipo }) ? previo.deudaId : undefined,
     interes: esPrestamo({ tipo }) ? previo.interes : undefined,
     extra: esPrestamo({ tipo }) && datos.extra ? true : undefined,
     fijoId: previo.fijoId,
     directo: previo.directo,
     automatico: previo.automatico,
+    ultimos4: previo.ultimos4,
     partes,
     devuelveId: tipo === 'ingreso' ? devuelveId : undefined,
     corte: mismaCompra ? previo.corte : undefined,
@@ -100,15 +113,21 @@ export function movimientoDesde(estado, datos, hoy) {
     tipo, fecha, monto, moneda, cuentaId, categoriaId, subtipoId, descripcion,
   };
   const planes = [];
+  const plan = previo.tipo === 'gasto' && estado.planes.find(({ id }) => id === previo.planId);
 
   if (tipo === 'traslado') {
     const destino = estado.cuentas.find(({ id }) => id === destinoId);
     exigir(destino && destino !== cuenta, 'Elige la cuenta de destino.');
     movimiento.destinoId = destinoId;
-    movimiento.planId = planId;
+    if (planId) {
+      const abonado = estado.planes.find(({ id }) => id === planId);
+      exigir(abonado?.cuentaId === destinoId, 'Esa compra a cuotas es de otra tarjeta.');
+      exigir(abonado.moneda === moneda, `Esa compra está en ${abonado.moneda === 'USD' ? 'dólares' : 'colones'}: escribe el abono en esa moneda.`);
+      movimiento.planId = planId;
+    }
     if (moneda !== cuenta.moneda && cuenta.clase !== 'credito') {
       exigir(montoCuenta > 0, `Escribe cuánto salió en ${cuenta.moneda}.`);
-      Object.assign(movimiento, { monto: montoCuenta, moneda: cuenta.moneda, montoDestino: monto, monedaDestino: moneda });
+      Object.assign(movimiento, { monto: montoCuenta, moneda: cuenta.moneda, ...(destino.moneda !== cuenta.moneda && { montoDestino: monto, monedaDestino: moneda }) });
     } else if (destino.clase !== 'credito' && destino.moneda !== moneda) {
       exigir(montoCuenta > 0, `Escribe cuánto entró en ${destino.moneda}.`);
       Object.assign(movimiento, { montoDestino: montoCuenta, monedaDestino: destino.moneda });
@@ -119,15 +138,17 @@ export function movimientoDesde(estado, datos, hoy) {
       movimiento.montoCuenta = montoCuenta;
     }
   } else if (tipo === 'gasto') {
-    const plan = estado.planes.find(({ id }) => id === previo.planId);
+    exigir(cuotas === 0 || esPlazo(cuotas), PLAZO);
+    exigir(!cuotas || !partes, 'Una compra dividida no puede ir a cuotas. Quita la división primero.');
     if (plan) {
+      exigir(moneda === plan.moneda || !estado.movimientos.some((m) => m.tipo === 'traslado' && m.planId === plan.id), 'Esta compra ya tiene abonos. Elimínalos antes de cambiar la moneda.');
       movimiento.planId = plan.id;
-      planes.push({ ...plan, total: monto, moneda, cuentaId });
-    } else if (cuotas > 1) {
+      planes.push({ ...plan, total: monto, moneda, cuentaId, primerCorte: mismaCompra ? plan.primerCorte : corteDe(fecha, cuenta.diaCorte) });
+    } else if (cuotas) {
       movimiento.planId = crypto.randomUUID();
       planes.push(sinVacios({
-        id: movimiento.planId, cuentaId, comercio: datos.comercio || descripcion, total: monto, moneda,
-        plazo: cuotas, primerCorte: corteDe(fecha, cuenta.diaCorte), cuotasPagadas: 0,
+        id: movimiento.planId, cuentaId, comercio: movimiento.comercio || descripcion, total: monto, moneda,
+        plazo: cuotas, primerCorte: movimiento.corte ?? corteDe(movimiento.fechaCargo ?? fecha, cuenta.diaCorte), cuotasPagadas: 0,
       }));
     } else if (mismaCompra && previo.monto === monto && previo.moneda === moneda && previo.asignacion) {
       movimiento.asignacion = previo.asignacion;
@@ -135,6 +156,7 @@ export function movimientoDesde(estado, datos, hoy) {
       movimiento.asignacion = asignar(estado, cuenta, { fecha, monto, moneda, id: previo.id }, hoy);
     }
   }
+  if (plan && !planes.length) planes.push({ ...plan, borrado: true });
   return planes.length ? { movimientos: [sinVacios(movimiento)], planes } : { movimientos: [sinVacios(movimiento)] };
 }
 
@@ -158,8 +180,15 @@ export function borrarMovimiento({ movimientos, planes, fijos = [] }, id) {
   const plan = movimiento.tipo === 'gasto' && planes.find((p) => p.id === movimiento.planId);
   if (plan) cambios.planes = [{ ...plan, borrado: true }];
   const fijo = !esAutomatico(movimiento) && fijos.find((f) => f.id === movimiento.fijoId);
-  if (fijo) cambios.fijos = [avanzar(fijo, -1)];
+  if (fijo && quedaSinPagar(fijo, movimiento, movimientos)) cambios.fijos = [avanzar(fijo, -1)];
   return cambios;
+}
+
+function quedaSinPagar(fijo, borrado, movimientos) {
+  const ultimo = movimientos.filter((m) => m.fijoId === fijo.id && m.estado !== 'ignorado').map(({ fecha }) => fecha).sort().at(-1);
+  if (!ultimo || ultimo <= borrado.fecha) return true;
+  const [tocaba, antes] = [-1, -2].map((veces) => Date.parse(avanzar(fijo, veces).proximo));
+  return Date.parse(ultimo.slice(0, 10)) < (tocaba + antes) / 2;
 }
 
 export function quincenaConfirmada({ config }, fecha, momento) {
@@ -184,14 +213,30 @@ function leerTasa(texto) {
   return tasa;
 }
 
+export const cuentaEnUso = ({ movimientos, fijos, planes, config }, id) => config.quincena?.cuentaId === id
+  || [...movimientos, ...fijos, ...planes].some(({ cuentaId, destinoId }) => cuentaId === id || destinoId === id);
+
+export function porQueNoCierra(estado, cuenta, hoy) {
+  const { fijos, config } = estado;
+  if (config.quincena?.cuentaId === cuenta.id) return 'Aquí entra tu quincena. Cámbiala de cuenta primero.';
+  const fijo = fijos.find(({ cuentaId, destinoId }) => [cuentaId, destinoId].includes(cuenta.id));
+  if (fijo) return `La usa el pago fijo ${fijo.nombre}. Cámbialo primero.`;
+  if (enCero(estado, cuenta, hoy)) return undefined;
+  return cuenta.clase === 'credito' ? 'Todavía debes algo o tienes saldo a favor en ella.' : 'Déjala en cero primero: pasa lo que tiene a otra cuenta.';
+}
+
+export const deudaInicialDe = ({ deudaInicial = [], fechaInicial, diaCorte } = {}, cual, moneda) => deudaInicial
+  .find((deuda) => deuda.moneda === moneda && (deuda.corte === corteDe(fechaInicial, diaCorte)) === (cual === 'abierto'))?.monto;
+
 export function cuentaDesde(datos, previa, momento) {
   const nombre = datos.nombre.trim();
   exigir(nombre, 'Escribe el nombre.');
   const base = { ...previa, nombre, clase: datos.clase, fechaInicial: previa?.fechaInicial ?? momento };
-  if (datos.clase === 'efectivo') return { ...base, clase: 'debito', efectivo: true, moneda: datos.moneda, saldoInicial: leerMonto(datos.saldo) };
+  const moneda = datos.moneda ?? previa?.moneda;
+  if (datos.clase === 'efectivo') return { ...base, clase: 'debito', efectivo: true, moneda, saldoInicial: leerMonto(datos.saldo) };
   if (datos.ultimos4 !== undefined) base.ultimos4 = leerDigitos(datos.ultimos4);
   if (datos.clase === 'debito') {
-    return { ...base, moneda: datos.moneda, saldoInicial: leerMonto(datos.saldo) };
+    return { ...base, moneda, saldoInicial: leerMonto(datos.saldo) };
   }
   if (datos.clase === 'ahorro') {
     const { meta, tasaAnual, ...ahorro } = base;
@@ -210,7 +255,7 @@ export function cuentaDesde(datos, previa, momento) {
   const abierto = corteDe(base.fechaInicial, diaCorte);
   const cortes = { cerrado: sumarMeses(abierto, -1, diaCorte), abierto };
   const deudaInicial = Object.entries(cortes).flatMap(([cual, corte]) => ['CRC', 'USD']
-    .map((moneda) => ({ monto: opcional(datos[cual + moneda]), moneda, corte }))
+    .map((suya) => ({ monto: opcional(datos[cual + suya]), moneda: suya, corte }))
     .filter(({ monto }) => monto > 0));
   const tarjeta = { ...base, diaCorte, diaPago, deudaInicial };
   if (datos.limite?.trim()) tarjeta.limite = { monto: leerMonto(datos.limite), moneda: datos.limiteMoneda };
@@ -293,8 +338,7 @@ export function pagarFijo({ apartados }, fijo, movimiento, conApartado) {
   const apartado = conApartado && apartados.find(({ fijoId, estado }) => fijoId === fijo.id && estado === 'activo');
   return {
     movimientos: [{ ...movimiento, fijoId: fijo.id }],
-    fijos: [avanzar(fijo)],
-    ...(apartado && { apartados: [usarApartado(apartado, 'pago')] }),
+    ...(apartado ? { apartados: [usarApartado(apartado, 'pago')] } : { fijos: [avanzar(fijo)] }),
   };
 }
 
@@ -302,7 +346,7 @@ export function planDesde(datos, tarjeta, hoy) {
   const plazo = Number(datos.plazo);
   const cuotasPagadas = Number(datos.pagadas || 0);
   exigir(tarjeta, 'Elige la tarjeta.');
-  exigir(Number.isInteger(plazo) && plazo >= 2 && plazo <= 120, 'El plazo va de 2 a 120 cuotas.');
+  exigir(esPlazo(plazo), PLAZO);
   exigir(Number.isInteger(cuotasPagadas) && cuotasPagadas >= 0 && cuotasPagadas < plazo, 'Las cuotas pagadas deben ser menos que el plazo.');
   const abierto = corteDe(hoy, tarjeta.diaCorte);
   const proximo = datos.proximo === 'cerrado' ? sumarMeses(abierto, -1, tarjeta.diaCorte) : abierto;
@@ -342,13 +386,15 @@ export function guardarComercios(estado, { id: categoriaId, subtipos }, tipos) {
   const { config } = estado;
   const cambiados = tipos.map(({ id, nombre = '', comercios = '' }) => ({ subtipoId: id ?? subtipos.find((tipo) => tipo.nombre === nombre.trim())?.id, comercios: comercios.trim() }))
     .filter(({ subtipoId, comercios }) => comercios !== comerciosDe(estado, categoriaId, subtipoId));
-  if (!cambiados.length) return {};
+  const sinTipo = (regla) => regla.categoriaId === categoriaId && regla.subtipoId && !subtipos.some(({ id }) => id === regla.subtipoId);
+  if (!cambiados.length && !reglasDe(estado).some(([, lista]) => lista.some(([, regla]) => sinTipo(regla)))) return {};
   const nuevas = cambiados.flatMap(({ subtipoId, comercios }) => comercios.split(/[,\n]+/).map((nombre) => nombre.trim()).filter(slug)
     .map((nombre) => [nombre, sinVacios({ categoriaId, subtipoId })]));
   const escritos = new Set(nuevas.map(([nombre]) => slug(nombre)));
   const quedan = Object.entries(config.reglasCategoria ?? {}).filter(([nombre, regla]) => !escritos.has(slug(nombre))
     && !cambiados.some(({ subtipoId }) => regla.categoriaId === categoriaId && regla.subtipoId === subtipoId));
-  return { config: [{ ...config, id: 'config', reglasCategoria: Object.fromEntries([...quedan, ...nuevas]) }] };
+  const reglasCategoria = Object.fromEntries([...quedan, ...nuevas]);
+  return { config: [{ ...config, id: 'config', ...cambiarReglas({ config: { ...config, reglasCategoria } }, (regla) => (sinTipo(regla) ? sinSubtipo(regla) : regla)) }] };
 }
 
 export function guardarCategoria({ categorias }, nueva) {
@@ -361,6 +407,11 @@ export const seUsaAlLeerCorreos = (id) => ['transporte', 'comida', 'finanzas', '
 
 export const reglasDe = ({ config }) => ['reglasCategoria', 'palabras'].filter((tabla) => config[tabla]).map((tabla) => [tabla, Object.entries(config[tabla])]);
 
+const cambiarReglas = (estado, cambio) => Object.fromEntries(reglasDe(estado)
+  .map(([tabla, lista]) => [tabla, Object.fromEntries(lista.map(([nombre, regla]) => [nombre, cambio(regla)]))]));
+
+const sinSubtipo = ({ subtipoId, ...resto }) => resto;
+
 const usaCategoria = ({ categoriaId, partes = [] }, id) => categoriaId === id || partes.some((parte) => parte.categoriaId === id);
 
 export const usosDeCategoria = (estado, id) => [...estado.movimientos, ...reglasDe(estado).flatMap(([, reglas]) => reglas.map(([, regla]) => regla))]
@@ -372,12 +423,8 @@ export function borrarCategoria(estado, id, destinoId) {
   const cambios = guardarCategoria(estado, { ...categoria, borrado: true });
   if (!usosDeCategoria(estado, id)) return cambios;
   exigir(destinoId && destinoId !== id, '¿A cuál categoría pasamos lo que tiene?');
-  const pasar = (objeto) => {
-    if (objeto.categoriaId !== id) return objeto;
-    const { subtipoId, ...resto } = objeto;
-    return { ...resto, categoriaId: destinoId };
-  };
+  const pasar = (objeto) => (objeto.categoriaId === id ? { ...sinSubtipo(objeto), categoriaId: destinoId } : objeto);
   const movimientos = estado.movimientos.filter((m) => usaCategoria(m, id)).map((m) => ({ ...pasar(m), ...(m.partes && { partes: m.partes.map(pasar) }) }));
-  const reglas = reglasDe(estado).map(([tabla, lista]) => [tabla, Object.fromEntries(lista.map(([nombre, regla]) => [nombre, pasar(regla)]))]);
-  return { ...cambios, ...(movimientos.length && { movimientos }), ...(reglas.length && { config: [{ ...estado.config, id: 'config', ...Object.fromEntries(reglas) }] }) };
+  const reglas = cambiarReglas(estado, pasar);
+  return { ...cambios, ...(movimientos.length && { movimientos }), ...(Object.keys(reglas).length && { config: [{ ...estado.config, id: 'config', ...reglas }] }) };
 }
