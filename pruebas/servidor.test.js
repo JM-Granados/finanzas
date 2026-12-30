@@ -200,10 +200,10 @@ test('la app y la hoja se entienden: dos teléfonos terminan iguales', async () 
       { id: 'visa', nombre: 'Visa', clase: 'credito', diaCorte: 28, diaPago: 11, fechaInicial: '2026-12-24T08:00', limite: { monto: 60000, moneda: 'USD' }, deudaInicial: [{ monto: 100, moneda: 'CRC', corte: '2026-12-28' }] },
     ],
     movimientos: [nuevo],
-    planes: [{ cuentaId: 'visa', comercio: 'Tienda', total: 29267899, moneda: 'CRC', plazo: 6, primerCorte: '2026-12-28', cuotasPagadas: 0 }],
+    planes: [{ cuentaId: 'visa', comercio: 'Tienda', total: 31456789, moneda: 'CRC', plazo: 6, primerCorte: '2026-12-28', cuotasPagadas: 0 }],
     deudas: [{ clase: 'banco', persona: 'Banco', moneda: 'CRC', saldo: 100, fecha: '2026-12-24T08:00', cuota: 10, diaPago: 5, proximo: '2027-01-05', tasaAnual: 12.5 }],
     fijos: [{ nombre: 'Internet', monto: 100, moneda: 'CRC', dia: 5, cadaMeses: 1, proximo: '2027-01-05' }],
-    apartados: [{ fijoId: 'f', nombre: 'Internet', monto: 100, moneda: 'CRC', estado: 'activo' }],
+    apartados: [{ fijoId: 'f', nombre: 'Internet', monto: 100, moneda: 'CRC', estado: 'activo' }, { id: 'navidad-2026', nombre: 'Navidad', monto: 0, moneda: 'CRC', fecha: '2026-12-24', estado: 'liberado' }],
     categorias: [{ nombre: 'Transporte', subtipos: [{ id: 'bus', nombre: 'Bus' }] }],
     config: [{ id: 'config', quincena: { monto: 40000, moneda: 'CRC', cuentaId: 'bac' }, feriados: ['01-01'], tasaRef: 442.75, palabras: {}, reglasCategoria: {}, noSonFijos: ['tienda-ejemplo'], digitosAjenos: ['9999'] }],
   }, uno);
@@ -239,4 +239,10 @@ test('el servidor guarda si un cobro fue automático', () => {
   const s = servidor();
   s.pedir({ cambios: { movimientos: [mov({ id: 'auto', automatico: true })] } });
   assert.equal(s.pedir({}).cambios.movimientos[0].automatico, true);
+});
+
+test('el servidor guarda para qué fecha es una compra', () => {
+  const s = servidor();
+  s.pedir({ cambios: { movimientos: [mov({ apartadoId: 'navidad-2026' })] } });
+  assert.equal(s.pedir({}).cambios.movimientos[0].apartadoId, 'navidad-2026');
 });

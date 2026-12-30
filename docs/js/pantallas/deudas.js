@@ -23,7 +23,7 @@ export function deudas(ctx) {
     .map((deuda) => ({ deuda, ...verDeuda(deuda, estado.movimientos, hoy, sumarMeses(hoy, 2, 31)) }))
     .filter(({ saldo }) => saldo !== 0)
     .sort((a, b) => a.deuda.persona.localeCompare(b.deuda.persona));
-  const apartados = estado.apartados.filter(({ estado: cual }) => cual === 'activo');
+  const apartados = estado.apartados.filter(({ estado: cual, fecha: dia }) => cual === 'activo' && !dia);
 
   return [
     cabecera('Deudas'),

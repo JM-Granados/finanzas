@@ -5,6 +5,7 @@ import { borrarCategoria, categoriaDesde, categoriasDe, comerciosDe, guardarCate
 import {
   accion, cabeceraHoja, campo, comoTexto, dinero, enAmbas, enlace, entrada, fecha, formulario, grupo, h, insignia, monto, muestrario, plegable, renglon, selector, subtitulo, total, ver,
 } from '../ui.js';
+import { cuandoEs } from './eventos.js';
 import { faltaElDolar, iconoDeCategoria, modoDePeriodo, porDias, rangoDe, selectorDePeriodo, tituloDePeriodo } from './comunes.js';
 
 const COLORES = [
@@ -55,7 +56,7 @@ function presupuesto({ estado, hoy, volver, pintar }) {
   const { periodo } = elegirPeriodo(estado, modo, undefined, hoy);
   const ingresos = ingresosEsperados(estado, periodo, hoy);
   const gastos = gastosEsperados(estado, periodo, hoy);
-  const { cuotas, ahorros, alMes, tope: compromisos } = compromisosEsperados(estado, periodo, hoy);
+  const { cuotas, ahorros, fechas, alMes, tope: compromisos } = compromisosEsperados(estado, periodo, hoy);
   const sale = gastos.tope + compromisos;
   const queda = ingresos.tope - sale;
   const sinCategoria = gastos.fijos + gastos.porPagar;
@@ -70,7 +71,7 @@ function presupuesto({ estado, hoy, volver, pintar }) {
     h('div', { class: 'mes' }, tituloDePeriodo(modo, periodo)),
     grupo(
       renglon({ icono: 'arrow-down-left', color: 'menta', titulo: 'Entra', valor: total(ingresos.tope) }),
-      renglon({ icono: 'chart-bar', color: 'morado', titulo: 'Sale', detalle: 'Gastos, cuotas y ahorro', valor: total(sale) }),
+      renglon({ icono: 'chart-bar', color: 'morado', titulo: 'Sale', detalle: fechas.length ? 'Gastos, cuotas, ahorro y fechas' : 'Gastos, cuotas y ahorro', valor: total(sale) }),
       ingresos.tope > 0 && renglon({ icono: 'wallet', color: queda < 0 ? 'rojo' : 'verde', titulo: queda < 0 ? 'Te falta' : 'Te queda', valor: total(Math.abs(queda)), clase: queda < 0 ? 'mal' : '' })),
     gastos.sinTope > 0 && h('p', { class: 'nota' }, `Aparte llevas ${total(gastos.sinTope)} en categorías sin tope. Eso no está en “Sale”.`),
     subtitulo('Ingresos', h('span', null, `Esperas ${total(ingresos.tope)}`)),
@@ -92,6 +93,10 @@ function presupuesto({ estado, hoy, volver, pintar }) {
       subtitulo('Cuotas y préstamos', h('span', null, `Al mes ${total(alMes)}`)),
       grupo(filasDeCuotas(cuotas, modo, hoy)),
       h('p', { class: 'nota' }, `Cada cuota cuenta en ${modo === 'mes' ? 'el mes' : 'la quincena'} en que la pagas. El pago de la tarjeta no se suma aparte: sus compras ya están en Gastos.`),
+    ],
+    fechas.length > 0 && [
+      subtitulo('Fechas importantes'),
+      grupo(fechas.map((suya) => renglon({ icono: 'gift', color: 'morado', titulo: suya.nombre, detalle: cuandoEs(suya, hoy), valor: total(suya.monto), href: `#fecha/${suya.id}` }))),
     ],
     ahorros.length > 0 && [
       subtitulo('Ahorro'),

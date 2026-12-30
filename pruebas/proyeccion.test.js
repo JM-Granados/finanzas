@@ -62,7 +62,7 @@ test('nunca da más meses ni más intereses que sin abonar, y coincide con pagar
 
 test('la tasa cero da lo mismo que la tarjeta, aunque el total no se divida exacto', () => {
   const cuenta = { id: 'visa', clase: 'credito', diaCorte: 28, diaPago: 11, fechaInicial: '2026-11-01' };
-  for (const [total, plazo, pagado] of [[60000, 6, 0], [10000, 3, 0], [29267899, 12, 0], [60000, 6, 14000], [29267899, 24, 5000000]]) {
+  for (const [total, plazo, pagado] of [[60000, 6, 0], [10000, 3, 0], [31456789, 12, 0], [60000, 6, 14000], [31456789, 24, 5000000]]) {
     const planes = [{ id: 'p', cuentaId: 'visa', total, moneda: 'CRC', plazo, primerCorte: '2026-12-28', cuotasPagadas: 0 }];
     const abono = (monto, planId) => ({ id: `a${planId}`, tipo: 'traslado', cuentaId: 'bac', destinoId: 'visa', planId, monto, moneda: 'CRC', fecha: `${HOY}T10:00`, estado: 'ok' });
     const ver = (extra) => resumenTarjeta({ cuenta, planes, movimientos: [abono(pagado), abono(extra, 'p')], hoy: HOY, tasa: 500 }).planes[0];

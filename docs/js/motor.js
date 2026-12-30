@@ -1,5 +1,6 @@
 import { pagosPorVencer } from './deudas.js';
 import { aCRC, repartir } from './dinero.js';
+import { eventosPorVenir } from './eventos.js';
 import { corteDe, diasDePago, sumarDias, sumarMeses, venceDe } from './fechas.js';
 import { cambiosDe } from './movimientos.js';
 import { resumenTarjeta } from './tarjeta.js';
@@ -28,30 +29,32 @@ export function asignacionInicial({ monto, disponible, hoy, vence, pagos }) {
   return repartir(monto, quedan.length).map((parte, i) => ({ fecha: quedan[i], monto: parte }));
 }
 
-export function resumen({ cuentas, movimientos, planes, apartados, deudas = [], fijos = [], dolar, config }, hoy) {
+export function resumen(estado, hoy) {
+  const { cuentas, movimientos, planes, apartados, deudas = [], fijos = [], dolar, config } = estado;
   const { quincena, feriados = [], tasaRef: tasa } = config;
   const activas = cuentas.filter((cuenta) => !cuenta.borrado);
   const tarjetas = activas.filter(({ clase }) => clase === 'credito');
 
   const banco = sumar(activas.filter(({ clase }) => clase === 'debito'),
     (cuenta) => aCRC(saldoBanco(cuenta, movimientos, hoy), cuenta.moneda, tasa));
-  const apartado = sumar(apartados.filter(({ estado, borrado }) => ['activo', 'ahorro'].includes(estado) && !borrado),
+  const apartado = sumar(apartados.filter(({ estado: cual, borrado, fecha }) => ['activo', 'ahorro'].includes(cual) && !borrado && !fecha),
     ({ monto, moneda }) => aCRC(monto, moneda, tasa));
   const cortes = tarjetas.flatMap((cuenta) => {
     const suyo = resumenTarjeta({ cuenta, movimientos, planes, hoy, tasa, dolar });
     return suyo.cortes.map((corte) => ({ ...corte, nombre: cuenta.nombre, cuentaId: cuenta.id, partes: porPagar(corte, feriados, tasa), deCuotas: cuotasEn(suyo.planes, corte.corte, tasa) }));
   });
 
-  const minimo = quincena || deudas.length || fijos.length ? sumarMeses(hoy, 1, 31) : hoy;
+  const eventos = eventosPorVenir(estado, hoy).map(({ id, nombre, fecha, queda }) => ({ id, nombre, vence: fecha, monto: queda, moneda: 'CRC', clase: 'evento' }));
+  const minimo = quincena || deudas.length || fijos.length || eventos.length ? sumarMeses(hoy, 1, 31) : hoy;
   const horizonte = tarjetas
     .map(({ diaCorte, diaPago }) => venceDe(sumarMeses(corteDe(hoy, diaCorte), 1, diaCorte), diaPago))
     .reduce((mayor, fecha) => (fecha > mayor ? fecha : mayor), minimo);
-  const pagos = pagosPorVencer({ cuentas, deudas, fijos, movimientos, dolar }, hoy, sumarDias(horizonte, 31))
+  const pagos = [...pagosPorVencer({ cuentas, deudas, fijos, movimientos, dolar }, hoy, sumarDias(horizonte, 31)), ...eventos]
     .map((pago) => ({ ...pago, fecha: quincenaAntesDe(pago.vence, feriados), montos: { [pago.moneda]: pago.monto }, monto: aCRC(pago.monto, pago.moneda, tasa) }));
   const compromisos = [...cortes.flatMap(({ partes }) => partes), ...pagos];
   const separado = [...cortes.flatMap((corte) => loSeparadoEn(corte, feriados, hoy)), ...pagos.filter(({ fecha }) => fecha <= hoy).sort((a, b) => a.vence.localeCompare(b.vence))];
   const confirmadas = new Set(movimientos
-    .filter(({ borrado, estado }) => !borrado && estado !== 'ignorado')
+    .filter(({ borrado, estado: cual }) => !borrado && cual !== 'ignorado')
     .map((m) => m.quincena));
 
   const comprometido = sumar(separado, ({ monto }) => monto);
@@ -73,33 +76,13 @@ export function resumen({ cuentas, movimientos, planes, apartados, deudas = [], 
   const proximos = [
     ...quincenas.map(({ fecha, entra }) => ({ fecha, clase: 'quincena', nombre: 'Quincena', montos: quincena && { [quincena.moneda]: quincena.monto }, monto: entra })),
     ...cortes.map(({ vence, nombre, cuentaId, pendiente }) => ({ fecha: vence, clase: 'tarjeta', nombre, cuentaId, montos: pendiente, monto: -pendiente.CRC - aCRC(pendiente.USD, 'USD', tasa) })),
-    ...pagos.map(({ vence, clase, nombre, montos, monto, tasa: suya }) => ({ fecha: vence, clase, nombre, montos, monto: -monto, ...(suya && { tasa: suya }) })),
+    ...pagos.map(({ vence, clase, nombre, id, montos, monto, tasa: suya }) => ({ fecha: vence, clase, nombre, montos, monto: -monto, ...(id && { id }), ...(suya && { tasa: suya }) })),
   ].filter(({ fecha, monto }) => monto && fecha <= horizonte)
     .sort((a, b) => a.fecha.localeCompare(b.fecha))
     .map((cada) => ({ ...cada, queda: (tienes += cada.monto) }));
   const margen = Math.min(banco - apartado, ...proximos.map(({ queda }) => queda));
 
   return { banco, comprometido, separado, apartado, disponible, margen, quincenas, proximos, hasta: horizonte };
-}
-
-export function puedoPagar(estado, hoy, { monto, moneda, cuentaId }) {
-  const costo = aCRC(monto, moneda, estado.config.tasaRef);
-  const antes = resumen(estado, hoy);
-  const cuenta = estado.cuentas.find(({ id }) => id === cuentaId);
-  if (cuenta.clase === 'debito') {
-    const margenDespues = antes.margen - costo;
-    return { alcanza: margenDespues >= 0, margenDespues };
-  }
-  const asignacion = asignacionInicial({
-    monto: costo,
-    disponible: antes.disponible,
-    hoy,
-    vence: venceDe(corteDe(hoy, cuenta.diaCorte), cuenta.diaPago),
-    pagos: antes.quincenas.map(({ fecha }) => fecha),
-  });
-  const compra = { tipo: 'gasto', cuentaId, fecha: `${hoy}T23:59`, monto: costo, moneda: 'CRC', asignacion };
-  const { margen } = resumen({ ...estado, movimientos: [...estado.movimientos, compra] }, hoy);
-  return { alcanza: margen >= 0, margenDespues: margen };
 }
 
 function quincenaAntesDe(vence, feriados) {

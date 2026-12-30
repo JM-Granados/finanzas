@@ -41,7 +41,7 @@ const TABLAS = new Map(Object.entries({
       estado: opcion('ok', 'por_revisar', 'ignorado'), planId: ID, deudaId: ID, corte: FECHA, quincena: FECHA,
       asignacion: OBJETO, origen: opcion('manual', 'bac', 'uber', 'flex'), editado: SI_NO,
       ultimos4: TEXTO, ultimos4Destino: TEXTO, fijoId: ID, extra: SI_NO, interes: MONTO,
-      partes: OBJETO, devuelveId: ID, directo: SI_NO, automatico: SI_NO,
+      partes: OBJETO, devuelveId: ID, apartadoId: ID, directo: SI_NO, automatico: SI_NO,
     },
   },
   planes: {
@@ -67,7 +67,7 @@ const TABLAS = new Map(Object.entries({
   },
   apartados: {
     obligatorios: ['monto', 'moneda', 'estado'],
-    campos: { fijoId: ID, nombre: TEXTO, monto: MONTO, moneda: MONEDA, estado: opcion('activo', 'usado', 'liberado', 'ahorro') },
+    campos: { fijoId: ID, nombre: TEXTO, monto: MONTO, moneda: MONEDA, fecha: FECHA, estado: opcion('activo', 'usado', 'liberado', 'ahorro') },
   },
   categorias: {
     obligatorios: ['nombre'],

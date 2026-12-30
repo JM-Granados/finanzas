@@ -8,7 +8,8 @@ import { almacenFalso } from './almacen-falso.js';
 const HOY = '2027-01-09';
 const CONEXION = { direccion: 'https://script.google.com/macros/s/x/exec', clave: 'a'.repeat(64) };
 const vacio = {
-  cuentas: [], movimientos: [], planes: [], deudas: [], fijos: [], apartados: [], categorias: [], correos: [], config: { feriados: [] },
+  cuentas: [], movimientos: [], planes: [], deudas: [], fijos: [], apartados: [{ id: 'san-valentin-2027', nombre: 'San Valentín', fecha: '2027-02-14', monto: 0, moneda: 'CRC', estado: 'liberado' }],
+  categorias: [], correos: [], config: { feriados: [] },
 };
 const banco = { id: 'bac', nombre: 'BAC', clase: 'debito', moneda: 'CRC', saldoInicial: 0, fechaInicial: '2026-12-20T08:00' };
 const visa = {
@@ -49,6 +50,16 @@ test('avisa desde 2 días antes hasta 3 después, y deja de avisar al pagar', ()
     'Pago de Visa venció ayer', 'Pago de Visa venció hace 2 días', 'Pago de Visa venció hace 3 días', 'Mira cómo te fue en la quincena']);
   const pago = { id: 'p', fecha: '2027-01-08T10:00', tipo: 'traslado', monto: 4500000, moneda: 'CRC', cuentaId: 'bac', destinoId: 'visa', montoDestino: 4500000, monedaDestino: 'CRC', estado: 'ok' };
   assert.equal(avisoDe({ ...estado, movimientos: [pago] }, HOY), null);
+});
+
+test('avisa un mes antes de una fecha importante, una sola vez', () => {
+  const dias = (extra) => ['2027-01-14', '2027-01-15', '2027-01-16', '2027-02-14'].filter((dia) => {
+    const { titulo, cuerpo } = avisoDe({ ...vacio, cuentas: [banco], ...extra }, dia) ?? {};
+    return `${titulo} ${cuerpo}`.includes('Se viene San Valentín: ¿vas a gastar algo?');
+  });
+  assert.deepEqual(dias({ apartados: [] }), ['2027-01-15']);
+  assert.deepEqual(dias({}), [], 'ya contestó que no');
+  assert.equal(avisoDe({ ...vacio, apartados: [], cuentas: [] }, '2027-01-15'), null, 'sin cuentas no pregunta');
 });
 
 test('pregunta por la quincena con las mismas palabras que Inicio', () => {

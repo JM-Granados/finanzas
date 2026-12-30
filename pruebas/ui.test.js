@@ -4,6 +4,7 @@ import { contraLimite, contraTope, efectoDeAbonar, gastoDelDia, ingresoDe, icono
 import { corto, cuantoFue, escala } from '../docs/js/pantallas/analisis.js';
 import { loQueViene, masBajoEn } from '../docs/js/pantallas/calendario.js';
 import { avance, cuandoToca } from '../docs/js/pantallas/categorias.js';
+import { comoVaLaFecha, cuandoEs } from '../docs/js/pantallas/eventos.js';
 import { sumarMeses } from '../docs/js/fechas.js';
 import { SIN_PROCESAR } from '../docs/js/tarjeta.js';
 import { leerMonto } from '../docs/js/registro.js';
@@ -11,9 +12,9 @@ import { comoTexto, dinero, elDia, enLaOtra, enLasDos, momentoLocal, monedaElegi
 
 test('un monto escrito en un campo se vuelve a leer igual', () => {
   assert.equal(comoTexto(1500000), '15.000');
-  assert.equal(comoTexto(29267899), '292.678,99');
+  assert.equal(comoTexto(31456789), '314.567,89');
   assert.equal(comoTexto(undefined), '');
-  for (const monto of [1, 50, 99, 100, 45000, 99999, 100000, 1500000, 29267899, 123456789012]) {
+  for (const monto of [1, 50, 99, 100, 45000, 99999, 100000, 1500000, 31456789, 123456789012]) {
     assert.equal(leerMonto(comoTexto(monto)), monto);
   }
 });
@@ -408,4 +409,44 @@ test('la escala de la gráfica cabe con montos negativos y deja el cero a la vis
     assert.ok(y(mayor) >= 10 && y(menor) <= 144 && y(mayor) <= y(menor), `${mayor} ${menor}`);
   }
   assert.deepEqual([1500000, -1500000, -2500, 0].map(corto), ['1,5 M', '−1,5 M', '−2,5 mil', '0']);
+});
+
+test('una fecha importante se ve en lo que viene y en lo más bajo', () => {
+  const navidad = { fecha: '2026-12-24', clase: 'evento', nombre: 'Navidad', id: 'navidad-2026', montos: { CRC: 2500000 }, monto: -2500000, queda: 1000000 };
+  const fila = loQueViene(navidad, '2026-12-20');
+  assert.deepEqual([fila.titulo, fila.valor, fila.href, fila.icono], ['Navidad', '₡25.000', '#fecha/navidad-2026', 'gift']);
+  assert.match(fila.detalle, /quedan ₡10\.000/);
+  assert.equal(masBajoEn(navidad, '2026-12-20'), 'El 24 dic, después de Navidad');
+});
+
+test('una compra dice para qué fecha es', () => {
+  const estado = { cuentas: [], categorias: [], apartados: [{ id: 'navidad-2026', nombre: 'Navidad', estado: 'activo', fecha: '2026-12-24' }] };
+  const m = { tipo: 'gasto', comercio: 'Juguetería', apartadoId: 'navidad-2026' };
+  assert.match(rotulo(estado, m).detalle, /para Navidad/);
+  assert.doesNotMatch(rotulo({ ...estado, apartados: [{ ...estado.apartados[0], estado: 'liberado' }] }, m).detalle, /para/);
+  assert.doesNotMatch(rotulo({ cuentas: [], categorias: [] }, m).detalle, /para/);
+});
+
+test('cada fecha dice cómo va', () => {
+  const navidad = { id: 'navidad-2026', nombre: 'Navidad', fecha: '2026-12-24', monto: 10000000, moneda: 'CRC', gastado: 3000000, queda: 7000000 };
+  const ver = (extra, hoy = '2026-12-20') => {
+    const { detalle, valor, parte, color, clase } = comoVaLaFecha({ ...navidad, ...extra }, hoy, 500);
+    return [detalle, valor, parte, color, clase];
+  };
+  assert.deepEqual(ver({}), ['24 dic · llevas ₡30.000', '₡100.000', 0.3, 'menta', '']);
+  assert.deepEqual(ver({ gastado: 0, queda: 10000000 }), ['24 dic · todavía nada', '₡100.000', 0, 'menta', '']);
+  assert.deepEqual(ver({ gastado: 12000000, queda: 0 }), ['24 dic · te pasaste por ₡20.000', '₡100.000', 1.2, 'rojo', 'mal']);
+  assert.deepEqual(ver({}, '2026-12-26'), ['Fue el 24 dic · gastaste ₡30.000', '₡100.000', 0.3, 'menta', '']);
+  assert.deepEqual(ver({ gastado: 10000000, queda: 0 }), ['24 dic · llevas ₡100.000', '₡100.000', 1, 'menta', ''], 'justo no es pasarse');
+  assert.equal(ver({}, '2026-12-24')[0], '24 dic · llevas ₡30.000', 'ese día todavía cuenta');
+  assert.equal(ver({ monto: 20000, moneda: 'USD' })[2], 0.3, 'en dólares');
+});
+
+test('en Categorías cada fecha dice cuándo es y cuánto falta', () => {
+  const hoy = '2026-12-20';
+  assert.equal(cuandoEs({ fecha: '2026-12-24', gastado: 0, falta: 10000000 }, hoy), 'Es el 24 dic', 'sin gastar, lo que queda ya es el monto');
+  assert.equal(cuandoEs({ fecha: '2027-01-09', gastado: 0, falta: 10000000 }, hoy), 'Es el 9 ene');
+  assert.equal(cuandoEs({ fecha: '2026-12-24', gastado: 3000000, falta: 7000000 }, hoy), 'Es el 24 dic · llevas ₡30.000 · quedan ₡70.000');
+  assert.equal(cuandoEs({ fecha: '2026-12-15', gastado: 3000000, falta: 0 }, hoy), 'Fue el 15 dic · llevas ₡30.000');
+  assert.equal(cuandoEs({ fecha: hoy, gastado: 100, falta: 100 }, hoy), 'Es hoy · llevas ₡1 · quedan ₡1');
 });

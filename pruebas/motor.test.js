@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { abiertas, asignacionInicial, puedoPagar, resumen, saldoBanco } from '../docs/js/motor.js';
+import { abiertas, asignacionInicial, resumen, saldoBanco } from '../docs/js/motor.js';
 import { SIN_PROCESAR } from '../docs/js/tarjeta.js';
 
 const FERIADOS = ['01-01', '12-01', '12-25'];
@@ -77,24 +77,6 @@ test('el margen incluye el corte que ya cerró y aún no vence', () => {
 
 test('una tarjeta vencida sin pagar se resta hoy', () => {
   assert.equal(resumen(estado(40000, [compra(10000, '2026-11-20T10:00')]), '2026-12-14').margen, 30000);
-});
-
-test('puedo pagar hasta el margen exacto, en débito y en crédito', () => {
-  const e = estado(40000, [compra(120000, '2026-11-29T10:00', enTres)]);
-  for (const cuentaId of ['bac', 'visa']) {
-    const justo = puedoPagar(e, '2026-11-29', { monto: 40000, moneda: 'CRC', cuentaId });
-    assert.deepEqual([justo.alcanza, justo.margenDespues], [true, 0], cuentaId);
-    const pasado = puedoPagar(e, '2026-11-29', { monto: 40001, moneda: 'CRC', cuentaId });
-    assert.deepEqual([pasado.alcanza, pasado.margenDespues], [false, -1], cuentaId);
-  }
-});
-
-test('puedo pagar convierte los dólares y no cambia tus datos', () => {
-  const e = estado(40000);
-  const antes = structuredClone(e);
-  assert.deepEqual(puedoPagar(e, '2026-11-29', { monto: 80, moneda: 'USD', cuentaId: 'bac' }), { alcanza: true, margenDespues: 0 });
-  assert.deepEqual(puedoPagar(e, '2026-11-29', { monto: 321, moneda: 'USD', cuentaId: 'visa' }), { alcanza: false, margenDespues: -500 });
-  assert.deepEqual(e, antes);
 });
 
 test('una cuenta cerrada deja de verse, salvo que vuelva a tener algo', () => {

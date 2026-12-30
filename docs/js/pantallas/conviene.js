@@ -1,0 +1,166 @@
+import { conviene, cuentasHasta } from '../conviene.js';
+import { quincenasPendientes } from '../cuadre.js';
+import { tasaDel } from '../dinero.js';
+import { fechasPara } from '../eventos.js';
+import { entregar, resumenTexto, sinNumeros } from '../exportar.js';
+import { sumarDias } from '../fechas.js';
+import { categoriasDe, leerMonto } from '../registro.js';
+import { accion, cabeceraHoja, campo, comoTexto, dinero, entrada, fecha, formulario, grupo, h, MONEDAS, monto, renglon, selector, subtitulo, total, ver } from '../ui.js';
+import { eleccionDeCategoria, rangoDe } from './comunes.js';
+
+const NOMBRES_A_LA_VISTA = 2;
+const VEREDICTOS = {
+  dale: { icono: 'check-circle', color: 'menta', titulo: 'Dale, te alcanza' },
+  espera: { icono: 'calendar-blank', color: 'amarillo' },
+  justo: { icono: 'scales', color: 'amarillo', titulo: 'Te alcanza, pero quedas justo' },
+  no: { icono: 'x-circle', color: 'rojo', titulo: 'No te conviene' },
+};
+
+let pregunta;
+
+const enPalabras = (nombres) => new Intl.ListFormat('es').format(nombres.length > NOMBRES_A_LA_VISTA + 1
+  ? [...nombres.slice(0, NOMBRES_A_LA_VISTA), `${nombres.length - NOMBRES_A_LA_VISTA} más`] : nombres);
+
+function dondeVa({ categorias, apartados }, { categoriaId, subtipoId, apartadoId }) {
+  const evento = apartados.find(({ id }) => id === apartadoId);
+  const categoria = categoriasDe(categorias).find(({ id }) => id === categoriaId);
+  const tipo = categoria?.subtipos.find(({ id }) => id === subtipoId);
+  return { evento, categoria, tipo };
+}
+
+function filaDeCompra(estado, compra, { extra, tope, compra: pagado }, vence) {
+  const { evento, categoria, tipo } = dondeVa(estado, compra);
+  const limite = evento ? `lo de ${evento.nombre}` : `tu tope de ${(tipo?.presupuesto ? tipo : categoria)?.nombre}`;
+  const contraSuTope = tope !== undefined && (extra ? `Te pasas ${total(extra)} de ${limite}` : `Cabe en ${limite}`);
+  const despues = extra > 0 && !pagado && `todavía no pesa: se paga el ${fecha(vence)}`;
+  const detalle = [contraSuTope, despues].filter(Boolean).join(' · ');
+  return {
+    icono: 'shopping-bag', color: 'rosa', titulo: compra.que || 'Esta compra', ...(detalle && { detalle: `${detalle[0].toUpperCase()}${detalle.slice(1)}` }),
+    ...(!despues && { valor: pagado ? `−${total(pagado)}` : total(0) }),
+  };
+}
+
+function conQuePagar(estado, hoy, { clase, cuenta, vence, porque, tarjeta, cupo }) {
+  if (clase === 'credito') {
+    const dias = (Date.parse(vence) - Date.parse(hoy)) / 86400000;
+    return { icono: 'credit-card', color: 'azul', titulo: `Con crédito: ${cuenta.nombre}`, detalle: `Se paga el ${fecha(vence)}, en ${dias} días. Págala completa para no pagar intereses` };
+  }
+  const sinCupo = cupo > 0 ? `A ${tarjeta?.nombre} solo le quedan ${ver(cupo, tarjeta?.limite.moneda, tasaDel(estado.dolar, hoy)?.compra)} de cupo` : `${tarjeta?.nombre} ya no tiene cupo`;
+  const motivo = { cupo: sinCupo, atrasada: `${tarjeta?.nombre} tiene un pago vencido, y ahí te cobraría intereses` }[porque];
+  return { ...(cuenta.efectivo ? { icono: 'wallet', color: 'verde' } : { icono: 'bank', color: 'menta' }), titulo: `Con débito: ${cuenta.nombre}`, ...(motivo && { detalle: motivo }) };
+}
+
+function loQueEntra(entradas, otros) {
+  const quincenas = entradas > 1 ? `Tus ${entradas} quincenas` : entradas === 1 && 'Tu quincena';
+  return otros ? (quincenas ? `${quincenas} y lo demás que esperas` : 'Lo que esperas') : quincenas;
+}
+
+function filaDeQuincena({ tramo, compra, queda, entra, sale }, i, camino) {
+  const conEsta = compra > (camino[i - 1]?.compra ?? 0) ? ' con tu compra' : '';
+  const flujo = [entra > 0 && `entra\u00a0${total(entra)}`, sale > 0 && `sale\u00a0${total(sale)}${conEsta}`].filter(Boolean).join(' · ') || 'no entra ni sale nada';
+  return {
+    icono: 'calendar-blank', color: queda < 0 ? 'rojo' : 'azul', titulo: rangoDe(tramo), detalle: `${flujo[0].toUpperCase()}${flujo.slice(1)}`,
+    valor: total(queda), clase: queda < 0 ? 'mal' : '',
+  };
+}
+
+export function explicar(estado, hoy, compra) {
+  const r = conviene(estado, hoy, compra);
+  const { ahora, espera, medio, puede, tramos, veredicto } = r;
+  const { queda, tramo } = ahora;
+  const { tienes, entra, quincenas, otros, pagos, fechas, gastos } = cuentasHasta(r, ahora);
+  const antes = `antes del ${fecha(sumarDias(tramo.hasta, 1))}`;
+  const hoyDia = espera || veredicto === 'no';
+  const quedaria = queda < 0 ? `${hoyDia ? 'Hoy te' : 'Te'} faltarían ${total(-queda)} ${antes}`
+    : !puede ? 'Hoy no te alcanza en una sola cuenta ni te cabe en la tarjeta' : `${hoyDia ? 'Hoy lo' : 'Lo'} menos que te queda es ${total(queda)}, ${antes}`;
+  const sinTopes = tramos[0].categorias.every(({ queda: suya }) => suya === undefined);
+  return {
+    ...VEREDICTOS[veredicto], ...(espera && { titulo: `Mejor espera al ${fecha(espera.desde)}` }), detalle: quedaria, hasta: fecha(tramo.hasta),
+    filas: [
+      { icono: 'wallet', color: 'menta', titulo: 'Tienes hoy', valor: total(tienes) },
+      entra > 0 && { icono: 'arrow-down-left', color: 'menta', titulo: 'Te entra', detalle: loQueEntra(quincenas, otros), valor: `+${total(entra)}` },
+      pagos.monto > 0 && { icono: 'calendar-blank', color: 'azul', titulo: 'Pagos y cuotas', detalle: enPalabras(pagos.nombres), valor: `−${total(pagos.monto)}` },
+      gastos > 0 && { icono: 'chart-bar', color: 'morado', titulo: 'Tus gastos de siempre', detalle: 'Lo que queda de tus topes', valor: `−${total(gastos)}` },
+      fechas.monto > 0 && { icono: 'gift', color: 'morado', titulo: enPalabras(fechas.nombres), detalle: 'Lo que apartaste', valor: `−${total(fechas.monto)}` },
+      filaDeCompra(estado, compra, ahora, medio.vence),
+      { icono: queda < 0 ? 'x-circle' : 'shield-check', color: queda < 0 ? 'rojo' : 'verde', titulo: queda < 0 ? 'Te faltan' : 'Te quedan', valor: total(Math.abs(queda)), clase: queda < 0 ? 'mal' : '' },
+    ].filter(Boolean),
+    ...(espera && { espera: { icono: 'calendar-blank', color: 'menta', titulo: `Si esperas al ${fecha(espera.desde)}`, detalle: 'Lo menos que te queda', valor: total(espera.queda) } }),
+    camino: ahora.camino.map(filaDeQuincena),
+    ...(puede && { pago: { titulo: espera ? 'Si la compras hoy, págala así' : 'Págala así', fila: conQuePagar(estado, hoy, medio) } }),
+    notas: [
+      quincenasPendientes(estado, hoy).length > 0 && 'Todavía no has confirmado tu quincena en Inicio, así que no la cuento.',
+      sinTopes && 'No tienes topes en Categorías, así que no cuento tus gastos del día a día.',
+    ].filter(Boolean),
+  };
+}
+
+const taparNombres = (lista) => lista.map(({ nombre, ...suyo }) => ({ ...suyo, nombre: sinNumeros(nombre) }));
+
+export function preguntaParaIA(estado, hoy, { que, ...datos }) {
+  const compra = { ...datos, que: sinNumeros(que) };
+  const tapado = {
+    ...estado, cuentas: taparNombres(estado.cuentas), fijos: taparNombres(estado.fijos), apartados: taparNombres(estado.apartados),
+    deudas: estado.deudas.map((deuda) => ({ ...deuda, persona: sinNumeros(deuda.persona) })),
+    categorias: taparNombres(categoriasDe(estado.categorias)).map((categoria) => ({ ...categoria, subtipos: taparNombres(categoria.subtipos) })),
+  };
+  const { titulo, detalle, hasta, filas, espera, camino, pago, notas } = explicar(tapado, hoy, compra);
+  const { evento, categoria, tipo } = dondeVa(tapado, compra);
+  const linea = ({ titulo: suyo, detalle: suDetalle, valor }) => `- ${suyo}${valor ? `: ${valor}${suDetalle ? ` (${suDetalle})` : ''}` : suDetalle ? `. ${suDetalle}` : ''}`;
+  const donde = [categoria?.nombre, tipo?.nombre].filter(Boolean).join(', ');
+  return [
+    [
+      '# ¿Me conviene comprar esto?',
+      `Quiero comprar ${compra.que || 'algo'} por ${dinero(compra.monto, compra.moneda)}${donde && `, en ${donde}`}${evento ? `, para ${evento.nombre}` : ''}.`,
+      `Mi app dice: ${titulo}. ${detalle}.`,
+      '',
+      `Sus cuentas hasta el ${hasta}:`,
+      ...filas.map(linea),
+      ...[espera, pago?.fila].filter(Boolean).map(linea),
+      ...notas.map((nota) => `- ${nota}`),
+      '',
+      'Cómo quedaría cada quincena si la compro hoy:',
+      ...camino.map(linea),
+      '',
+      'Con todos mis datos de abajo, dime si es un gasto inteligente ahora, si me conviene esperar y con qué pagarlo.',
+      'Busca lo que mi app no ve: gastos que se repiten sin tope, fechas que vienen y compras parecidas que ya hice.',
+      'Sé directo: si es mala idea, dímelo.',
+    ].join('\n'),
+    resumenTexto(estado, hoy),
+  ].join('\n\n');
+}
+
+export function meConviene({ estado, hoy, volver }) {
+  const resultado = h('div', { role: 'status' });
+  const responder = () => {
+    const r = explicar(estado, hoy, pregunta);
+    resultado.replaceChildren(...[
+      grupo(renglon(r)),
+      subtitulo(`Las cuentas hasta el ${r.hasta}`), grupo(r.filas.map(renglon), r.espera && renglon(r.espera)),
+      subtitulo('Si la compras hoy, así quedas'), grupo(r.camino.map(renglon)),
+      r.pago && [subtitulo(r.pago.titulo), grupo(renglon(r.pago.fila))],
+      r.notas.map((nota) => h('p', { class: 'nota' }, nota)),
+      h('p', { class: 'nota' }, 'Yo reviso si la plata alcanza. Si vale la pena, lo decides tú.'),
+      accion('Preguntarle a mi IA', () => entregar(`me-conviene-${hoy}.txt`, preguntaParaIA(estado, hoy, pregunta))),
+    ].flat(Infinity).filter(Boolean));
+  };
+  const previa = pregunta ?? {};
+  const categoria = eleccionDeCategoria(estado, previa);
+  categoria.ajustar({ tipo: 'gasto' });
+  const fechas = fechasPara(estado, hoy);
+  const formularioDeCompra = formulario('¿Me conviene?', ({ monto: escrito, ...datos }) => {
+    const nueva = { ...datos, que: datos.que.trim(), monto: leerMonto(escrito) };
+    explicar(estado, hoy, nueva);
+    pregunta = nueva;
+    responder();
+    resultado.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+  },
+  grupo(
+    campo('¿Qué es?', entrada('que', { value: previa.que ?? '', placeholder: 'Proteína' })),
+    campo('Cuesta', monto('monto', { value: comoTexto(previa.monto), required: true, placeholder: '0' })),
+    campo('Moneda', selector('moneda', MONEDAS, previa.moneda)),
+    fechas.length > 0 && campo('Es para', selector('apartadoId', [['', 'Un gasto normal'], ...fechas.map(({ id, nombre }) => [id, nombre])], fechas.some(({ id }) => id === previa.apartadoId) ? previa.apartadoId : ''))),
+  h('p', { class: 'nota' }, 'Si eliges su categoría, miro también su tope.'), categoria.nodo);
+  if (pregunta) responder();
+  return [cabeceraHoja('¿Me conviene?', volver, { icono: 'caret-left', texto: 'Volver' }), formularioDeCompra, resultado];
+}

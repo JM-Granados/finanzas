@@ -279,3 +279,10 @@ test('comprar algo después de pagar la cuota no la vuelve a mostrar sin pagar',
   const [{ cuotas }] = planesPorPagar({ cuenta, movimientos: pagado, planes: [planCRC], hoy: '2026-12-31' });
   assert.deepEqual(cuotas[0], { corte: '2027-01-28', monto: 5000000 });
 });
+
+test('las cuotas se dividen como el BAC: a un decimal, y lo que sobra va en la última', () => {
+  const de = (total, plazo) => cuotasDe({ total, plazo, primerCorte: '2026-10-27', cuotasPagadas: 0 }, 0).map(({ monto }) => monto);
+  assert.deepEqual(de(50000, 6), [8330, 8330, 8330, 8330, 8330, 8350]);
+  assert.deepEqual(de(1000000, 3), [333330, 333330, 333340]);
+  assert.deepEqual(de(1200000, 12), Array(12).fill(100000));
+});

@@ -23,8 +23,8 @@ test('acepta los montos como los escribe el teclado del iPhone', () => {
   assert.equal(leerMonto('15000'), 1500000);
   assert.equal(leerMonto('15.000'), 1500000);
   assert.equal(leerMonto('15,50'), 1550);
-  assert.equal(leerMonto('292.678,99'), 29267899);
-  assert.equal(leerMonto('292,678.99'), 29267899);
+  assert.equal(leerMonto('314.567,89'), 31456789);
+  assert.equal(leerMonto('314,567.89'), 31456789);
   for (const malo of ['', '-1', 'abc', '1,2,3']) assert.throws(() => leerMonto(malo), /monto/, malo);
 });
 

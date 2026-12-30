@@ -1,4 +1,4 @@
-import { aCRC, repartir, tasaDel } from './dinero.js';
+import { aCRC, tasaDel } from './dinero.js';
 import { corteDe, sumarMeses, venceDe } from './fechas.js';
 import { cambiosDe } from './movimientos.js';
 
@@ -18,8 +18,9 @@ export const corteDeMovimiento = (m, { diaCorte }, hoy) => (m.corte ? sumarMeses
 const sumar = (lista) => lista.reduce((total, { monto }) => total + monto, 0);
 
 export function cuotasDe(plan, extras, diaCorte = Number(plan.primerCorte.slice(8))) {
-  const cuotas = repartir(plan.total, plan.plazo)
-    .map((monto, i) => ({ corte: sumarMeses(plan.primerCorte, i, diaCorte), monto }))
+  const parte = Math.floor(plan.total / plan.plazo / 10) * 10;
+  const ultima = plan.plazo - 1;
+  const cuotas = Array.from({ length: plan.plazo }, (_, i) => ({ corte: sumarMeses(plan.primerCorte, i, diaCorte), monto: i < ultima ? parte : plan.total - parte * ultima }))
     .slice(plan.cuotasPagadas);
   let resto = extras;
   for (const cuota of cuotas.toReversed()) {

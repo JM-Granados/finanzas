@@ -1,6 +1,7 @@
 import { DEUDAS, gastosEn, ingresosEn } from '../analisis.js';
 import { quincenasPendientes } from '../cuadre.js';
 import { comoLoCobran, fijosPendientes, saltar, usarApartado } from '../deudas.js';
+import { fechasPara } from '../eventos.js';
 import { costoDe, entra, esAutomatico, gastoDevuelto, ladosEn } from '../movimientos.js';
 import { compromisosEsperados, INGRESOS } from '../presupuesto.js';
 import { proyectar } from '../proyeccion.js';
@@ -198,7 +199,7 @@ function divisionDe({ tipo, monto, moneda, partes }) {
 }
 
 export function rotulo(estado, m) {
-  const { cuentas, categorias, deudas = [], movimientos = [] } = estado;
+  const { cuentas, categorias, deudas = [], movimientos = [], apartados = [] } = estado;
   const cuenta = cuentas.find(({ id }) => id === m.cuentaId);
   const destino = m.tipo === 'traslado' && cuentas.find(({ id }) => id === m.destinoId);
   const sacado = destino && cuenta?.clase === 'ahorro';
@@ -208,9 +209,10 @@ export function rotulo(estado, m) {
   const tipo = devuelto ? `Devolución de ${rotulo(estado, devuelto).titulo}`
     : sacado ? `Traspaso desde ${cuenta.nombre}` : destino ? `${destino.clase === 'credito' ? 'Pago de' : 'Traspaso a'} ${destino.nombre}` : nombreDe(m);
   const persona = deudas.find(({ id }) => id === m.deudaId)?.persona;
+  const evento = m.apartadoId && fechasPara({ apartados }, '').find(({ id }) => id === m.apartadoId);
   const [titulo, ...resto] = new Set([persona, m.comercio, m.descripcion, subtipo?.nombre, categoria?.nombre ?? tipo].filter(Boolean));
   const [icono, color] = m.partes ? DIVIDIDO : categoria ? iconoDeCategoria(categoria) : sacado || destino?.clase === 'ahorro' ? AHORRO : POR_TIPO[m.tipo]?.slice(1) ?? SIN_ICONO;
-  const detalle = [m.partes && divisionDe(m), ...resto.reverse(), (sacado ? destino : cuenta)?.nombre, esAutomatico(m) && 'anotado solo', sinProcesar(m) && 'sin procesar', m.estado === 'por_revisar' && 'por revisar', m.estado === 'ignorado' && 'ignorado'];
+  const detalle = [m.partes && divisionDe(m), ...resto.reverse(), evento && `para ${evento.nombre}`, (sacado ? destino : cuenta)?.nombre, esAutomatico(m) && 'anotado solo', sinProcesar(m) && 'sin procesar', m.estado === 'por_revisar' && 'por revisar', m.estado === 'ignorado' && 'ignorado'];
   return { titulo, detalle: detalle.filter(Boolean).join(' · '), icono, color };
 }
 

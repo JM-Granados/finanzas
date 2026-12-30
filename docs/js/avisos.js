@@ -4,6 +4,7 @@ import { cierreReciente } from './cierre.js';
 import { quincenasPendientes, tocaCuadrar } from './cuadre.js';
 import { cargar, completar, leerConexion, llamar, sincronizar } from './datos.js';
 import { verDeuda } from './deudas.js';
+import { DIAS_ANTES as UN_MES_ANTES, fechasSugeridas } from './eventos.js';
 import { ahora, sumarDias } from './fechas.js';
 import { preguntaDeTraspaso, rotulo, signo } from './pantallas/comunes.js';
 import { objetivosVencidos } from './objetivos.js';
@@ -46,9 +47,11 @@ function asuntosConFecha(estado, hoy) {
   const vencidos = objetivosVencidos(estado, hoy).filter(({ vence }) => diasHasta(hoy, vence) >= -DESPUES)
     .map(({ nombre }) => ({ texto: `Venció tu objetivo ${nombre}: pásalo a tu cuenta`, destino: 'ahorros' }));
   const cierre = cierreReciente(estado, hoy)?.hasta === sumarDias(hoy, -1);
+  const seViene = cuentas.length > 0 && fechasSugeridas(estado, hoy).find((suya) => sumarDias(suya.fecha, -UN_MES_ANTES) === hoy);
   return [
     ...pagos, ...(quincena ? [{ texto: '¿Ya entró tu quincena?', destino: 'inicio' }] : []), ...cortes, ...vencidos,
     ...(cierre ? [{ texto: 'Mira cómo te fue en la quincena', destino: 'cierre' }] : []),
+    ...(seViene ? [{ texto: `Se viene ${seViene.nombre}: ¿vas a gastar algo?`, destino: 'inicio' }] : []),
   ];
 }
 

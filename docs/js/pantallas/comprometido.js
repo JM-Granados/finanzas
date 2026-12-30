@@ -18,7 +18,7 @@ export function loDeTarjeta(estado, { cuentaId, compras, planes }) {
 export function otroPago(pago, hoy) {
   const { vence, montos, monto, tasa } = pago;
   const { icono, color, titulo, href } = loQueViene({ ...pago, fecha: vence }, hoy);
-  return { icono, color, titulo, href, detalle: cuando(vence, hoy), otra: (tasa ? enLaOtra(montos.CRC, 'CRC', tasa) : enLasDos(montos)) || undefined, valor: total(monto) };
+  return { icono, color, titulo, href, detalle: pago.clase === 'evento' ? `Es el ${fecha(vence)}` : cuando(vence, hoy), otra: (tasa ? enLaOtra(montos.CRC, 'CRC', tasa) : enLasDos(montos)) || undefined, valor: total(monto) };
 }
 
 export function comprometido({ estado, hoy, volver }) {

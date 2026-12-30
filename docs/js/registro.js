@@ -88,7 +88,7 @@ export function movimientoDesde(estado, datos, hoy) {
   exigir(monto > 0, 'Escribe un monto mayor que cero.');
   exigir(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(fecha), 'Elige la fecha.');
   const previo = estado.movimientos.find(({ id }) => id === datos.id) ?? {};
-  const { partes, devuelveId } = { ...previo, ...datos };
+  const { partes, devuelveId, apartadoId } = { ...previo, ...datos };
   exigir(!partes || (partes.every((parte) => tiposDeParte(tipo).includes(parte.tipo)) && partes.reduce((total, parte) => total + parte.monto, 0) === monto),
     'Este movimiento está dividido. Quita la división para cambiar el monto o el tipo.');
   const mismaCompra = previo.cuentaId === cuentaId && previo.fecha?.slice(0, 10) === fecha.slice(0, 10);
@@ -107,6 +107,7 @@ export function movimientoDesde(estado, datos, hoy) {
     ultimos4: previo.ultimos4,
     partes,
     devuelveId: tipo === 'ingreso' ? devuelveId : undefined,
+    apartadoId: (tipo === 'gasto' && apartadoId) || undefined,
     corte: mismaCompra ? previo.corte : undefined,
     fechaCargo: mismaCompra && !(sinProcesar(previo) && (tipo !== 'gasto' || cuotas)) ? previo.fechaCargo : undefined,
     editado: previo.id ? true : undefined,
@@ -154,16 +155,17 @@ export function movimientoDesde(estado, datos, hoy) {
       }));
     } else {
       movimiento.montoCuenta = cobrado.moneda === moneda ? undefined : montoCuenta;
-      const igual = mismaCompra && previo.monto === monto && previo.moneda === moneda && previo.montoCuenta === movimiento.montoCuenta;
-      movimiento.asignacion = igual && previo.asignacion ? previo.asignacion : asignar(estado, cuenta, { fecha, ...cobrado, id: previo.id }, hoy);
+      const igual = mismaCompra && previo.monto === monto && previo.moneda === moneda && previo.montoCuenta === movimiento.montoCuenta && previo.apartadoId === movimiento.apartadoId;
+      movimiento.asignacion = igual && previo.asignacion ? previo.asignacion : asignar(estado, cuenta, { ...movimiento, ...cobrado }, hoy);
     }
   }
   if (plan && !planes.length) planes.push({ ...plan, borrado: true });
   return planes.length ? { movimientos: [sinVacios(movimiento)], planes } : { movimientos: [sinVacios(movimiento)] };
 }
 
-function asignar(estado, cuenta, { fecha, monto, moneda, id }, hoy) {
-  const sinEste = { ...estado, movimientos: estado.movimientos.filter((m) => m.id !== id) };
+function asignar(estado, cuenta, { cuentaId, ...m }, hoy) {
+  const { id, fecha, monto, moneda } = m;
+  const sinEste = { ...estado, movimientos: [...estado.movimientos.filter((otro) => otro.id !== id), m] };
   const { disponible, quincenas } = resumen(sinEste, hoy);
   const tasa = estado.config.tasaRef;
   if (moneda === 'USD') aCRC(1, 'USD', tasa);
@@ -444,4 +446,15 @@ export function borrarCategoria(estado, id, destinoId) {
   const fijos = estado.fijos.filter((fijo) => usaCategoria(fijo, id)).map(pasar);
   const reglas = cambiarReglas(estado, pasar);
   return { ...cambios, ...(movimientos.length && { movimientos }), ...(fijos.length && { fijos }), ...(Object.keys(reglas).length && { config: [{ ...estado.config, id: 'config', ...reglas }] }) };
+}
+
+export function eventoDesde(datos, previo, hoy) {
+  const nombre = datos.nombre.trim();
+  const monto = leerMonto(datos.monto);
+  const { moneda, fecha } = datos;
+  exigir(nombre, 'Escribe el nombre.');
+  exigir(monto > 0, 'Escribe un monto mayor que cero.');
+  exigir(fecha, 'Elige la fecha.');
+  exigir(fecha >= hoy || fecha === previo?.fecha, 'Esa fecha ya pasó.');
+  return { ...previo, id: previo?.id ?? crypto.randomUUID(), nombre, monto, moneda, fecha, estado: 'activo' };
 }

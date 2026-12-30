@@ -10,9 +10,11 @@ import { categoria, categorias } from './pantallas/categorias.js';
 import { cierre } from './pantallas/cierre.js';
 import { comprometido } from './pantallas/comprometido.js';
 import { selectorDeMoneda } from './pantallas/comunes.js';
+import { meConviene } from './pantallas/conviene.js';
 import { cuadre } from './pantallas/cuadre.js';
 import { deudas } from './pantallas/deudas.js';
 import { dividir } from './pantallas/dividir.js';
+import { fechaImportante } from './pantallas/eventos.js';
 import { inicio } from './pantallas/inicio.js';
 import { editor, movimientos } from './pantallas/movimientos.js';
 import { objetivo } from './pantallas/objetivos.js';
@@ -28,8 +30,8 @@ let estado;
 let tocado = false;
 let anterior;
 
-const PESTANA = { tarjeta: 'deudas', analisis: 'inicio', ahorros: 'inicio', cierre: 'inicio', calendario: 'inicio', comprometido: 'inicio' };
-const HOJAS = ['nuevo', 'editar', 'pagar', 'prestamo', 'fijo', 'categoria', 'dividir', 'regla', 'ahorro', 'objetivo'];
+const PESTANA = { tarjeta: 'deudas', analisis: 'inicio', ahorros: 'inicio', cierre: 'inicio', calendario: 'inicio', comprometido: 'inicio', conviene: 'inicio' };
+const HOJAS = ['nuevo', 'editar', 'pagar', 'prestamo', 'fijo', 'categoria', 'dividir', 'regla', 'ahorro', 'objetivo', 'fecha'];
 const EN_SU_MONEDA = [...HOJAS, 'ajustes', 'cuadre', 'reglas'];
 
 function entrar() {
@@ -58,6 +60,8 @@ const PANTALLAS = {
   ahorros,
   ahorro: moverAhorro,
   objetivo,
+  conviene: meConviene,
+  fecha: fechaImportante,
   nuevo: (ctx, cuentaId, moneda, total, dia) => editor(ctx, cuentaId ? { cuentaId, moneda, total: Number(total), dia } : {}),
   editar: (ctx, id) => editor(ctx, { id }),
   pagar: (ctx, destinoId, moneda, total, dia) => editor(ctx, { destinoId, moneda, total: Number(total), dia }),

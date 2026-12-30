@@ -1,4 +1,6 @@
 import { categoriaDeFijo, deudasPara, esPrestamo, verDeuda } from '../deudas.js';
+import { fechasPara } from '../eventos.js';
+import { sumarDias } from '../fechas.js';
 import { partesDe } from '../movimientos.js';
 import { periodosDe } from '../periodos.js';
 import { borrarMovimiento, categoriasDe, leerMonto, movimientoDesde, pagarFijo, prestamoDesde } from '../registro.js';
@@ -10,6 +12,7 @@ import {
   eleccionDeCategoria, eleccionDeGasto, filaDeMovimiento, gastoDelDia, importe, ingresoDe, modoDePeriodo, nombreDePeriodo, nombreDeTipo, rotulo,
 } from './comunes.js';
 
+const DIAS_PARA_ANOTAR = 7;
 const TIPOS = [['gasto', 'Gasto'], ['ingreso', 'Ingreso'], ['traslado', 'Traspaso'], ['de_paso', 'De paso']];
 const SENTIDOS = [['de_paso_entrada', 'Entra'], ['de_paso_salida', 'Sale']];
 
@@ -181,6 +184,8 @@ export function editor(ctx, { id, titulo, cuentaId, destinoId, moneda: monedaIni
   const categoria = eleccionDeCategoria(estado, m);
   const gasto = previo && eleccionDeGasto(estado, m, 'Ninguno');
   const destino = campo('Hacia', selector('destinoId', cuentas, m.destinoId), { icono: 'arrows-left-right', color: 'azul' });
+  const fechas = fechasPara(estado, '').filter(({ id: suya, fecha }) => suya === m.apartadoId || fecha >= sumarDias(hoy, -DIAS_PARA_ANOTAR));
+  const para = fechas.length > 0 && campo('Es para', selector('apartadoId', [['', 'Un gasto normal'], ...fechas.map(({ id: suya, nombre }) => [suya, nombre])], fechas.find(({ id: suya }) => suya === m.apartadoId)?.id ?? ''), { icono: 'gift', color: 'morado' });
   const abono = h('div', { class: 'juntos' });
   let tarjetaDelAbono;
   const ofrecerPlanes = (tarjeta) => {
@@ -209,6 +214,7 @@ export function editor(ctx, { id, titulo, cuentaId, destinoId, moneda: monedaIni
     destino.hidden = !traslado;
     ofrecerPlanes(datos.destinoId);
     abono.hidden = !traslado;
+    if (para) para.hidden = datos.tipo !== 'gasto';
     cuotas.hidden = datos.tipo !== 'gasto' || cuenta?.clase !== 'credito' || Boolean(m.partes || (previo?.tipo === 'gasto' && previo.planId));
     const conSaldo = (una) => una && una.clase !== 'credito';
     const falta = conSaldo(cuenta) && datos.moneda !== cuenta.moneda ? cuenta.moneda
@@ -249,7 +255,7 @@ export function editor(ctx, { id, titulo, cuentaId, destinoId, moneda: monedaIni
   m.partes && grupo(renglon({ icono: 'scissors', color: 'morado', titulo: `Dividido en ${m.partes.length} partes`, detalle: loDeCadaParte(estado, m), href: `#dividir/${m.id}` })),
   grupo(
     campo('Cuenta', selector('cuentaId', cuentas, m.cuentaId), { icono: 'credit-card', color: 'azul' }),
-    destino, abono, prestamo && prestamo.nodo, cobrado, cuotas,
+    destino, abono, prestamo && prestamo.nodo, cobrado, cuotas, para,
     campo('Fecha', entrada('fecha', { type: 'datetime-local', value: m.fecha, required: true }), { icono: 'calendar-blank', color: 'menta', hoy }),
     campo('Descripción', entrada('descripcion', { value: m.descripcion ?? '', placeholder: 'Opcional' }), { icono: 'note-pencil', color: 'gris' })));
 

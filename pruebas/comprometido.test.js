@@ -95,3 +95,9 @@ test('un pago que ya pasó dice Venció', () => {
   assert.equal(otroPago(pago, HOY).detalle, 'Venció el 20 dic');
   assert.equal(otroPago({ ...pago, vence: HOY }, HOY).detalle, `Vence el ${Number(HOY.slice(8))} dic`);
 });
+
+test('lo de una fecha importante sale con su día y lleva a ella', () => {
+  const [parte] = ver({ apartados: [{ id: 'cumple', nombre: 'Cumpleaños', fecha: '2027-01-09', monto: 2500000, moneda: 'CRC', estado: 'activo' }] }).separado;
+  const { titulo, detalle, valor, href, icono } = otroPago(parte, HOY);
+  assert.deepEqual([titulo, detalle, valor, href, icono], ['Cumpleaños', 'Es el 9 ene', '₡25.000', '#fecha/cumple', 'gift']);
+});

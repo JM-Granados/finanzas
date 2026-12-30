@@ -3,23 +3,24 @@ import { porCategoria } from '../analisis.js';
 import { cierreReciente } from '../cierre.js';
 import { tocaCuadrar } from '../cuadre.js';
 import { leerConexion } from '../datos.js';
-import { aCRC, tasaDel } from '../dinero.js';
+import { tasaDel } from '../dinero.js';
 import { sumarDias } from '../fechas.js';
 import { icono } from '../iconos.js';
-import { abiertas, puedoPagar, resumen, saldoBanco } from '../motor.js';
+import { abiertas, resumen, saldoBanco } from '../motor.js';
 import { objetivosVencidos } from '../objetivos.js';
 import { patrimonio } from '../patrimonio.js';
 import { elegirPeriodo } from '../periodos.js';
 import { presupuestos } from '../presupuesto.js';
-import { categoriasDe, leerMonto } from '../registro.js';
+import { categoriasDe } from '../registro.js';
 import { resumenTarjeta } from '../tarjeta.js';
-import { cabecera, campo, cifra, enAmbas, fecha, ficha, formulario, grupo, h, insignia, MONEDAS, monto, renglon, selector, subtitulo, sumaEnAmbas, total } from '../ui.js';
+import { cabecera, cifra, enAmbas, fecha, ficha, grupo, h, insignia, renglon, subtitulo, sumaEnAmbas, total } from '../ui.js';
 import { encenderAvisos } from './ajustes.js';
 import { loQueViene } from './calendario.js';
 import {
   alCambio, avisoDeFijoNuevo, avisosDeFijos, avisosDeQuincena, conBarra, contraLimite, contraTope, faltaElDolar, filaDeDeudas, filaDeMovimiento, iconoDeCategoria, modoDePeriodo, rangoDe,
   resumenDeCorreos,
 } from './comunes.js';
+import { avisoDeFecha } from './eventos.js';
 
 const SVG = 'http://www.w3.org/2000/svg';
 const DIAS_A_LA_VISTA = 5;
@@ -127,13 +128,11 @@ function completo(ctx, conectada) {
   const r = resumen(estado, hoy);
   const pagos = r.proximos.filter(({ monto: cambio }) => cambio < 0).slice(0, PAGOS_A_LA_VISTA);
   const enTotal = patrimonio(estado, hoy).total;
-  const enUso = abiertas(estado, hoy);
-  const debitos = enUso.filter(({ clase }) => clase === 'debito');
+  const debitos = abiertas(estado, hoy).filter(({ clase }) => clase === 'debito');
   const conEfectivo = debitos.some(({ efectivo }) => efectivo);
   const cuadrados = debitos.filter(({ efectivo }) => !efectivo).map(({ cuadrado }) => cuadrado);
   const cuadrado = cuadrados.every(Boolean) && cuadrados.sort()[0];
   const ultimos = estado.movimientos.filter((m) => m.estado !== 'ignorado').sort((a, b) => b.fecha.localeCompare(a.fecha)).slice(0, 3);
-  const resultado = h('div', { role: 'status' });
 
   return [
     cabecera('Inicio'),
@@ -158,8 +157,11 @@ function completo(ctx, conectada) {
     avisosDeQuincena(ctx),
     avisosDeFijos(ctx),
     avisoDeFijoNuevo(ctx),
+    avisoDeFecha(ctx),
     paraVer(ctx),
-    grupo(renglon(resumenDeCorreos(estado, conectada))),
+    grupo(
+      renglon({ icono: 'shopping-cart', color: 'rosa', titulo: '¿Me conviene?', detalle: 'Pregunta antes de comprar algo', href: '#conviene' }),
+      renglon(resumenDeCorreos(estado, conectada))),
     cuentas(ctx),
     gastosDelPeriodo(ctx),
     subtitulo('Lo que viene', h('a', { href: '#calendario' }, 'Ver calendario')),
@@ -174,20 +176,5 @@ function completo(ctx, conectada) {
       subtitulo('Últimos movimientos', h('a', { href: '#movimientos' }, 'Ver todos')),
       grupo(ultimos.map((m) => filaDeMovimiento(estado, m))),
     ],
-    subtitulo('¿Puedo pagar esto?'),
-    formulario('Calcular', (datos) => {
-      const cuenta = estado.cuentas.find(({ id }) => id === datos.cuentaId);
-      const gasto = { monto: leerMonto(datos.monto), moneda: datos.moneda, cuentaId: cuenta.id };
-      aCRC(gasto.monto, gasto.moneda, estado.config.tasaRef);
-      const { alcanza, margenDespues } = puedoPagar(estado, hoy, gasto);
-      resultado.replaceChildren(grupo(renglon({
-        icono: alcanza ? 'check-circle' : 'x-circle', color: alcanza ? 'menta' : 'rojo', titulo: alcanza ? 'Sí alcanza' : 'No alcanza',
-        detalle: alcanza ? 'Te quedaría' : 'Te faltarían', valor: total(Math.abs(margenDespues)), clase: alcanza ? '' : 'mal',
-      })));
-    }, grupo(
-      campo('Monto', monto('monto', { required: true, placeholder: '0' })),
-      campo('Moneda', selector('moneda', MONEDAS)),
-      campo('Con', selector('cuentaId', enUso.map((c) => [c.id, c.nombre]))))),
-    resultado,
   ];
 }

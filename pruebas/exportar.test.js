@@ -27,13 +27,13 @@ const filasDe = (...movimientos) => aCSV(estado({ movimientos })).split('\n');
 
 test('el CSV trae cada movimiento con nombres, no con códigos', () => {
   assert.deepEqual(filasDe(mov({ comercio: 'SODA EJEMPLO', descripcion: 'Almuerzo' })), [
-    'fecha,movimiento,efecto,monto,moneda,monto_cuenta,cuenta,destino,monto_destino,moneda_destino,categoria,tipo,comercio,descripcion,persona,estado',
-    '2026-12-22 14:10,Gasto,sale,12345.67,CRC,,BAC ····,,,,Comida,Antojos,SODA EJEMPLO,Almuerzo,,listo',
+    'fecha,movimiento,efecto,monto,moneda,monto_cuenta,cuenta,destino,monto_destino,moneda_destino,categoria,tipo,comercio,descripcion,persona,para,estado',
+    '2026-12-22 14:10,Gasto,sale,12345.67,CRC,,BAC ····,,,,Comida,Antojos,SODA EJEMPLO,Almuerzo,,,listo',
   ]);
   const [, flex] = filasDe(mov({ tipo: 'traslado', monto: 1500, moneda: 'USD', cuentaId: 'usd', destinoId: 'bac', montoDestino: 660375, monedaDestino: 'CRC', categoriaId: undefined }));
-  assert.equal(flex, '2026-12-22 14:10,Traspaso,sale,15.00,USD,,BAC $,BAC ····,6603.75,CRC,,,,,,listo');
+  assert.equal(flex, '2026-12-22 14:10,Traspaso,sale,15.00,USD,,BAC $,BAC ····,6603.75,CRC,,,,,,,listo');
   const [, perdido] = filasDe(mov({ cuentaId: undefined, deudaId: 'ana', descripcion: 'Préstamo perdido', monto: 5, estado: 'por_revisar' }));
-  assert.equal(perdido, '2026-12-22 14:10,Gasto,sin cuenta,0.05,CRC,,,,,,Comida,Antojos,,Préstamo perdido,Ana,por revisar');
+  assert.equal(perdido, '2026-12-22 14:10,Gasto,sin cuenta,0.05,CRC,,,,,,Comida,Antojos,,Préstamo perdido,Ana,,por revisar');
 });
 
 test('el CSV va del más viejo al más nuevo y sin los ignorados', () => {
@@ -42,7 +42,7 @@ test('el CSV va del más viejo al más nuevo y sin los ignorados', () => {
 });
 
 test('un texto con comas, comillas, saltos o que parece fórmula queda como texto', () => {
-  const descripcion = (texto) => filasDe(mov({ descripcion: texto })).slice(1).join('\n').split('Antojos,,')[1].replace(/,,listo$/, '');
+  const descripcion = (texto) => filasDe(mov({ descripcion: texto })).slice(1).join('\n').split('Antojos,,')[1].replace(/,,,listo$/, '');
   assert.equal(descripcion('pan, queso'), '"pan, queso"');
   assert.equal(descripcion('dijo "hola"'), '"dijo ""hola"""');
   assert.equal(descripcion('uno\ndos'), '"uno\ndos"');
@@ -289,4 +289,19 @@ test('empezar de cero borra todo, los correos viejos no regresan y la copia lo r
   await sincronizarYa();
   const recuperado = await cargar(almacen);
   assert.deepEqual([recuperado.categorias[0].nombre, recuperado.config.tasaRef, recuperado.movimientos.length], ['Mía', 500, 2]);
+});
+
+test('las fechas importantes van en el resumen y en cada compra', () => {
+  const navidad = { id: 'navidad-2026', nombre: 'Navidad 88887777', monto: 10000000, moneda: 'CRC', fecha: '2026-12-26', estado: 'activo' };
+  const quincena = { quincena: { monto: 100, moneda: 'CRC', cuentaId: 'bac' } };
+  const datos = estado({ apartados: [navidad, { ...navidad, id: 'fin-de-anio-2026', nombre: 'Fin de año', estado: 'liberado', monto: 0 }], movimientos: [mov({ apartadoId: 'navidad-2026', monto: 3000000 })], config: { feriados: [], tasaRef: 500, ...quincena } });
+  const texto = resumenTexto(datos, HOY);
+  for (const parte of [
+    '## Fechas importantes\n- Navidad ····, el 2026-12-26: presupuesto ₡100.000,00, llevo ₡30.000,00, me quedan ₡70.000,00',
+    '\n  - Para Navidad ····, el 2026-12-26: ₡70.000,00', '2026-12-26: para Navidad ···· ₡70.000,00', '- Fechas importantes\n  - Navidad ····: gastado ₡30.000,00, falta ₡70.000,00',
+    'Una fecha importante', 'Antojos,,,,Navidad ····,listo',
+  ]) assert.ok(texto.includes(parte), parte);
+  assert.doesNotMatch(texto, /## Apartados|Fin de año|undefined/);
+  assert.match(resumenTexto(datos, '2026-12-26'), /presupuesto ₡100.000,00, llevo ₡30.000,00/);
+  assert.match(resumenTexto(datos, '2026-12-28'), /el 2026-12-26: presupuesto ₡100.000,00, gasté ₡30.000,00/);
 });
