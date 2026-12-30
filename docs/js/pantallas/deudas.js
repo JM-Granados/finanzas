@@ -5,10 +5,9 @@ import { topeQueLoCuenta } from '../presupuesto.js';
 import { categoriasDe, deudaDesde, fijoDesde, prestamoPerdido } from '../registro.js';
 import { resumenTarjeta } from '../tarjeta.js';
 import {
-  accion, cabecera, campo, comoTexto, dinero, enlace, entrada, fecha, ficha, formulario, grupo, h, interruptor, MONEDAS, monto, plegable, renglon, selector, subtitulo, total,
+  accion, cabecera, campo, comoTexto, enAmbas, enlace, entrada, fecha, ficha, formulario, grupo, h, interruptor, MONEDAS, monto, montos, plegable, renglon, selector, subtitulo, sumaEnAmbas, total, ver as verEn, verMontos,
 } from '../ui.js';
-import { alCambio, eleccionDeCategoria, opcionesDeSaltar, selectorDeMoneda, simulador } from './comunes.js';
-import { montos } from './tarjeta.js';
+import { alCambio, eleccionDeCategoria, importeDeFijo, opcionesDeSaltar, simulador } from './comunes.js';
 
 const CLASES = [['banco', 'Le debo a un banco'], ['me_prestaron', 'Le debo a una persona'], ['preste', 'Me deben']];
 export const CADA = [['1', 'Cada mes'], ['quincena', 'Cada quincena'], ['2', 'Cada 2 meses'], ['3', 'Cada 3 meses'], ['6', 'Cada 6 meses'], ['12', 'Cada año']];
@@ -27,7 +26,7 @@ export function deudas(ctx) {
   const apartados = estado.apartados.filter(({ estado: cual }) => cual === 'activo');
 
   return [
-    cabecera('Deudas', selectorDeMoneda(ctx)),
+    cabecera('Deudas'),
     h('div', { class: 'fichero' }, ficha('coins', 'naranja', 'Debo', total(debo)), ficha('users', 'menta', 'Me deben', total(meDeben))),
     nota && h('p', { class: 'nota' }, nota),
     tarjetas.length > 0 && [subtitulo('Tarjetas'), grupo(tarjetas.map((cuenta) => filaDeTarjeta(ctx, cuenta)))],
@@ -45,22 +44,22 @@ export function deudas(ctx) {
 }
 
 function filaDeTarjeta({ estado, hoy }, cuenta) {
-  const { movimientos, planes } = estado;
-  const { cortes } = resumenTarjeta({ cuenta, movimientos, planes, hoy });
+  const { movimientos, planes, dolar } = estado;
+  const { cortes } = resumenTarjeta({ cuenta, movimientos, planes, hoy, dolar });
   const debe = (moneda) => cortes.reduce((suma, { pendiente }) => suma + pendiente[moneda], 0);
-  const todo = montos({ CRC: debe('CRC'), USD: debe('USD') });
+  const todo = { CRC: debe('CRC'), USD: debe('USD') };
   const proximo = cortes.find(({ pendiente }) => pendiente.CRC || pendiente.USD);
   return renglon({
     icono: 'credit-card', color: 'azul', titulo: cuenta.nombre, href: `#tarjeta/${cuenta.id}`,
-    detalle: proximo ? `${montos(proximo.pendiente) === todo ? 'Vence' : montos(proximo.pendiente)} el ${fecha(proximo.vence)}` : 'Nada pendiente',
-    valor: todo,
+    detalle: proximo ? `${montos(proximo.pendiente) === montos(todo) ? 'Vence' : verMontos(proximo.pendiente)} el ${fecha(proximo.vence)}` : 'Nada pendiente',
+    ...sumaEnAmbas(todo),
   });
 }
 
 function detalleDe({ clase, tasaAnual }, saldo, cuota, moneda) {
   if (saldo < 0) return clase === 'preste' ? 'Te pagó de más' : 'Pagaste de más';
   if (clase === 'preste') return 'Te debe';
-  return cuota ? `${dinero(cuota.monto, moneda)} el ${fecha(cuota.vence)}${tasaAnual ? ` · al\u00a0${String(tasaAnual).replace('.', ',')}\u00a0%` : ''}` : 'Le debes';
+  return cuota ? `${verEn(cuota.monto, moneda)} el ${fecha(cuota.vence)}${tasaAnual ? ` · al\u00a0${String(tasaAnual).replace('.', ',')}\u00a0%` : ''}` : 'Le debes';
 }
 
 const NOTAS = {
@@ -81,7 +80,7 @@ function filaDePrestamo(ctx, { deuda, saldo, cuotas: [cuota] }) {
   const usada = estado.movimientos.some(({ deudaId }) => deudaId === id);
   return plegable({
     icono: clase === 'banco' ? 'bank' : 'users', color: suyo ? 'menta' : 'naranja', titulo: persona,
-    detalle: detalleDe(deuda, saldo, cuota, moneda), valor: dinero(Math.abs(saldo), moneda), clase: suyo ? 'entra' : '',
+    detalle: detalleDe(deuda, saldo, cuota, moneda), ...enAmbas(Math.abs(saldo), moneda), clase: suyo ? 'entra' : '',
   },
   suyo && enlace('Me abonó', `#prestamo/abono_recibido/${id}`, 'principal'),
   !suyo && (cuota
@@ -90,7 +89,7 @@ function filaDePrestamo(ctx, { deuda, saldo, cuotas: [cuota] }) {
   !suyo && cuota && siAbonoMas(deuda, saldo, cuota),
   plegable({ titulo: 'Corregir saldo o datos' }, formDeuda(ctx, deuda, saldo, cuota)),
   suyo && saldo > 0 && accion('Ya no me va a pagar', async () => {
-    if (confirm(`Los ${dinero(saldo, moneda)} pasan a ser un gasto. ¿Seguir?`)) await guardar(prestamoPerdido(deuda, saldo, momento()));
+    if (confirm(`Los ${verEn(saldo, moneda)} pasan a ser un gasto. ¿Seguir?`)) await guardar(prestamoPerdido(deuda, saldo, momento()));
   }, 'peligro'),
   !usada && accion('Eliminar', () => guardar({ deudas: [{ ...deuda, borrado: true }] }), 'peligro'));
 }
@@ -124,11 +123,11 @@ function filaDeFijo(ctx, fijo) {
   const { estado, guardar } = ctx;
   const cuando = `${fecha(fijo.proximo)} · ${cadaCuanto(fijo)}`;
   if (fijo.destinoId) {
-    return renglon({ icono: 'piggy-bank', color: 'verde', titulo: `Traspaso a ${fijo.nombre}`, valor: dinero(fijo.monto, fijo.moneda), detalle: cuando, href: '#ahorros' });
+    return renglon({ icono: 'piggy-bank', color: 'verde', titulo: `Traspaso a ${fijo.nombre}`, ...enAmbas(fijo.monto, fijo.moneda), detalle: cuando, href: '#ahorros' });
   }
   const apartado = estado.apartados.some(({ fijoId, estado: cual }) => fijoId === fijo.id && cual === 'activo');
   return plegable({
-    icono: 'calendar-blank', color: 'azul', titulo: fijo.nombre, valor: dinero(fijo.monto, fijo.moneda),
+    icono: 'calendar-blank', color: 'azul', titulo: fijo.nombre, ...importeDeFijo(estado, fijo),
     detalle: `${cuando}${fijo.automatico ? ' · se cobra solo' : ''}`,
   },
   enlace('Ya lo pagué', `#fijo/${fijo.id}`, 'principal'),
@@ -143,18 +142,24 @@ function formFijo({ estado, guardar, hoy }, fijo) {
   const categoria = eleccionDeCategoria(estado, suya);
   categoria.ajustar({ tipo: 'gasto' });
   const yaTiene = h('p', { class: 'nota' }, 'Ahí ya pusiste un tope. No se suma dos veces: cuenta el mayor de los dos.');
-  const ver = (elegida) => { yaTiene.hidden = !topeQueLoCuenta(categoriasDe(estado.categorias), elegida); };
-  ver(suya);
+  const enColones = h('div', { class: 'juntos' }, interruptor('El BAC lo cobra en colones', 'enColones', Boolean(fijo?.enColones)),
+    h('p', { class: 'nota renglon' }, 'Como un seguro en dólares que te llega en colones. Uso la venta del dólar del BAC de ese día.'));
+  const ver = (elegida) => {
+    yaTiene.hidden = !topeQueLoCuenta(categoriasDe(estado.categorias), elegida);
+    enColones.hidden = elegida.moneda !== 'USD';
+  };
+  ver({ ...suya, moneda: fijo?.moneda });
   const form = formulario('Guardar', (datos) => guardar({ fijos: [fijoDesde(datos, fijo)] }), grupo(
     campo('Nombre', entrada('nombre', { value: fijo?.nombre ?? '', required: true, placeholder: 'Internet' })),
     campo('Monto', monto('monto', { value: comoTexto(fijo?.monto), required: true, placeholder: '0' })),
     campo('Moneda', selector('moneda', MONEDAS, fijo?.moneda)),
+    enColones,
     campo('Próximo pago', entrada('proximo', { type: 'date', value: fijo?.proximo ?? '' }), { hoy }),
     campo('Se paga', selector('cadaMeses', CADA, elegidoDeCada(fijo))),
     interruptor('Se cobra solo', 'automatico', Boolean(fijo?.automatico)),
     h('p', { class: 'nota renglon' }, 'Como Spotify o iCloud: no te lo recuerdo. Solo pregunto si el precio cambia o si no llega el cobro.')),
   h('p', { class: 'nota' }, '¿En qué categoría va? Se suma sola a su presupuesto.'), categoria.nodo, yaTiene);
-  categoria.nodo.addEventListener('change', () => ver(Object.fromEntries(new FormData(form))));
+  form.addEventListener('change', () => ver(Object.fromEntries(new FormData(form))));
   return form;
 }
 
@@ -163,7 +168,7 @@ export function filaDeApartado({ guardar }, apartado) {
   const pasar = (destino) => () => guardar({ apartados: [usarApartado(apartado, destino)] });
   return plegable({
     icono: 'wallet', color: 'amarillo', titulo: apartado.nombre ?? 'Apartado', detalle: activo ? 'Para pagarlo después' : 'Ahorro',
-    valor: dinero(apartado.monto, apartado.moneda),
+    ...enAmbas(apartado.monto, apartado.moneda),
   },
   activo && accion('Pasarlo a ahorro', pasar('ahorro')),
   accion('Dejarlo disponible', pasar('liberar')));

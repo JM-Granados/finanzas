@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { cargar, guardarLocal, sincronizar, TABLAS } from '../docs/js/datos.js';
 import { aCopia, aCSV, cambiosDeCopia, deCopia, paraVaciar, resumenTexto } from '../docs/js/exportar.js';
+import { resumen } from '../docs/js/motor.js';
 import { almacenFalso } from './almacen-falso.js';
 import { compra } from './correos-falsos.js';
 import { CLAVE, gmailFalso, servidor } from './servidor-falso.js';
@@ -20,7 +21,7 @@ const estado = (extra) => ({
   ],
   movimientos: [mov()], planes: [], deudas: [{ id: 'ana', actualizado: SELLO, clase: 'preste', persona: 'Ana', moneda: 'CRC', saldo: 5000000 }],
   fijos: [{ id: 'f', actualizado: SELLO, nombre: 'Internet', monto: 2500000, moneda: 'CRC', dia: 5, cadaMeses: 1, proximo: '2027-01-05' }],
-  apartados: [], categorias: [], correos: [], config: { id: 'config', actualizado: SELLO, feriados: [], tasaRef: 500 }, ...extra,
+  apartados: [], categorias: [], correos: [], dolar: [], config: { id: 'config', actualizado: SELLO, feriados: [], tasaRef: 500 }, ...extra,
 });
 const filasDe = (...movimientos) => aCSV(estado({ movimientos })).split('\n');
 
@@ -71,7 +72,7 @@ test('el resumen trae los mismos números que Inicio y Deudas', () => {
   const texto = resumenTexto(estado(), HOY);
   for (const parte of [
     '24 de diciembre de 2026', 'Dólar: ₡500,00', 'En el banco: ₡337.654,33', 'Comprometido: ₡45.000,00', 'Disponible: ₡292.654,33',
-    'BAC $: $100,00', 'Visa: ₡45.000,00 vence el 2027-01-11', 'Me deben: ₡50.000,00', 'Ana me debe ₡50.000,00', 'Internet: ₡25.000,00 el 2027-01-05', 'fecha,movimiento,',
+    'BAC $: $100,00 (₡50.000,00)', '₡45.000,00 vence el 2027-01-11', 'Me deben: ₡50.000,00', 'Ana me debe ₡50.000,00', 'Internet: ₡25.000,00 el 2027-01-05, cada mes', 'fecha,movimiento,',
   ]) assert.ok(texto.includes(parte), `falta "${parte}" en\n${texto}`);
 });
 
@@ -80,8 +81,79 @@ test('una compra a cuotas sale en el resumen con lo que falta, y ya pagada no sa
     planes: [{ id: 'p', cuentaId: 'visa', comercio: 'Televisor', total: 6000000, moneda: 'CRC', plazo: 6, primerCorte: '2026-12-28', cuotasPagadas: 0 }],
     movimientos: [mov({ id: 'abono', tipo: 'traslado', cuentaId: 'bac', destinoId: 'visa', planId: 'p', categoriaId: undefined, monto })],
   }), HOY);
-  assert.match(con(1000000), /tasa cero de Televisor: faltan 5 de 6 cuotas, ₡50\.000,00/);
-  assert.doesNotMatch(con(6000000), /tasa cero de Televisor/);
+  assert.match(con(1000000), /Tasa cero de Televisor: debo ₡50\.000,00, cuota de ₡10\.000,00, faltan 5 de 6 cuotas, sin intereses, termino en mayo de 2027/);
+  assert.doesNotMatch(con(6000000), /Tasa cero de Televisor/);
+});
+
+const paraIA = () => estado({
+  cuentas: [
+    { ...estado().cuentas[0], nombre: 'BAC', saldoInicial: 60000000 },
+    { ...estado().cuentas[2], diaCorte: 27, limite: { monto: 100000, moneda: 'USD' }, deudaInicial: [] },
+    { id: 'viaje', nombre: 'Viaje', clase: 'ahorro', moneda: 'USD', saldoInicial: 15000, fechaInicial: '2026-12-01T08:00', meta: { monto: 25000, fecha: '2027-12-01' } },
+  ],
+  dolar: [{ id: '2026-12-23', compra: 440, venta: 455 }],
+  config: { id: 'config', feriados: [], tasaRef: 500, quincena: { monto: 40000000, moneda: 'CRC', cuentaId: 'bac' } },
+  categorias: [
+    { id: 'comida', nombre: 'Comida', presupuesto: { monto: 6000000 }, subtipos: [{ id: 'super', nombre: 'Supermercado' }, { id: 'soda', nombre: 'Soda' }] },
+    { id: 'casa', nombre: 'Casa', subtipos: [{ id: 'internet', nombre: 'Internet' }] },
+    { id: 'transporte', nombre: 'Transporte', subtipos: [{ id: 'bus', nombre: 'Bus', presupuesto: { monto: 50000, dias: [2, 4] } }] },
+    { id: 'ingresos', nombre: 'Ingresos', subtipos: [{ id: 'quincena', nombre: 'Salario' }, { id: 'extra', nombre: 'Clases', presupuesto: { monto: 2000000, alMes: 15 } }] },
+  ],
+  planes: [
+    { id: 'tele', cuentaId: 'visa', comercio: 'Televisor', total: 12000000, moneda: 'CRC', plazo: 12, primerCorte: '2026-12-27', cuotasPagadas: 0 },
+    { id: 'viaje', cuentaId: 'visa', comercio: 'Vuelo', total: 60000, moneda: 'USD', plazo: 6, primerCorte: '2026-12-27', cuotasPagadas: 0 },
+  ],
+  deudas: [
+    { id: 'banco', clase: 'banco', persona: 'Banco', moneda: 'CRC', saldo: 12000000, cuota: 2000000, diaPago: 5, proximo: '2027-01-05', tasaAnual: 12, fecha: '2026-12-01T08:00' },
+    { id: 'leo', clase: 'me_prestaron', persona: 'Leo', moneda: 'CRC', saldo: 3000000, fecha: '2026-12-01T08:00' },
+  ],
+  fijos: [
+    { id: 'net', nombre: 'Internet', monto: 2500000, moneda: 'CRC', dia: 5, cadaMeses: 1, proximo: '2027-01-05', categoriaId: 'casa', subtipoId: 'internet', automatico: true },
+    { id: 'seguro', nombre: 'Seguro', monto: 1000, moneda: 'USD', enColones: true, dia: 29, cadaMeses: 1, proximo: '2026-12-29' },
+    { id: 'aporte', nombre: 'Viaje', monto: 5000, moneda: 'USD', dia: 15, cadaMeses: 1, proximo: '2027-01-15', cuentaId: 'bac', destinoId: 'viaje' },
+  ],
+  movimientos: [
+    mov({ id: 'q', tipo: 'ingreso', monto: 40000000, fecha: '2026-12-15T06:00', categoriaId: 'ingresos', subtipoId: 'quincena', quincena: '2026-12-15' }),
+    mov({ id: 'v', monto: 700000, fecha: '2026-12-03T10:00', subtipoId: 'super' }),
+    mov({ id: 's', monto: 3000000, fecha: '2026-12-20T10:00', subtipoId: 'super', cuentaId: 'visa' }),
+  ],
+});
+
+test('la IA sabe cuánto me entra, cuándo termino cada deuda y en qué gasto', () => {
+  const texto = resumenTexto(paraIA(), HOY);
+  for (const parte of [
+    'Salario: ₡400.000,00 cada quincena',
+    'Clases: ₡20.000,00 una vez al mes, en la quincena del 15',
+    'Del 2026-12-15 al 2026-12-30: entró ₡400.000,00, salió ₡30.000,00',
+    'Dólar del BAC el 2026-12-23: compra ₡440,00, venta ₡455,00',
+    'Comida: tope ₡60.000,00, gastado ₡30.000,00, quedan ₡30.000,00',
+    '  - Sin tope ni gasto: Soda\n',
+    'Bus: tope ₡2.500,00 (5 días de ₡500,00), gastado ₡0,00',
+    'Visa: corta el 27, se paga el 11, límite $1.000,00',
+    'Tasa cero de Televisor: debo ₡120.000,00, cuota de ₡10.000,00, faltan 12 de 12 cuotas, sin intereses, termino en diciembre de 2027',
+    'Tasa cero de Vuelo: debo ₡264.000,00 ($600,00), cuota de ₡44.000,00 ($100,00), faltan 6 de 6 cuotas, sin intereses, termino en junio de 2027',
+    'Le debo a Leo ₡30.000,00, sin cuota fija: no tiene fecha para terminar',
+    'Internet: ₡25.000,00 el 2027-01-05, cada mes, va en Casa, Internet, se cobra solo',
+    'Seguro: ₡4.550,00 ($10,00) el 2026-12-29, cada mes, sin categoría',
+    'Viaje: $150,00 (₡75.000,00) de una meta de $250,00 (₡125.000,00) para el 2027-12-01, le paso $50,00 (₡25.000,00) cada mes, llego a la meta en febrero de 2027',
+    '2027-01-11: pago de Visa',
+  ]) assert.ok(texto.includes(parte), `falta "${parte}" en\n${texto}`);
+  assert.match(texto, /Le debo a Banco ₡120\.000,00, cuota de ₡20\.000,00 cada mes, la próxima el 2027-01-05, al 12 % anual, faltan 7 cuotas, termino en julio de 2027, con ₡[\d.,]+ de intereses/);
+  assert.match(texto, /Diciembre 2026 \(del [^)]+\): ₡37\.000,00\n {2}- Comida: ₡37\.000,00 \(Supermercado ₡37\.000,00\)/);
+});
+
+test('el comprometido de la IA dice de qué está hecho y suma lo mismo', () => {
+  const datos = paraIA();
+  const [, dentro] = /Comprometido: (₡[^\n]+\n(?: {2}- [^\n]+\n)+)/.exec(resumenTexto(datos, HOY));
+  const [suma, ...partes] = dentro.trim().split('\n').map((linea) => Number(/₡([\d.]+,\d\d)/.exec(linea)[1].replaceAll('.', '').replace(',', '')));
+  assert.equal(partes.reduce((total, parte) => total + parte, 0), suma);
+  assert.equal(suma, resumen(datos, HOY).comprometido);
+});
+
+test('un préstamo cuya cuota no alcanza lo dice, en vez de inventar una fecha', () => {
+  const [banco] = paraIA().deudas;
+  const texto = resumenTexto(estado({ deudas: [{ ...banco, cuota: 100000 }] }), HOY);
+  assert.match(texto, /Le debo a Banco ₡120\.000,00, cuota de ₡1\.000,00 cada mes, la próxima el 2027-01-05, al 12 % anual, con esa cuota no termino de pagarlo/);
 });
 
 test('una cuenta cerrada no sale en el resumen', () => {

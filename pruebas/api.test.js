@@ -70,10 +70,10 @@ test('crearClave guarda 64 hexadecimales distintos cada vez', () => {
   assert.notEqual(s.propiedades.get('clave'), primera);
 });
 
-test('el manifiesto pide solo los permisos acordados, y a internet solo le deja hablar con Apple', () => {
+test('el manifiesto pide solo los permisos acordados, y a internet solo le deja hablar con Apple y el Banco Central', () => {
   const m = JSON.parse(readFileSync(new URL('../servidor/appsscript.json', import.meta.url), 'utf8'));
   assert.deepEqual(m.oauthScopes.map((s) => s.split('/').pop()).sort(), ['gmail.readonly', 'script.external_request', 'script.scriptapp', 'spreadsheets']);
-  assert.deepEqual(m.urlFetchWhitelist, ['https://*.push.apple.com/']);
+  assert.deepEqual(m.urlFetchWhitelist, ['https://*.push.apple.com/', 'https://apim.bccr.fi.cr/SDDE/api/']);
   assert.deepEqual(m.webapp, { executeAs: 'USER_DEPLOYING', access: 'ANYONE_ANONYMOUS' });
   assert.equal(m.timeZone, 'America/Costa_Rica');
 });

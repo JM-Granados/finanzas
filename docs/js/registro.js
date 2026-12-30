@@ -1,10 +1,10 @@
 import { quincenasPendientes } from './cuadre.js';
 import { avanzar, deudasPara, esPrestamo, movimientosDe, usarApartado, verDeuda } from './deudas.js';
-import { aCentimos, aCRC } from './dinero.js';
+import { aCentimos, aCRC, tasaDel } from './dinero.js';
 import { corteDe, sumarDias, sumarMeses, venceDe } from './fechas.js';
 import { asignacionInicial, enCero, resumen } from './motor.js';
 import { esAutomatico } from './movimientos.js';
-import { sinProcesar } from './tarjeta.js';
+import { cobradaEnColones, sinProcesar } from './tarjeta.js';
 
 export const slug = (texto) => texto.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 
@@ -139,6 +139,7 @@ export function movimientoDesde(estado, datos, hoy) {
       movimiento.montoCuenta = montoCuenta;
     }
   } else if (tipo === 'gasto') {
+    const cobrado = moneda === 'USD' && montoCuenta > 0 ? { monto: montoCuenta, moneda: 'CRC' } : { monto, moneda };
     exigir(cuotas === 0 || esPlazo(cuotas), PLAZO);
     exigir(!cuotas || !partes, 'Una compra dividida no puede ir a cuotas. Quita la división primero.');
     if (plan) {
@@ -151,10 +152,10 @@ export function movimientoDesde(estado, datos, hoy) {
         id: movimiento.planId, cuentaId, comercio: movimiento.comercio || descripcion, total: monto, moneda,
         plazo: cuotas, primerCorte: movimiento.corte ?? corteDe(movimiento.fechaCargo ?? fecha, cuenta.diaCorte), cuotasPagadas: 0,
       }));
-    } else if (mismaCompra && previo.monto === monto && previo.moneda === moneda && previo.asignacion) {
-      movimiento.asignacion = previo.asignacion;
     } else {
-      movimiento.asignacion = asignar(estado, cuenta, { fecha, monto, moneda, id: previo.id }, hoy);
+      movimiento.montoCuenta = cobrado.moneda === moneda ? undefined : montoCuenta;
+      const igual = mismaCompra && previo.monto === monto && previo.moneda === moneda && previo.montoCuenta === movimiento.montoCuenta;
+      movimiento.asignacion = igual && previo.asignacion ? previo.asignacion : asignar(estado, cuenta, { fecha, ...cobrado, id: previo.id }, hoy);
     }
   }
   if (plan && !planes.length) planes.push({ ...plan, borrado: true });
@@ -331,14 +332,16 @@ export function fijoDesde(datos, previo) {
   const dia = proximo === previo?.proximo ? previo.dia : Number(proximo.slice(8));
   return sinVacios({
     id: previo?.id ?? crypto.randomUUID(), nombre, monto, moneda, dia, cadaMeses: quincenal ? 1 : Number(datos.cadaMeses), quincenal, proximo,
-    automatico: datos.automatico ? true : undefined, cuentaId, destinoId, categoriaId, subtipoId,
+    automatico: datos.automatico ? true : undefined, cuentaId, destinoId, categoriaId, subtipoId, enColones: datos.enColones && moneda === 'USD' ? true : undefined,
   });
 }
 
-export function pagarFijo({ apartados }, fijo, movimiento, conApartado) {
+export function pagarFijo({ apartados, cuentas = [], dolar }, fijo, movimiento, conApartado) {
+  const venta = tasaDel(dolar, movimiento.fecha)?.venta;
+  const loCobran = fijo.enColones && venta && movimiento.moneda === 'USD' && !movimiento.montoCuenta && cuentas.find(({ id }) => id === movimiento.cuentaId)?.clase === 'credito';
   const apartado = conApartado && apartados.find(({ fijoId, estado }) => fijoId === fijo.id && estado === 'activo');
   return {
-    movimientos: [{ ...movimiento, fijoId: fijo.id }],
+    movimientos: [{ ...(loCobran ? cobradaEnColones(movimiento, venta) : movimiento), fijoId: fijo.id }],
     ...(apartado ? { apartados: [usarApartado(apartado, 'pago')] } : { fijos: [avanzar(fijo)] }),
   };
 }
@@ -355,6 +358,18 @@ export function planDesde(datos, tarjeta, hoy) {
     cuentaId: tarjeta.id, comercio: datos.comercio?.trim() ?? '', total: leerMonto(datos.total), moneda: datos.moneda,
     plazo, cuotasPagadas, primerCorte: sumarMeses(proximo, -cuotasPagadas, tarjeta.diaCorte),
   };
+}
+
+export function corregirPlan(plan, { total, moneda }) {
+  const monto = leerMonto(total);
+  exigir(monto > 0, 'Escribe el total de la compra.');
+  return { planes: [{ ...plan, total: monto, moneda }] };
+}
+
+export function dolarDesde(datos, hoy) {
+  const [compra, venta] = [datos.compra, datos.venta].map((texto) => (texto.trim() ? leerMonto(texto) / 100 : 0));
+  exigir(compra > 0 && venta >= compra, 'Escribe los dos precios. La venta no puede ser menor que la compra.');
+  return { dolar: [{ id: hoy, compra, venta }] };
 }
 
 function presupuestoDesde({ monto, dias, alMes }, nombre) {

@@ -1,13 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { contraLimite, contraTope, efectoDeAbonar, gastoDelDia, ingresoDe, iconoDeCategoria, loQueMueve, preguntaDeFijo, rangoDe, resumenDeCorreos, rotulo } from '../docs/js/pantallas/comunes.js';
-import { corto, escala } from '../docs/js/pantallas/analisis.js';
+import { corto, cuantoFue, escala } from '../docs/js/pantallas/analisis.js';
 import { loQueViene, masBajoEn } from '../docs/js/pantallas/calendario.js';
 import { avance, cuandoToca } from '../docs/js/pantallas/categorias.js';
 import { sumarMeses } from '../docs/js/fechas.js';
 import { SIN_PROCESAR } from '../docs/js/tarjeta.js';
 import { leerMonto } from '../docs/js/registro.js';
-import { comoTexto, dinero, elDia, momentoLocal, monedaElegida, total, verTotalesEn } from '../docs/js/ui.js';
+import { comoTexto, dinero, elDia, enLaOtra, enLasDos, momentoLocal, monedaElegida, total, ver, verMontos, verTotalesEn } from '../docs/js/ui.js';
 
 test('un monto escrito en un campo se vuelve a leer igual', () => {
   assert.equal(comoTexto(1500000), '15.000');
@@ -25,22 +25,80 @@ test('los céntimos solo se ven cuando existen', () => {
   assert.equal(dinero(0), '₡0');
 });
 
-test('los totales se ven en la moneda que elegiste, y lo demás en la suya', () => {
+test('los totales se ven en la moneda que elegiste', () => {
   try {
     assert.deepEqual([monedaElegida(), total(5050050)], ['CRC', '₡50.500,50']);
     verTotalesEn('USD', 505.5);
     assert.deepEqual([monedaElegida(), total(5055000), total(-5055000), total(0), total(-1)], ['USD', '$100', '−$100', '$0', '$0']);
     assert.deepEqual([dinero(1500000), dinero(1000, 'USD')], ['₡15.000', '$10']);
-    assert.equal(total(5055000, 'CRC'), '₡50.550');
     assert.equal(contraTope({ gastado: 505500, tope: 1011000, queda: 505500 }).detalle, 'Quedan $10 de $20');
     assert.match(loQueViene({ fecha: '2026-12-26', clase: 'fijo', nombre: 'Internet', montos: { CRC: 2500000 }, monto: -2500000, queda: 5055000 }, '2026-12-24').detalle, /quedan \$100/);
-    assert.equal(loQueViene({ fecha: '2026-12-26', clase: 'fijo', nombre: 'Internet', montos: { CRC: 2500000 }, monto: -2500000, queda: 5055000 }, '2026-12-24').valor, '₡25.000');
+    assert.equal(loQueViene({ fecha: '2026-12-26', clase: 'fijo', nombre: 'Internet', montos: { CRC: 2527500 }, monto: -2527500, queda: 5055000 }, '2026-12-24').valor, '$50');
     for (const [moneda, tasa] of [['USD', undefined], ['USD', 0], [null, 505.5], ['CRC', 505.5]]) {
       verTotalesEn(moneda, tasa);
       assert.deepEqual([monedaElegida(), total(5055000)], ['CRC', '₡50.550'], `${moneda} ${tasa}`);
     }
-    verTotalesEn('CRC', 505.5);
-    assert.equal(total(5055000, 'USD'), '$100');
+  } finally {
+    verTotalesEn('CRC');
+  }
+});
+
+test('lo que está en otra moneda se ve en la que elegiste, y al lado dice la suya', () => {
+  try {
+    verTotalesEn('CRC', 500);
+    assert.deepEqual([ver(1000, 'USD'), enLaOtra(1000, 'USD')], ['₡5.000', '$10']);
+    assert.deepEqual([ver(500000, 'CRC'), enLaOtra(500000, 'CRC')], ['₡5.000', false]);
+    assert.deepEqual([ver(4400000, 'CRC', 440), enLaOtra(4400000, 'CRC', 440)], ['₡44.000', '$100'], 'una cuota en dólares');
+    assert.deepEqual([verMontos({ CRC: 1000000, USD: 1000 }), enLasDos({ CRC: 1000000, USD: 1000 })], ['₡15.000', '₡10.000 + $10']);
+    assert.deepEqual([verMontos({ CRC: 1000000, USD: 0 }), enLasDos({ CRC: 1000000, USD: 0 })], ['₡10.000', false]);
+    verTotalesEn('USD', 500);
+    assert.deepEqual([ver(1000, 'USD'), enLaOtra(1000, 'USD')], ['$10', false]);
+    assert.deepEqual([ver(500000, 'CRC'), enLaOtra(500000, 'CRC')], ['$10', '₡5.000']);
+    assert.deepEqual([ver(4400000, 'CRC', 440), enLaOtra(4400000, 'CRC', 440)], ['$100', '₡44.000'], 'exacta, no con el otro dólar');
+    assert.deepEqual([verMontos({ CRC: 1000000, USD: 1000 }), enLasDos({ CRC: 1000000, USD: 1000 })], ['$30', '₡10.000 + $10']);
+    assert.deepEqual([verMontos({ CRC: 0, USD: 1000 }), enLasDos({ CRC: 0, USD: 1000 })], ['$10', false]);
+    assert.deepEqual([verMontos({ CRC: 0, USD: 0 }), enLasDos({ CRC: 0, USD: 0 })], ['$0', false]);
+    verTotalesEn('CRC');
+    assert.deepEqual([ver(1000, 'USD'), enLaOtra(1000, 'USD'), verMontos({ CRC: 1000000, USD: 1000 }), enLasDos({ CRC: 1000000, USD: 1000 })], ['$10', false, '₡10.000 + $10', false], 'sin el precio del dólar no se inventa');
+  } finally {
+    verTotalesEn('CRC');
+  }
+});
+
+test('un movimiento en dólares se ve en la moneda elegida, con lo que cobró el banco si se sabe', () => {
+  const enDolares = { tipo: 'gasto', cuentaId: 'visa', monto: 370, moneda: 'USD' };
+  const cobrado = { ...enDolares, montoCuenta: 168720 };
+  const mirar = (m, cuenta) => { const { valor, otra } = loQueMueve(m, cuenta); return [valor, otra]; };
+  try {
+    verTotalesEn('CRC', 400);
+    assert.deepEqual([mirar(enDolares), mirar(cobrado)], [['₡1.480', '$3,70'], ['₡1.687,20', '$3,70']]);
+    assert.deepEqual(mirar({ tipo: 'ingreso', cuentaId: 'usd', monto: 1000, moneda: 'USD' }), ['+₡4.000', '$10']);
+    verTotalesEn('USD', 400);
+    assert.deepEqual([mirar(enDolares), mirar(cobrado)], [['$3,70', false], ['$3,70', '₡1.687,20']]);
+    assert.deepEqual(mirar({ tipo: 'gasto', cuentaId: 'visa', monto: 400000, moneda: 'CRC' }), ['$10', '₡4.000']);
+  } finally {
+    verTotalesEn('CRC');
+  }
+});
+
+test('en lo gastado, cada fila suma lo mismo que el total y al lado dice la otra moneda', () => {
+  const enDolares = { tipo: 'gasto', cuentaId: 'visa', monto: 370, moneda: 'USD' };
+  const enColones = { tipo: 'gasto', cuentaId: 'bac', monto: 400000, moneda: 'CRC' };
+  const mirar = (gasto) => { const { valor, otra } = cuantoFue(gasto); return [valor, otra]; };
+  try {
+    verTotalesEn('CRC', 400);
+    assert.deepEqual(mirar({ m: enDolares, monto: 148000 }), ['₡1.480', '$3,70']);
+    assert.deepEqual(mirar({ m: { ...enDolares, montoCuenta: 168720 }, monto: 168720 }), ['₡1.687,20', '$3,70']);
+    assert.deepEqual(mirar({ m: enColones, monto: 400000 }), ['₡4.000', false]);
+    assert.deepEqual(mirar({ plan: {}, monto: 4400000, tasa: 440 }), ['₡44.000', '$100']);
+    assert.deepEqual(mirar({ plan: {}, monto: 4400000 }), ['₡44.000', false]);
+    assert.deepEqual(mirar({ m: enDolares, monto: 100000, devuelto: 48000 }), ['₡1.000', false], 'con una devolución ya no es su monto');
+    verTotalesEn('USD', 400);
+    assert.deepEqual(mirar({ m: enColones, monto: 400000 }), ['$10', '₡4.000']);
+    assert.deepEqual(mirar({ m: enDolares, monto: 148000 }), ['$3,70', false]);
+    assert.deepEqual(mirar({ plan: {}, monto: 4400000 }), ['$110', '₡44.000']);
+    assert.deepEqual(mirar({ plan: {}, monto: 4400000, tasa: 440 }), ['$110', '₡44.000']);
+    assert.deepEqual(mirar({ m: enColones, monto: 300000, devuelto: 100000 }), ['$7,50', '₡3.000']);
   } finally {
     verTotalesEn('CRC');
   }
@@ -256,11 +314,11 @@ test('lo que va y viene del ahorro se lee por su nombre, y dice si se anotó sol
 test('en una cuenta se ve lo que salió y lo que entró; en la lista general, como siempre', () => {
   const [bac, mm] = [{ id: 'usd', moneda: 'USD' }, { id: 'mm', moneda: 'USD' }];
   const pase = { tipo: 'traslado', cuentaId: 'usd', destinoId: 'mm', monto: 5000, moneda: 'USD' };
-  assert.deepEqual([loQueMueve(pase, bac), loQueMueve(pase, mm), loQueMueve(pase)], [{ valor: '−$50', clase: '' }, { valor: '+$50', clase: 'entra' }, { valor: '$50', clase: '' }]);
+  assert.deepEqual([loQueMueve(pase, bac), loQueMueve(pase, mm), loQueMueve(pase)], [{ valor: '−$50', otra: false, clase: '' }, { valor: '+$50', otra: false, clase: 'entra' }, { valor: '$50', otra: false, clase: '' }]);
   const deColones = { ...pase, cuentaId: 'crc', monto: 2500000, moneda: 'CRC', montoDestino: 5000, monedaDestino: 'USD' };
-  assert.deepEqual([loQueMueve(deColones, { id: 'crc', moneda: 'CRC' }).valor, loQueMueve(deColones, mm).valor], ['−₡25.000', '+$50']);
+  assert.deepEqual([loQueMueve(deColones, { id: 'crc', moneda: 'CRC' }), loQueMueve(deColones, mm)], [{ valor: '−₡25.000', otra: '$50', clase: '' }, { valor: '+₡25.000', otra: '$50', clase: 'entra' }]);
   assert.equal(loQueMueve({ tipo: 'gasto', cuentaId: 'crc', monto: 1000, moneda: 'USD', montoCuenta: 450000 }, { id: 'crc', moneda: 'CRC' }).valor, '−₡4.500');
-  assert.deepEqual(loQueMueve({ tipo: 'ingreso', cuentaId: 'usd', monto: 100, moneda: 'USD' }), { valor: '+$1', clase: 'entra' });
+  assert.deepEqual(loQueMueve({ tipo: 'ingreso', cuentaId: 'usd', monto: 100, moneda: 'USD' }), { valor: '+$1', otra: false, clase: 'entra' });
 });
 
 test('una transferencia a la cuenta no se llama igual que un SINPE Móvil', () => {

@@ -6,9 +6,9 @@ import {
   sePuedeDividir, sePuedeRecordar, sinRecibo, sugerirDivision,
 } from '../revision.js';
 import {
-  accion, cabecera, campo, diaCercano, dinero, enlace, entrada, fichas, formulario, grupo, h, insignia, interruptor, momentoLocal, plegable, renglon, segmentos, subtitulo,
+  accion, cabecera, campo, diaCercano, enlace, entrada, fichas, formulario, grupo, h, insignia, interruptor, momentoLocal, plegable, renglon, segmentos, subtitulo, ver,
 } from '../ui.js';
-import { eleccionDeCategoria, eleccionDeCuenta, eleccionDeGasto, preguntaDeTraspaso, rotulo, signo } from './comunes.js';
+import { eleccionDeCategoria, eleccionDeCuenta, eleccionDeGasto, loQueMueve, preguntaDeTraspaso, rotulo } from './comunes.js';
 
 export const SALE = [['gasto', 'Gasto'], ['de_paso_salida', 'De paso'], ['presto', 'Presté'], ['abono_mio', 'Aboné'], ['ahorro', 'Traspaso']];
 const ENTRA = [['ingreso', 'Ingreso'], ['me_devuelven', 'Me devuelven'], ['de_paso_entrada', 'De paso'], ['me_prestan', 'Préstamo'], ['abono_recibido', 'Me abonan'], ['ahorro', 'Traspaso']];
@@ -30,8 +30,7 @@ export function revisar(ctx, id) {
   };
   const hora = (texto) => `${diaCercano(texto.slice(0, 10), hoy)}, ${texto.slice(11, 16)}`;
   const fila = (m, href) => renglon({
-    ...rotulo(estado, { ...m, estado: 'ok' }), detalle: hora(m.fecha), href,
-    valor: `${signo(m)}${dinero(m.monto, m.moneda)}`, clase: entra(m) ? 'entra' : '',
+    ...rotulo(estado, { ...m, estado: 'ok' }), detalle: hora(m.fecha), href, ...loQueMueve(m),
   });
 
   return [
@@ -75,9 +74,9 @@ function preguntar(ctx, { m, pregunta, otro, cuotas, posibles }, { fila, respond
   const { estado, hoy } = ctx;
   const masOpciones = enlace('Más opciones', `#editar/${m.id}`);
   const entro = sugerirDivision(estado, m);
-  const aviso = entro && h('p', { class: 'nota' }, `Antes entraron ${dinero(entro.monto, entro.moneda)} (${diaCercano(entro.fecha.slice(0, 10), hoy)}, ${entro.fecha.slice(11, 16)}) y no han salido.`);
+  const aviso = entro && h('p', { class: 'nota' }, `Antes entraron ${ver(entro.monto, entro.moneda)} (${diaCercano(entro.fecha.slice(0, 10), hoy)}, ${entro.fecha.slice(11, 16)}) y no han salido.`);
   const partir = sePuedeDividir(estado, m)
-    && enlace(entro ? `Solo ${dinero(m.monto - entro.monto, m.moneda)} son míos` : pregunta === 'de_paso' ? 'Solo una parte' : 'Dividir en partes', `#dividir/${m.id}`);
+    && enlace(entro ? `Solo ${ver(m.monto - entro.monto, m.moneda)} son míos` : pregunta === 'de_paso' ? 'Solo una parte' : 'Dividir en partes', `#dividir/${m.id}`);
   if (pregunta === 'repetido') {
     return [
       subtitulo('¿Es el mismo que anotaste?'),

@@ -41,9 +41,9 @@ function loGastado(estado, { desde, hasta }, hoy) {
   return { todas, gastos: gastos.filter(({ m, categoriaId }) => categoriaId !== DEUDAS && !m.deudaId) };
 }
 
-function fijosPorPagar({ fijos, movimientos, config: { tasaRef } }, { hasta }, hoy) {
+function fijosPorPagar({ fijos, movimientos, dolar, config: { tasaRef } }, { hasta }, hoy) {
   if (hasta < hoy) return [];
-  return fijos.filter(({ destinoId }) => !destinoId).flatMap((fijo) => pagosPorVencer({ fijos: [fijo], movimientos }, hoy, hasta)
+  return fijos.filter(({ destinoId }) => !destinoId).flatMap((fijo) => pagosPorVencer({ fijos: [fijo], movimientos, dolar }, hoy, hasta)
     .map(({ monto, moneda }) => ({ ...categoriaDeFijo(fijo, movimientos), porPagar: aCRC(monto, moneda, tasaRef) })));
 }
 
@@ -96,18 +96,18 @@ function enFila({ cadaVez, ...datos }, pagos, { desde, hasta }) {
   const ahora = pendientes.filter(({ vence }) => vence <= hasta);
   if (!hechos.length && !pendientes.length) return [];
   const completas = hechos.filter(({ falta }) => !falta);
-  const { numero, vence, falta: suya } = ahora[0] ?? completas.at(-1) ?? hechos.at(-1) ?? pendientes[0];
+  const { numero, vence, tasa, falta: suya } = ahora[0] ?? completas.at(-1) ?? hechos.at(-1) ?? pendientes[0];
   const pagado = sumar(hechos.flatMap((pago) => pago.hechos.filter(enElla)), 'monto');
   const falta = sumar(ahora, 'falta');
   return [{
-    ...datos, numero, vence, monto: pagado + falta || suya, pagado, falta, completas: completas.length, enPeriodo: pagado + falta > 0,
+    ...datos, numero, vence, ...(tasa && { tasa }), monto: pagado + falta || suya, pagado, falta, completas: completas.length, enPeriodo: pagado + falta > 0,
     cadaVez: cadaVez ?? (pendientes[0] ?? hechos.at(-1)).monto,
   }];
 }
 
-const deTasaCero = ({ cuentas, movimientos, planes }, periodo, hoy) => cuentas.filter(({ clase }) => clase === 'credito')
-  .flatMap((cuenta) => [...Map.groupBy(historialDeCuotas({ cuenta, movimientos, planes, hoy }), ({ plan }) => plan)])
-  .flatMap(([plan, cuotas]) => enFila({ nombre: nombreDeDeuda({ planes }, plan.id), moneda: plan.moneda, plazo: plan.plazo, cuentaId: plan.cuentaId }, cuotas, periodo));
+const deTasaCero = ({ cuentas, movimientos, planes, dolar }, periodo, hoy) => cuentas.filter(({ clase }) => clase === 'credito')
+  .flatMap((cuenta) => [...Map.groupBy(historialDeCuotas({ cuenta, movimientos, planes, hoy, dolar }), ({ plan }) => plan)])
+  .flatMap(([plan, cuotas]) => enFila({ nombre: nombreDeDeuda({ planes }, plan.id), moneda: cuotas[0].moneda, plazo: plan.plazo, cuentaId: plan.cuentaId }, cuotas, periodo));
 
 const yaHecho = ({ fecha, monto }) => ({ vence: fecha.slice(0, 10), monto, falta: 0, hechos: [{ fecha: fecha.slice(0, 10), monto }] });
 const porHacer = ({ vence, monto }) => ({ vence, monto, falta: monto, hechos: [] });
@@ -161,7 +161,7 @@ export function presupuestos(estado, periodo, hoy) {
 }
 
 export function tiposDeIngreso({ categorias, config: { quincena, tasaRef } }) {
-  const { subtipos } = categoriasDe(categorias).find(({ id }) => id === INGRESOS);
+  const { subtipos } = categoriasDe(categorias).find(({ id }) => id === INGRESOS) ?? { subtipos: [] };
   const conSalario = subtipos.some(({ id }) => id === SALARIO) ? subtipos : [{ id: SALARIO, nombre: 'Salario' }, ...subtipos];
   return conSalario.map((tipo) => (tipo.id === SALARIO
     ? { id: SALARIO, nombre: tipo.nombre, ...(quincena && { presupuesto: { monto: aCRC(quincena.monto, quincena.moneda, tasaRef) } }) }

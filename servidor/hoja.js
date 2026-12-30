@@ -62,7 +62,7 @@ const TABLAS = new Map(Object.entries({
     obligatorios: ['nombre', 'monto', 'moneda', 'dia', 'cadaMeses', 'proximo'],
     campos: {
       nombre: TEXTO, monto: MONTO, moneda: MONEDA, dia: DIA, cadaMeses: PLAZO, proximo: FECHA, quincenal: SI_NO, automatico: SI_NO,
-      destinoId: ID, cuentaId: ID, categoriaId: ID, subtipoId: ID, comercio: TEXTO,
+      destinoId: ID, cuentaId: ID, categoriaId: ID, subtipoId: ID, comercio: TEXTO, enColones: SI_NO,
     },
   },
   apartados: {
@@ -84,6 +84,10 @@ const TABLAS = new Map(Object.entries({
     campos: {
       quincena: OBJETO, feriados: OBJETO, tasaRef: NUMERO, palabras: OBJETO, reglasCategoria: OBJETO, noSonFijos: OBJETO, digitosAjenos: OBJETO,
     },
+  },
+  dolar: {
+    obligatorios: ['compra', 'venta'],
+    campos: { compra: NUMERO, venta: NUMERO },
   },
 }));
 

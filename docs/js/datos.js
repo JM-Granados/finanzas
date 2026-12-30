@@ -3,7 +3,7 @@ import { tasaDeFlex } from './movimientos.js';
 
 const DIRECCION = /^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec$/;
 const CLAVE = /^[0-9a-f]{64}$/;
-export const TABLAS = ['cuentas', 'movimientos', 'planes', 'deudas', 'fijos', 'apartados', 'categorias', 'config', 'correos'];
+export const TABLAS = ['cuentas', 'movimientos', 'planes', 'deudas', 'fijos', 'apartados', 'categorias', 'config', 'correos', 'dolar'];
 const FERIADOS = ['01-01', '04-11', '05-01', '07-25', '08-02', '08-15', '08-31', '09-15', '12-01', '12-25'];
 const ERRORES = {
   clave: 'La clave no es correcta.',
@@ -87,7 +87,7 @@ const enOrden = (a, b) => lugar(a) - lugar(b) || (a.moneda ?? '').localeCompare(
 
 export function completar(guardado) {
   const tasaRef = tasaDeFlex(guardado.movimientos) ?? guardado.config.tasaRef;
-  return { ...guardado, guardado, cuentas: guardado.cuentas.toSorted(enOrden), config: { feriados: FERIADOS, ...guardado.config, ...(tasaRef && { tasaRef }) } };
+  return { ...guardado, guardado, cuentas: guardado.cuentas.toSorted(enOrden), dolar: (guardado.dolar ?? []).toSorted((a, b) => a.id.localeCompare(b.id)), config: { feriados: FERIADOS, ...guardado.config, ...(tasaRef && { tasaRef }) } };
 }
 
 export async function guardarLocal(cambios, almacen = almacenLocal) {

@@ -1,6 +1,6 @@
 import { DEUDAS, gastosEn, ingresosEn } from '../analisis.js';
 import { quincenasPendientes } from '../cuadre.js';
-import { fijosPendientes, saltar, usarApartado } from '../deudas.js';
+import { comoLoCobran, fijosPendientes, saltar, usarApartado } from '../deudas.js';
 import { costoDe, entra, esAutomatico, gastoDevuelto, ladosEn } from '../movimientos.js';
 import { compromisosEsperados, INGRESOS } from '../presupuesto.js';
 import { proyectar } from '../proyeccion.js';
@@ -10,7 +10,7 @@ import {
   aceptarFijo, correoAtrasado, cuentasDeTraspaso, esSinpe, faltanPorRevisar, fijoSugerido, gastosParaDevolver, noEsFijo, nombreDeRegla,
 } from '../revision.js';
 import {
-  accion, campo, dinero, elDia, enlace, fecha, fichas, formulario, grupo, h, mesDe, momentoLocal, monedaElegida, monto, plegable, renglon, rueda, segmentos, selector, SIMBOLOS, total,
+  accion, campo, dinero, elDia, enAmbas, enlace, fecha, fichas, formulario, grupo, h, mesDe, momentoLocal, monedaElegida, monto, plegable, renglon, rueda, segmentos, selector, SIMBOLOS, total, ver,
 } from '../ui.js';
 
 const SIN_ICONO = ['tag', 'gris'];
@@ -112,13 +112,13 @@ export function filaDeDeudas(estado, periodo, hoy, { categorias }) {
   });
 }
 
-export function contraLimite({ id, limite }, cupo) {
+export function contraLimite({ id, limite }, cupo, tasa) {
   if (!limite) return { detalle: 'Ponle su límite para ver cuánto te queda', href: '#ajustes' };
   if (cupo === undefined) return { detalle: 'Escribe el tipo de cambio en Ajustes', href: '#ajustes' };
   const parte = 1 - cupo / limite.monto;
   return {
     href: `#tarjeta/${id}`, parte, color: cupo < 0 ? 'rojo' : parte >= 0.8 ? 'amarillo' : 'menta', clase: cupo < 0 ? 'mal' : '',
-    valor: dinero(Math.abs(cupo), limite.moneda), detalle: `${cupo < 0 ? 'Te pasaste del límite' : 'Disponibles'} de ${dinero(limite.monto, limite.moneda)}`,
+    ...enAmbas(Math.abs(cupo), limite.moneda, tasa), detalle: `${cupo < 0 ? 'Te pasaste del límite' : 'Disponibles'} de ${ver(limite.monto, limite.moneda, tasa)}`,
   };
 }
 
@@ -126,10 +126,18 @@ export const nombreDeTipo = (tipo) => POR_TIPO[tipo]?.[0] ?? tipo;
 
 export const signo = (m) => (entra(m) ? '+' : '');
 
+export function importe({ monto, moneda, montoCuenta, montoDestino, monedaDestino }) {
+  const enSuPar = montoCuenta || (monedaDestino && monedaDestino !== moneda && montoDestino);
+  if (!enSuPar) return enAmbas(monto, moneda);
+  const [colones, dolares] = moneda === 'USD' ? [enSuPar, monto] : [monto, enSuPar];
+  return enAmbas(colones, 'CRC', colones / dolares);
+}
+
 export function loQueMueve(m, cuenta) {
+  const { valor, otra } = importe(m);
   const lado = cuenta && ladosEn(cuenta, m)[0];
-  if (!lado) return { valor: `${signo(m)}${dinero(m.monto, m.moneda)}`, clase: entra(m) ? 'entra' : '' };
-  return { valor: `${lado.signo > 0 ? '+' : '−'}${dinero(lado.monto, lado.moneda)}`, clase: lado.signo > 0 ? 'entra' : '' };
+  const suma = lado ? lado.signo > 0 : entra(m);
+  return { valor: `${suma ? '+' : lado ? '−' : ''}${valor}`, otra, clase: suma ? 'entra' : '' };
 }
 
 const DE_SINPE = { gasto: 'SINPE enviado', ingreso: 'SINPE recibido' };
@@ -170,7 +178,7 @@ export function eleccionDeCategoria({ cuentas, categorias }, { categoriaId, subt
 
 export function eleccionDeGasto(estado, m, vacio, elegido = m.devuelveId) {
   const gastos = gastosParaDevolver(estado, m);
-  const opciones = gastos.map(({ m: gasto }) => [gasto.id, `${rotulo(estado, gasto).titulo} · ${dinero(gasto.monto, gasto.moneda)} · ${fecha(gasto.fecha)}`]);
+  const opciones = gastos.map(({ m: gasto }) => [gasto.id, `${rotulo(estado, gasto).titulo} · ${ver(gasto.monto, gasto.moneda)} · ${fecha(gasto.fecha)}`]);
   return {
     gastos,
     nodo: gastos.length ? grupo(campo('¿Cuál gasto te devuelven?', selector('devuelveId', [['', vacio], ...opciones], elegido), { alto: true }))
@@ -186,7 +194,7 @@ export function eleccionDeCuenta(estado, m, elegida) {
 
 function divisionDe({ tipo, monto, moneda, partes }) {
   const tuyo = partes.reduce((total, parte) => total + (parte.tipo === tipo ? parte.monto : 0), 0);
-  return `Dividido en ${partes.length}${tuyo < monto ? `, ${dinero(tuyo, moneda)} tuyos` : ''}`;
+  return `Dividido en ${partes.length}${tuyo < monto ? `, ${ver(tuyo, moneda)} tuyos` : ''}`;
 }
 
 export function rotulo(estado, m) {
@@ -251,14 +259,14 @@ export function filaDeMovimiento(estado, m, cuenta) {
 export const avisosDeQuincena = ({ estado, hoy, momento, guardar }) => quincenasPendientes(estado, hoy).map((dia) => grupo(
   renglon({
     icono: 'calendar-blank', color: 'menta', titulo: '¿Ya entró tu quincena?', detalle: `La del ${fecha(dia)}`,
-    valor: dinero(estado.config.quincena.monto, estado.config.quincena.moneda),
+    ...enAmbas(estado.config.quincena.monto, estado.config.quincena.moneda),
   }),
   accion('Sí, ya entró', () => guardar({ movimientos: [quincenaConfirmada(estado, dia, momento())] }), 'principal')));
 
 export function opcionesDeSaltar({ guardar }, original) {
   const { fijo, apartado } = saltar(original);
   return [
-    h('p', { class: 'nota' }, `¿Qué hacemos con esos ${dinero(fijo.monto, fijo.moneda)}?`),
+    h('p', { class: 'nota' }, `¿Qué hacemos con esos ${ver(fijo.monto, fijo.moneda)}?`),
     accion('Apartarlos para después', () => guardar({ fijos: [fijo], apartados: [apartado] })),
     accion('Pasarlos a ahorro', () => guardar({ fijos: [fijo], apartados: [usarApartado(apartado, 'ahorro')] })),
     accion('Dejarlos disponibles', () => guardar({ fijos: [fijo] })),
@@ -270,7 +278,7 @@ const contar = (cuantos, uno, varios) => cuantos > 0 && `${cuantos} ${cuantos ==
 const enMeses = (meses) => [contar(Math.floor(meses / 12), 'año', 'años'), contar(meses % 12, 'mes', 'meses')].filter(Boolean).join(' y ');
 
 function cuandoTermina({ saldo }, solo, con, { extra, moneda, terminaEn }) {
-  if (!con.meses) return { titulo: 'Lo pagas completo hoy', detalle: extra > saldo ? `Te bastan ${dinero(saldo, moneda)}` : undefined };
+  if (!con.meses) return { titulo: 'Lo pagas completo hoy', detalle: extra > saldo ? `Te bastan ${ver(saldo, moneda)}` : undefined };
   const mes = mesDe(terminaEn(con.meses));
   if (!solo) return { titulo: `Terminas en ${enMeses(con.meses)}`, detalle: `En ${mes}. Solo con la cuota no terminas.` };
   if (solo.meses === con.meses) return { titulo: 'Terminas en el mismo mes', detalle: `En ${mes}` };
@@ -288,8 +296,8 @@ export function efectoDeAbonar(prestamo, datos) {
   return [
     { icono: 'check-circle', color: 'menta', ...cuandoTermina(prestamo, solo, con, datos) },
     con.meses > 0 && solo?.meses > con.meses && { icono: 'calendar-blank', color: 'azul', titulo: 'Cuotas que te faltarían', detalle: `Sin abonar son ${solo.meses}`, valor: String(con.meses) },
-    con.meses > 0 && cada === 'una' && { icono: 'coins', color: 'amarillo', titulo: 'Quedarías debiendo', valor: dinero(prestamo.saldo - extra, moneda) },
-    ahorro > 0 && { icono: 'piggy-bank', color: 'verde', titulo: 'Ahorras en intereses', detalle: 'Estimado', valor: dinero(ahorro, moneda) },
+    con.meses > 0 && cada === 'una' && { icono: 'coins', color: 'amarillo', titulo: 'Quedarías debiendo', ...enAmbas(prestamo.saldo - extra, moneda) },
+    ahorro > 0 && { icono: 'piggy-bank', color: 'verde', titulo: 'Ahorras en intereses', detalle: 'Estimado', ...enAmbas(ahorro, moneda) },
   ].filter(Boolean);
 }
 
@@ -307,13 +315,18 @@ export function simulador(prestamo, moneda, terminaEn, nota) {
 }
 
 const cambioDePrecio = ({ monto, moneda }, posible) => posible && posible.monto !== monto
-  && `${posible.monto > monto ? 'subió' : 'bajó'} ${dinero(Math.abs(posible.monto - monto), moneda)}`;
+  && `${posible.monto > monto ? 'subió' : 'bajó'} ${ver(Math.abs(posible.monto - monto), moneda)}`;
+
+export function importeDeFijo({ dolar }, fijo) {
+  const { monto, moneda, tasa } = comoLoCobran(fijo, dolar, fijo.proximo);
+  return enAmbas(monto, moneda, tasa);
+}
 
 export const avisosDeFijos = (ctx) => fijosPendientes(ctx.estado.fijos, ctx.estado.movimientos, ctx.hoy).map(({ fijo, posible }) => grupo(
   renglon({
     icono: 'calendar-blank', color: 'azul', titulo: `¿Ya pagaste ${fijo.nombre}?`,
     detalle: [fijo.proximo === ctx.hoy ? 'Vence hoy' : `${fijo.proximo < ctx.hoy ? 'Vencía' : 'Vence'} el ${fecha(fijo.proximo)}`, cambioDePrecio(fijo, posible)].filter(Boolean).join(' · '),
-    valor: dinero(fijo.monto, fijo.moneda),
+    ...importeDeFijo(ctx.estado, fijo),
   }),
   posible && filaDeMovimiento(ctx.estado, posible),
   posible
@@ -326,7 +339,7 @@ export const avisosDeFijos = (ctx) => fijosPendientes(ctx.estado.fijos, ctx.esta
 export function preguntaDeFijo({ m, previo }, hoy) {
   const dia = (cobro) => elDia(cobro.fecha.slice(0, 10), hoy);
   return {
-    icono: 'calendar-blank', color: 'azul', titulo: `¿Es fijo ${nombreDeRegla(m)}?`, valor: dinero(m.monto, m.moneda),
+    icono: 'calendar-blank', color: 'azul', titulo: `¿Es fijo ${nombreDeRegla(m)}?`, ...enAmbas(m.monto, m.moneda),
     detalle: m.automatico ? `Se cobró solo ${dia(m)}` : `Te cobró ${dia(previo)} y ${dia(m)}`,
   };
 }

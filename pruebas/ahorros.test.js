@@ -268,7 +268,7 @@ test('la hoja acepta el ahorro, el aporte y la regla', () => {
 test('el resumen para tu IA dice los ahorros aparte', () => {
   const texto = resumenTexto(hacer({ cuentas: [bac, { ...multi, meta: { monto: 15000000 } }], fijos: [aporte(), spotify()] }), HOY);
   assert.match(texto, /Ahorros\n- Multimoney: ₡100\.000,00 de una meta de ₡150\.000,00/);
-  assert.match(texto, /Pagos fijos\n- Traspaso a Multimoney: ₡20\.000,00 el 2026-12-31, cada quincena\n- Spotify: ₡3\.500,00 el 2027-01-05, cada mes/);
+  assert.match(texto, /Pagos fijos\n- Traspaso a Multimoney: ₡20\.000,00 el 2026-12-31, cada quincena\n- Spotify: ₡3\.500,00 el 2027-01-05, cada mes, sin categoría/);
   assert.match(texto, /En el banco: ₡500\.000,00/);
 });
 

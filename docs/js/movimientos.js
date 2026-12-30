@@ -30,7 +30,7 @@ export function gastoDevuelto(movimientos, { tipo, devuelveId }) {
 }
 
 export function costoDe(cuentas, m) {
-  if (m.montoCuenta) return { monto: m.montoCuenta, moneda: cuentas.find(({ id }) => id === m.cuentaId).moneda };
+  if (m.montoCuenta) return { monto: m.montoCuenta, moneda: cuentas.find(({ id }) => id === m.cuentaId).moneda ?? 'CRC' };
   return { monto: m.monto, moneda: m.moneda };
 }
 
@@ -44,7 +44,7 @@ export function tasaDeFlex(movimientos) {
 }
 
 export function ladosEn(cuenta, m) {
-  const cobrado = m.montoCuenta ? { monto: m.montoCuenta, moneda: cuenta.moneda } : { monto: m.monto, moneda: m.moneda };
+  const cobrado = m.montoCuenta ? { monto: m.montoCuenta, moneda: cuenta.moneda ?? 'CRC' } : { monto: m.monto, moneda: m.moneda };
   return [
     m.cuentaId === cuenta.id && { signo: SIGNO[m.tipo], ...cobrado },
     m.tipo === 'traslado' && m.destinoId === cuenta.id && { signo: 1, monto: m.montoDestino || m.monto, moneda: m.monedaDestino || m.moneda },

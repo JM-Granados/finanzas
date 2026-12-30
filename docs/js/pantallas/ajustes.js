@@ -1,8 +1,9 @@
 import { activarAvisos } from '../avisos.js';
 import { guardarConexion, leerConexion, llamar, validarConexion } from '../datos.js';
 import { aCopia, cambiosDeCopia, deCopia, entregar, paraVaciar, resumenTexto } from '../exportar.js';
+import { tasaDel } from '../dinero.js';
 import { tasaDeFlex } from '../movimientos.js';
-import { cuentaDesde, cuentaEnUso, deudaInicialDe, leerMonto, planDesde, porQueNoCierra, reglasDe, reglasIniciales } from '../registro.js';
+import { corregirPlan, cuentaDesde, cuentaEnUso, deudaInicialDe, dolarDesde, leerMonto, planDesde, porQueNoCierra, reglasDe, reglasIniciales } from '../registro.js';
 import { accion, cabeceraHoja, campo, comoTexto, dinero, elDia, entrada, fecha, formulario, grupo, h, MONEDAS, monto, plegable, renglon, selector, subtitulo } from '../ui.js';
 
 const CLASES = { debito: 'Cuenta de débito', credito: 'Tarjeta de crédito', efectivo: 'Efectivo' };
@@ -34,10 +35,17 @@ export function ajustes(ctx) {
         detalle: `${p.plazo} cuotas, ${p.cuotasPagadas} pagadas antes de usar la app`,
       }, estado.movimientos.some(({ planId }) => planId === p.id)
         ? h('p', { class: 'nota' }, 'Tiene movimientos anotados: cámbiala desde Movimientos.')
-        : accion('Eliminar', async () => {
+        : [formulario('Guardar', async (datos) => {
+          await guardar(corregirPlan(p, datos));
+          pintar();
+        }, grupo(
+          campo('Total de la compra', monto('total', { value: comoTexto(p.total), required: true })),
+          campo('Moneda', selector('moneda', MONEDAS, p.moneda))),
+        h('p', { class: 'nota' }, 'Si la compra fue en dólares, escribe el total en dólares: cada cuota se pasa a colones con el dólar del BAC del día del corte.')),
+        accion('Eliminar', async () => {
           await guardar({ planes: [{ ...p, borrado: true }] });
           pintar();
-        }, 'peligro'))),
+        }, 'peligro')])),
     tarjetas.length > 0 && plegable(agregar('Agregar compra a cuotas'), formulario('Agregar', async (datos) => {
       await guardar({ planes: [planDesde(datos, tarjetas.find(({ id }) => id === datos.cuentaId), hoy)] });
       pintar();
@@ -69,6 +77,7 @@ export function ajustes(ctx) {
       ? renglon({ icono: 'currency-dollar', color: 'verde', titulo: 'Dólar', detalle: 'De tu último cambio en Flex', valor: dinero(Math.round(config.tasaRef * 100)) })
       : campo('Dólar en colones', monto('tasa', { value: config.tasaRef && comoTexto(Math.round(config.tasaRef * 100)), placeholder: '0' }), { icono: 'currency-dollar', color: 'verde' }),
     campo('Feriados sin pago (mes-día)', h('textarea', { name: 'feriados', rows: 3, value: config.feriados.join(' ') }), { alto: true }))),
+    grupo(dolarDelBAC(ctx)),
     subtitulo('Categorías y presupuesto'),
     grupo(
       renglon({ icono: 'tag', color: 'morado', titulo: 'Categorías', detalle: 'Lo que esperas que entre y salga, por quincena o mes', href: '#categorias' }),
@@ -101,6 +110,21 @@ export function ajustes(ctx) {
         h('p', { class: 'nota' }, 'Se borra aquí y en tu hoja. La conexión y los avisos se quedan. Guarda antes una copia, por si te arrepientes.'),
         guardarCopia(), vaciar(ctx))),
   ];
+}
+
+function dolarDelBAC({ estado, hoy, guardar, pintar }) {
+  const ultimo = tasaDel(estado.dolar, hoy);
+  const enColones = (precio) => dinero(Math.round(precio * 100));
+  return plegable({
+    icono: 'currency-dollar', color: 'azul', titulo: 'Dólar del BAC',
+    detalle: ultimo ? `Compra ${enColones(ultimo.compra)} · venta ${enColones(ultimo.venta)} · ${elDia(ultimo.id, hoy)}` : 'Todavía no ha llegado',
+  }, formulario('Guardar', async (datos) => {
+    await guardar(dolarDesde(datos, hoy));
+    pintar();
+  }, grupo(
+    campo('Compra', monto('compra', { value: ultimo && comoTexto(Math.round(ultimo.compra * 100)), required: true, placeholder: '0' })),
+    campo('Venta', monto('venta', { value: ultimo && comoTexto(Math.round(ultimo.venta * 100)), required: true, placeholder: '0' }))),
+  h('p', { class: 'nota' }, 'Llega solo cada mañana desde el Banco Central. La compra se usa en tus cuotas en dólares y en tu cupo; la venta, en lo que el BAC te cobra en colones. Escríbelo aquí solo si no ha llegado.')));
 }
 
 const CUANDO_AVISO = 'Al guardar una compra, cerca de un tope y de noche si hay algo por atender';

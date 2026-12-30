@@ -28,9 +28,9 @@ const diasHasta = (hoy, dia) => (Date.parse(dia) - Date.parse(hoy)) / 86400000;
 const cuando = (dias) => CUANDO[dias] ?? (dias > 0 ? `vence en ${dias} días` : `venció hace ${-dias} días`);
 
 function asuntosConFecha(estado, hoy) {
-  const { cuentas, movimientos, planes, deudas, fijos, config } = estado;
+  const { cuentas, movimientos, planes, deudas, fijos, dolar, config } = estado;
   const tarjetas = cuentas.filter(({ clase }) => clase === 'credito').flatMap((cuenta) => resumenTarjeta({
-    cuenta, movimientos, planes, hoy, tasa: config.tasaRef,
+    cuenta, movimientos, planes, hoy, tasa: config.tasaRef, dolar,
   }).cortes.filter(({ pendiente }) => pendiente.CRC > 0 || pendiente.USD > 0)
     .map(({ vence }) => ({ nombre: `Pago de ${cuenta.nombre}`, vence })));
   const cuotas = deudas.filter(({ clase }) => clase !== 'preste').flatMap((deuda) => verDeuda(deuda, movimientos, hoy, sumarDias(hoy, ANTES))

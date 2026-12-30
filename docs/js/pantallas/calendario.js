@@ -1,7 +1,6 @@
 import { calendario as todoLoQueViene } from '../calendario.js';
-import { cabeceraHoja, cifra, elDia, fecha, grupo, h, renglon, subtitulo, total } from '../ui.js';
+import { cabeceraHoja, cifra, elDia, enLaOtra, fecha, grupo, h, renglon, subtitulo, sumaEnAmbas, total, ver } from '../ui.js';
 import { nombreDePeriodo } from './comunes.js';
-import { montos } from './tarjeta.js';
 
 const CLASES = {
   quincena: { icono: 'arrow-down-left', color: 'menta', titulo: 'Quincena' },
@@ -14,13 +13,14 @@ const CLASES = {
 
 const cuando = (dia, hoy) => (dia < hoy ? `Venció ${elDia(dia, hoy)}` : dia === hoy ? 'Hoy' : fecha(dia));
 
-export function loQueViene({ fecha: dia, clase: cual, nombre, cuentaId, montos: suyos, monto, queda }, hoy) {
+export function loQueViene({ fecha: dia, clase: cual, nombre, cuentaId, montos: suyos, monto, queda, tasa }, hoy) {
   const { antes, ...datos } = CLASES[cual];
+  const importe = tasa ? { valor: ver(suyos.CRC, 'CRC', tasa), otra: enLaOtra(suyos.CRC, 'CRC', tasa) } : suyos && sumaEnAmbas(suyos);
   const quedaria = queda < 0 ? `faltan ${total(-queda)}` : `quedan ${total(queda ?? 0)}`;
   return {
     ...datos, ...(cual === 'tarjeta' && { href: `#tarjeta/${cuentaId}` }), titulo: datos.titulo ?? `${antes}${nombre}`,
     detalle: `${cuando(dia, hoy)} · ${queda === undefined ? 'pásalo a tu cuenta' : quedaria}`,
-    valor: suyos && `${monto > 0 ? '+' : ''}${montos(suyos)}`, clase: monto > 0 ? 'entra' : queda < 0 ? 'mal' : '',
+    ...(importe && { valor: `${monto > 0 ? '+' : ''}${importe.valor}`, otra: importe.otra }), clase: monto > 0 ? 'entra' : queda < 0 ? 'mal' : '',
   };
 }
 

@@ -1,4 +1,4 @@
-import { aCRC } from './dinero.js';
+import { aCRC, tasaDel } from './dinero.js';
 import { sumarDias, sumarMeses } from './fechas.js';
 import { resumenTarjeta } from './tarjeta.js';
 
@@ -77,10 +77,10 @@ export function verDeuda(deuda, movimientos, hoy, hasta = hoy) {
   return { saldo, intereses, cuotas };
 }
 
-export function totales({ cuentas, movimientos, planes, deudas, config: { tasaRef: tasa } }, hoy) {
+export function totales({ cuentas, movimientos, planes, deudas, dolar, config: { tasaRef: tasa } }, hoy) {
   const enColones = ({ monto, moneda }) => aCRC(monto, moneda, tasa);
   const tarjetas = cuentas.filter(({ clase }) => clase === 'credito')
-    .flatMap((tarjeta) => resumenTarjeta({ cuenta: tarjeta, movimientos, planes, hoy, tasa }).cortes);
+    .flatMap((tarjeta) => resumenTarjeta({ cuenta: tarjeta, movimientos, planes, hoy, tasa, dolar }).cortes);
   const de = (...clases) => sumar(deudas.filter(({ clase }) => clases.includes(clase)),
     (deuda) => enColones({ monto: Math.max(0, verDeuda(deuda, movimientos, hoy).saldo), moneda: deuda.moneda }));
   const sinNombre = (...tipos) => sumar(movimientos.filter((m) => tipos.includes(m.tipo) && !m.deudaId && cuenta(m)), (m) => EFECTO[m.tipo] * enColones(m));
@@ -106,14 +106,19 @@ export function cadaCuanto({ quincenal, cadaMeses }) {
 
 export const siguePagandose = ({ proximo, destinoId }, cuentas = []) => !(proximo >= cuentas.find(({ id }) => id === destinoId)?.vence);
 
-export function pagosPorVencer({ cuentas = [], deudas = [], fijos = [], movimientos }, hoy, hasta) {
+export function comoLoCobran({ monto, moneda, enColones }, dolar, dia) {
+  const tasa = enColones && moneda === 'USD' ? tasaDel(dolar, dia)?.venta : undefined;
+  return tasa ? { monto: aCRC(monto, moneda, tasa), moneda: 'CRC', tasa } : { monto, moneda };
+}
+
+export function pagosPorVencer({ cuentas = [], deudas = [], fijos = [], movimientos, dolar }, hoy, hasta) {
   const cuotas = deudas.filter(({ clase }) => clase !== 'preste')
     .flatMap((deuda) => verDeuda(deuda, movimientos, hoy, hasta).cuotas.map((cuota) => ({ ...cuota, moneda: deuda.moneda, clase: 'cuota', nombre: deuda.persona })));
   const deFijos = fijos.flatMap((fijo) => {
-    const { monto, moneda, nombre, destinoId } = fijo;
+    const { nombre, destinoId } = fijo;
     const pagos = [];
     for (let cada = fijo; cada.proximo <= hasta && siguePagandose(cada, cuentas); cada = avanzar(cada)) {
-      pagos.push({ vence: cada.proximo, monto, moneda, clase: destinoId ? 'aporte' : 'fijo', nombre });
+      pagos.push({ vence: cada.proximo, ...comoLoCobran(fijo, dolar, cada.proximo), clase: destinoId ? 'aporte' : 'fijo', nombre });
     }
     return pagos;
   });

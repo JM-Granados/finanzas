@@ -38,21 +38,22 @@ export function gastosEn({ cuentas, movimientos = [], config: { tasaRef: tasa } 
 }
 
 export function gastosDe(estado, desde, hasta) {
-  const { cuentas, movimientos, planes, config: { tasaRef: tasa } } = estado;
+  const { cuentas, movimientos, planes, dolar, config: { tasaRef: tasa } } = estado;
   const enFecha = ({ fecha }) => fecha >= desde && fecha <= hasta;
   const gastos = gastosEn(estado, movimientos.filter(({ planId }) => !planId)).map((gasto) => ({ ...gasto, fecha: dia(gasto.m.fecha) }));
   const cuotas = cuentas.filter(({ clase }) => clase === 'credito')
-    .flatMap((tarjeta) => historialDeCuotas({ cuenta: tarjeta, movimientos, planes, hoy: hasta }))
-    .flatMap(({ plan, numero, hechos }) => hechos.filter(enFecha)
-      .map(({ fecha, monto }) => ({ plan, numero, fecha, monto: aCRC(monto, plan.moneda, tasa), categoriaId: DEUDAS, subtipoId: plan.id })));
+    .flatMap((tarjeta) => historialDeCuotas({ cuenta: tarjeta, movimientos, planes, hoy: hasta, dolar }))
+    .flatMap(({ plan, numero, moneda, tasa: cobrada, hechos }) => hechos.filter(enFecha)
+      .map(({ fecha, monto }) => ({ plan, numero, fecha, monto: aCRC(monto, moneda, tasa), tasa: moneda === 'USD' ? tasa : cobrada, categoriaId: DEUDAS, subtipoId: plan.id })));
   return [...gastos.filter(enFecha), ...cuotas].sort((a, b) => a.fecha.localeCompare(b.fecha));
 }
 
 const agrupar = (lista, campo) => [...Map.groupBy(lista, (gasto) => gasto[campo])]
   .map(([id, gastos]) => ({ id, monto: sumar(gastos), gastos })).sort((a, b) => b.monto - a.monto);
 
-export function porCategoria(estado, desde, hasta) {
-  const gastos = gastosDe(estado, desde, hasta);
+export const porCategoria = (estado, desde, hasta) => enCategorias(gastosDe(estado, desde, hasta));
+
+export function enCategorias(gastos) {
   return {
     total: sumar(gastos),
     categorias: agrupar(gastos, 'categoriaId').map(({ id, monto, gastos: suyos }) => ({

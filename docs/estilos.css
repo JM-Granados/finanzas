@@ -83,8 +83,9 @@ svg { display: block; width: 22px; height: 22px; fill: currentColor; }
 .entra, .aviso.bien { color: var(--menta); }
 
 header { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 56px; margin-bottom: 4px; }
-h1 { font-size: 1.95rem; letter-spacing: -.022em; }
+h1 { font-size: min(1.95rem, 7.4vw); letter-spacing: -.022em; }
 .hoja { display: grid; grid-template-columns: 44px 1fr 44px; }
+.hoja:has([role=group]) { grid-template-columns: 44px 1fr 96px; }
 .hoja h1 { font-size: 1.05rem; letter-spacing: -.01em; text-align: center; }
 h2 { display: flex; align-items: baseline; justify-content: space-between; gap: 0 12px; flex-wrap: wrap; margin: 26px 0 10px; font-size: 1.2rem; letter-spacing: -.015em; }
 h2 > :is(a, span) { color: var(--suave); font-size: .9rem; font-weight: 500; letter-spacing: 0; white-space: nowrap; }
@@ -222,7 +223,8 @@ button:disabled { opacity: .5; }
 .sello svg { width: 16px; height: 16px; }
 
 .fichero { display: flex; flex-wrap: wrap; gap: 12px; }
-.tarjeta { flex: 1 1 130px; padding: 14px 16px; }
+.tarjeta { position: relative; flex: 1 1 130px; padding: 14px 16px; }
+.tarjeta .flecha { position: absolute; top: 24px; right: 14px; }
 .tarjeta .insignia { width: 34px; height: 34px; margin-bottom: 9px; }
 .tarjeta .insignia svg { width: 19px; height: 19px; }
 .tarjeta :is(small, strong) { display: block; }
@@ -232,7 +234,7 @@ button:disabled { opacity: .5; }
 .mes svg { width: 18px; height: 18px; }
 .mes strong { display: grid; justify-items: center; }
 .mes > strong:only-child { margin: 8px auto 0; }
-:is(.elecciones, :has(> .segmentos)) + .mes { margin-top: 12px; }
+:has(> .segmentos) + .mes { margin-top: 12px; }
 .gastado { display: grid; justify-items: center; gap: 2px; margin: 10px 0 20px; text-align: center; container-type: inline-size; }
 .con-barra { flex-wrap: wrap; row-gap: 7px; padding-block: 11px 13px; }
 .carril { flex: none; width: 100%; padding-left: 52px; }
@@ -269,10 +271,8 @@ section[id] { scroll-margin-top: calc(env(safe-area-inset-top) + 8px); }
 .segmentos span { display: grid; place-items: center; text-align: center; min-height: 44px; border-radius: 22px; color: var(--suave); font-size: .88rem; font-weight: 600; transition: background-color 140ms var(--salida); }
 .segmentos input:checked + span { background: rgb(255 255 255 / .17); color: var(--texto); }
 .monedas { width: 128px; margin: 0 auto 22px; }
-:is(header, .elecciones) .monedas { width: 96px; margin: 0; }
+header .monedas { width: 96px; margin: 0; }
 header > [role=group] { margin-left: auto; }
-.elecciones { display: flex; gap: 10px; }
-.elecciones > :first-child { flex: 1; }
 
 .gigante {
   height: 76px;

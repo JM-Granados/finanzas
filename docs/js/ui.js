@@ -32,7 +32,28 @@ export const monedaElegida = () => elegida;
 
 export const enLaElegida = (colones) => convertir(colones, 'CRC', elegida, cambio);
 
-export const total = (colones, moneda = elegida) => dinero(convertir(colones, 'CRC', moneda, cambio), moneda);
+export const total = (colones) => dinero(enLaElegida(colones), elegida);
+
+export const ver = (monto, moneda, tasa = cambio) => (moneda === elegida || !(tasa > 0) ? dinero(monto, moneda) : dinero(convertir(monto, moneda, elegida, tasa), elegida));
+
+export function enLaOtra(monto, moneda, tasa) {
+  const otra = elegida === 'CRC' ? 'USD' : 'CRC';
+  if (tasa > 0) return dinero(convertir(monto, moneda, otra, tasa), otra);
+  return moneda !== elegida && cambio > 0 && dinero(monto, moneda);
+}
+
+export const enAmbas = (monto, moneda, tasa) => ({ valor: ver(monto, moneda, tasa), otra: enLaOtra(monto, moneda, tasa) });
+
+export const montos = (valores) => MONEDAS.filter(([moneda]) => valores[moneda]).map(([moneda]) => dinero(valores[moneda], moneda)).join(' + ') || dinero(0);
+
+const enOtraMoneda = (valores) => MONEDAS.some(([moneda]) => moneda !== elegida && valores[moneda]);
+
+export const verMontos = (valores) => (enOtraMoneda(valores) && !(cambio > 0) ? montos(valores)
+  : dinero(MONEDAS.reduce((suma, [moneda]) => suma + (valores[moneda] ? convertir(valores[moneda], moneda, elegida, cambio) : 0), 0), elegida));
+
+export const enLasDos = (valores) => enOtraMoneda(valores) && cambio > 0 && montos(valores);
+
+export const sumaEnAmbas = (valores) => ({ valor: verMontos(valores), otra: enLasDos(valores) });
 
 export const comoTexto = (centimos) => (centimos === undefined ? '' : dinero(centimos).slice(1));
 
@@ -60,9 +81,9 @@ export const elDia = (dia, hoy) => (dia === hoy || dia === sumarDias(hoy, -1) ? 
 
 export const insignia = (nombre, color = 'gris') => h('span', { class: `insignia ${color}` }, icono(nombre));
 
-const contenidoDe = ({ icono: nombre, color, titulo, detalle, valor, clase = '' }) => [
+const contenidoDe = ({ icono: nombre, color, titulo, detalle, otra, valor, clase = '' }) => [
   nombre && insignia(nombre, color),
-  h('span', { class: 'texto' }, h('span', { class: 'titulo' }, titulo), detalle && h('small', null, detalle)),
+  h('span', { class: 'texto' }, h('span', { class: 'titulo' }, titulo), (otra || detalle) && h('small', null, [otra, detalle].filter(Boolean).join(' · '))),
   valor && h('strong', { class: clase }, valor),
 ];
 
@@ -72,8 +93,8 @@ export const plegable = (datos, ...hijos) => h('details', null,
   h('summary', { class: `renglon ${datos.nuevo ? 'nuevo-renglon' : ''}` }, contenidoDe(datos), h('span', { class: 'flecha' }, icono('caret-right'))),
   h('div', { class: 'dentro' }, hijos));
 
-export const ficha = (nombre, color, texto, valor, clase = '') => h('div', { class: 'tarjeta' },
-  insignia(nombre, color), h('small', null, texto), h('strong', { class: clase }, valor));
+export const ficha = (nombre, color, texto, valor, clase = '', href = undefined) => h(href ? 'a' : 'div', { class: 'tarjeta', href },
+  insignia(nombre, color), href && h('span', { class: 'flecha' }, icono('caret-right')), h('small', null, texto), h('strong', { class: clase }, valor));
 
 export const enlace = (texto, href, clase = 'secundario') => h('a', { class: `boton ${clase}`, href }, texto);
 

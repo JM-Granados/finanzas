@@ -15,7 +15,7 @@ const ver = (movimientos, planes = [], extra = {}) => resumenTarjeta({
 });
 const corteDic = (resumen) => resumen.cortes.find(({ corte }) => corte === '2026-12-28');
 
-const sinDetalle = (planes) => planes.map(({ cuotas, ...plan }) => plan);
+const sinDetalle = (planes) => planes.map(({ cuotas, moneda, ...plan }) => plan);
 const planCRC = { ...plan, total: 30000000, moneda: 'CRC' };
 const compraYCuota = [compra(8000000)];
 

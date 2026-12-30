@@ -182,8 +182,8 @@ test('la hoja acepta un objetivo de punta a punta', () => {
 
 test('el resumen para tu IA dice cuándo vence y no lista cuotas vencidas', () => {
   const texto = resumenTexto(hacer(), HOY);
-  assert.match(texto, /- Viaje: \$30,00, vence el 2027-03-15/);
-  assert.match(texto, /- Traspaso a Viaje: \$10,00 el 2027-01-15, cada mes/);
+  assert.match(texto, /- Viaje: \$30,00 \(₡[\d.,]+\), vence el 2027-03-15/);
+  assert.match(texto, /- Traspaso a Viaje: \$10,00 \(₡[\d.,]+\) el 2027-01-15, cada mes/);
   assert.doesNotMatch(resumenTexto(automaticos(hacer(), '2027-04-01').estado, '2027-04-01'), /Traspaso a Viaje/);
 });
 

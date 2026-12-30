@@ -8,6 +8,8 @@ import { analisis } from './pantallas/analisis.js';
 import { calendario } from './pantallas/calendario.js';
 import { categoria, categorias } from './pantallas/categorias.js';
 import { cierre } from './pantallas/cierre.js';
+import { comprometido } from './pantallas/comprometido.js';
+import { selectorDeMoneda } from './pantallas/comunes.js';
 import { cuadre } from './pantallas/cuadre.js';
 import { deudas } from './pantallas/deudas.js';
 import { dividir } from './pantallas/dividir.js';
@@ -26,8 +28,9 @@ let estado;
 let tocado = false;
 let anterior;
 
-const PESTANA = { tarjeta: 'deudas', analisis: 'inicio', ahorros: 'inicio', cierre: 'inicio', calendario: 'inicio' };
+const PESTANA = { tarjeta: 'deudas', analisis: 'inicio', ahorros: 'inicio', cierre: 'inicio', calendario: 'inicio', comprometido: 'inicio' };
 const HOJAS = ['nuevo', 'editar', 'pagar', 'prestamo', 'fijo', 'categoria', 'dividir', 'regla', 'ahorro', 'objetivo'];
+const EN_SU_MONEDA = [...HOJAS, 'ajustes', 'cuadre', 'reglas'];
 
 function entrar() {
   const quieto = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -44,6 +47,7 @@ const PANTALLAS = {
   ajustes,
   analisis,
   calendario,
+  comprometido,
   cierre,
   categorias,
   categoria,
@@ -100,6 +104,8 @@ function pintar() {
     nodos = [cabecera('Algo no cuadra'), h('p', { class: 'aviso' }, error.message), h('a', { class: 'boton', href: '#ajustes' }, 'Ir a Ajustes')];
   }
   contenido.replaceChildren(...nodos.flat(Infinity).filter(Boolean));
+  const monedas = !EN_SU_MONEDA.includes(nombre) && selectorDeMoneda(contexto());
+  if (monedas) contenido.querySelector('h1').after(monedas);
   const esHoja = HOJAS.includes(nombre);
   document.querySelector('.barra').hidden = esHoja;
   if (cambiaDePantalla && esHoja) entrar();

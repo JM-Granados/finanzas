@@ -5,9 +5,9 @@ import { elegirPeriodo } from '../periodos.js';
 import { compromisosEsperados, presupuestos } from '../presupuesto.js';
 import { patrimonioEnElTiempo } from '../patrimonio.js';
 import { categoriasDe } from '../registro.js';
-import { cabeceraHoja, cifra, dinero, enLaElegida, enlace, fecha, grupo, h, monedaElegida, plegable, renglon, subtitulo, total } from '../ui.js';
+import { cabeceraHoja, cifra, dinero, enLaElegida, enLaOtra, enlace, fecha, grupo, h, monedaElegida, plegable, renglon, subtitulo, total } from '../ui.js';
 import { filasDeCuotas } from './categorias.js';
-import { conBarra, contraTope, filaDeDeudas, iconoDeCategoria, modoDePeriodo, nombreDePeriodo, rotulo, selectorDeMoneda, selectorDePeriodo, tituloDePeriodo } from './comunes.js';
+import { conBarra, contraTope, filaDeDeudas, iconoDeCategoria, importe, modoDePeriodo, nombreDePeriodo, rotulo, selectorDePeriodo, tituloDePeriodo } from './comunes.js';
 
 const ANCHO = 320;
 const ALTO = 172;
@@ -44,7 +44,7 @@ export function analisis(ctx, pedido, categoriaId, subtipoId) {
 
   return [
     cabeceraHoja('Análisis', volver, { icono: 'caret-left', texto: 'Volver' }),
-    h('div', { class: 'elecciones' }, selectorDePeriodo(() => (pedido ? location.replace('#analisis') : pintar())), selectorDeMoneda(ctx)),
+    selectorDePeriodo(() => (pedido ? location.replace('#analisis') : pintar())),
     h('div', { class: 'mes' },
       irA(previo, 'caret-left', `${modo === 'mes' ? 'Mes' : 'Quincena'} anterior`),
       tituloDePeriodo(modo, periodo),
@@ -140,6 +140,8 @@ function filaDeCategoria(estado, periodoId, { id, monto, tipos }, { total: gasta
   return fila;
 }
 
+export const cuantoFue = ({ m, monto, devuelto, tasa }) => ({ valor: total(monto), otra: m && !devuelto ? importe(m).otra : enLaOtra(monto, 'CRC', tasa) });
+
 function detalle({ estado, hoy, volver }, { modo, periodo, hasta }, categoriaId, subtipoId) {
   const es = (pedido, id) => pedido === undefined || pedido === (id ?? '-');
   const suyos = gastosDe(estado, periodo.desde, hasta).filter((gasto) => es(categoriaId, gasto.categoriaId) && es(subtipoId, gasto.subtipoId)).reverse();
@@ -157,10 +159,10 @@ function detalle({ estado, hoy, volver }, { modo, periodo, hasta }, categoriaId,
     topes && suyos.length > 0 && subtitulo('Movimientos'),
     porPagar.length > 0 && suyos.length > 0 && subtitulo('Ya pagaste'),
     suyos.length > 0
-      ? grupo(suyos.map(({ m, plan, numero, fecha: dia, monto, devuelto }) => renglon({
+      ? grupo(suyos.map(({ m, plan, numero, fecha: dia, devuelto, ...gasto }) => renglon({
         ...(m ? { ...rotulo(estado, m), href: `#editar/${m.id}` } : { icono: 'coins', color: 'amarillo', titulo: nombreDeDeuda(estado, plan.id), href: `#tarjeta/${plan.cuentaId}` }),
         detalle: [fecha(dia), plan && `cuota ${numero} de ${plan.plazo}`, m?.fijoId && 'pago fijo', devuelto && `te devolvieron ${total(devuelto)}`, m?.estado === 'por_revisar' && 'por revisar'].filter(Boolean).join(' · '),
-        valor: total(monto),
+        ...cuantoFue({ m, devuelto, ...gasto }),
       })))
       : !porPagar.length && h('p', { class: 'nota' }, 'No hay gastos aquí.'),
     categoriaDe(estado, categoriaId) && enlace('Cambiar categoría y topes', `#categoria/${categoriaId}`),

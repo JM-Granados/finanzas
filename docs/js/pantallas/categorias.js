@@ -3,7 +3,7 @@ import { elegirPeriodo } from '../periodos.js';
 import { compromisosEsperados, gastosEsperados, INGRESOS, ingresosEsperados, SALARIO, tiposDeIngreso, topeDe } from '../presupuesto.js';
 import { borrarCategoria, categoriaDesde, categoriasDe, comerciosDe, guardarCategoria, guardarComercios, leerMonto, seUsaAlLeerCorreos, usosDeCategoria } from '../registro.js';
 import {
-  accion, cabeceraHoja, campo, comoTexto, dinero, enlace, entrada, fecha, formulario, grupo, h, insignia, monto, muestrario, plegable, renglon, selector, subtitulo,
+  accion, cabeceraHoja, campo, comoTexto, dinero, enAmbas, enlace, entrada, fecha, formulario, grupo, h, insignia, monto, muestrario, plegable, renglon, selector, subtitulo, total, ver,
 } from '../ui.js';
 import { faltaElDolar, iconoDeCategoria, modoDePeriodo, porDias, rangoDe, selectorDePeriodo, tituloDePeriodo } from './comunes.js';
 
@@ -22,23 +22,23 @@ const suma = (presupuestos, { quincenas }) => presupuestos.reduce((total, presup
 const conMayuscula = (texto) => `${texto[0].toUpperCase()}${texto.slice(1)}`;
 
 export function avance(verbo, { hecho, tope, porPagar = 0, vacio }) {
-  const lleva = (hecho || !porPagar) && `${verbo} ${dinero(hecho)}`;
-  if (tope) return conMayuscula([lleva, porPagar > 0 && `falta pagar ${dinero(porPagar)}`].filter(Boolean).join(' · '));
+  const lleva = (hecho || !porPagar) && `${verbo} ${total(hecho)}`;
+  if (tope) return conMayuscula([lleva, porPagar > 0 && `falta pagar ${total(porPagar)}`].filter(Boolean).join(' · '));
   const falta = tope === 0 ? 'Va en la otra quincena' : vacio;
   return hecho ? `${lleva} · ${falta.toLowerCase()}` : falta;
 }
 
-export function cuandoToca({ numero, plazo, moneda, vence, pagado, falta, completas, enPeriodo }, modo, hoy, hecha = numero ? 'ya la pagaste' : 'ya pagaste') {
+export function cuandoToca({ numero, plazo, moneda, tasa, vence, pagado, falta, completas, enPeriodo }, modo, hoy, hecha = numero ? 'ya la pagaste' : 'ya pagaste') {
   const suya = numero && `cuota ${numero} de ${plazo}`;
   if (enPeriodo && !falta && numero && completas !== 1) return completas ? `${completas} cuotas de ${plazo} · ya las pagaste` : `Adelantaste parte de la ${suya}`;
   const cuando = !enPeriodo ? `va el ${fecha(vence)}, en ${modo === 'mes' ? 'otro mes' : 'otra quincena'}`
     : !falta ? hecha : vence === hoy ? 'vence hoy' : `${vence < hoy ? 'venció' : 'vence'} el ${fecha(vence)}`;
-  return conMayuscula([suya, cuando, falta > 0 && pagado > 0 && `pagaste ${dinero(pagado, moneda)} · faltan ${dinero(falta, moneda)}`].filter(Boolean).join(' · '));
+  return conMayuscula([suya, cuando, falta > 0 && pagado > 0 && `pagaste ${ver(pagado, moneda, tasa)} · faltan ${ver(falta, moneda, tasa)}`].filter(Boolean).join(' · '));
 }
 
 export const filasDeCuotas = (cuotas, modo, hoy) => cuotas.map((cuota) => renglon({
   ...(cuota.cuentaId ? { icono: 'coins', color: 'amarillo', href: `#tarjeta/${cuota.cuentaId}` } : { icono: 'bank', color: 'naranja', href: '#deudas' }),
-  titulo: cuota.nombre, detalle: cuandoToca(cuota, modo, hoy), valor: dinero(cuota.monto, cuota.moneda),
+  titulo: cuota.nombre, detalle: cuandoToca(cuota, modo, hoy), ...enAmbas(cuota.monto, cuota.moneda, cuota.tasa),
 }));
 
 export function categorias(ctx) {
@@ -69,34 +69,34 @@ function presupuesto({ estado, hoy, volver, pintar }) {
     selectorDePeriodo(pintar),
     h('div', { class: 'mes' }, tituloDePeriodo(modo, periodo)),
     grupo(
-      renglon({ icono: 'arrow-down-left', color: 'menta', titulo: 'Entra', valor: dinero(ingresos.tope) }),
-      renglon({ icono: 'chart-bar', color: 'morado', titulo: 'Sale', detalle: 'Gastos, cuotas y ahorro', valor: dinero(sale) }),
-      ingresos.tope > 0 && renglon({ icono: 'wallet', color: queda < 0 ? 'rojo' : 'verde', titulo: queda < 0 ? 'Te falta' : 'Te queda', valor: dinero(Math.abs(queda)), clase: queda < 0 ? 'mal' : '' })),
-    gastos.sinTope > 0 && h('p', { class: 'nota' }, `Aparte llevas ${dinero(gastos.sinTope)} en categorías sin tope. Eso no está en “Sale”.`),
-    subtitulo('Ingresos', h('span', null, `Esperas ${dinero(ingresos.tope)}`)),
+      renglon({ icono: 'arrow-down-left', color: 'menta', titulo: 'Entra', valor: total(ingresos.tope) }),
+      renglon({ icono: 'chart-bar', color: 'morado', titulo: 'Sale', detalle: 'Gastos, cuotas y ahorro', valor: total(sale) }),
+      ingresos.tope > 0 && renglon({ icono: 'wallet', color: queda < 0 ? 'rojo' : 'verde', titulo: queda < 0 ? 'Te falta' : 'Te queda', valor: total(Math.abs(queda)), clase: queda < 0 ? 'mal' : '' })),
+    gastos.sinTope > 0 && h('p', { class: 'nota' }, `Aparte llevas ${total(gastos.sinTope)} en categorías sin tope. Eso no está en “Sale”.`),
+    subtitulo('Ingresos', h('span', null, `Esperas ${total(ingresos.tope)}`)),
     grupo(
       ingresos.tipos.map(({ id, nombre, entro, tope }) => renglon({
         ...aspecto(INGRESOS), titulo: nombre, detalle: avance('Entró', { hecho: entro, tope, vacio: 'Sin monto' }),
-        valor: tope > 0 && dinero(tope), href: id && `#categoria/${INGRESOS}/${id}`,
+        valor: tope > 0 && total(tope), href: id && `#categoria/${INGRESOS}/${id}`,
       })),
       renglon({ icono: 'plus', color: 'menta', titulo: 'Agregar ingreso', href: `#categoria/${INGRESOS}/nuevo` })),
-    subtitulo('Gastos', h('span', null, `Tope ${dinero(gastos.tope)}`)),
+    subtitulo('Gastos', h('span', null, `Tope ${total(gastos.tope)}`)),
     grupo(
       gastos.categorias.map(({ id, gastado, tope, porPagar }) => renglon({
         ...aspecto(id), titulo: todas.get(id).nombre, detalle: avance('Llevas', { hecho: gastado, tope, porPagar, vacio: 'Sin tope' }),
-        valor: tope > 0 && dinero(tope), href: `#categoria/${id}`,
+        valor: tope > 0 && total(tope), href: `#categoria/${id}`,
       })),
-      sinCategoria > 0 && renglon({ icono: 'calendar-blank', color: 'azul', titulo: 'Pagos fijos sin categoría', detalle: 'Elígeles una en Deudas', valor: dinero(sinCategoria), href: '#deudas' }),
+      sinCategoria > 0 && renglon({ icono: 'calendar-blank', color: 'azul', titulo: 'Pagos fijos sin categoría', detalle: 'Elígeles una en Deudas', valor: total(sinCategoria), href: '#deudas' }),
       renglon({ icono: 'plus', color: 'menta', titulo: 'Agregar categoría', href: '#categoria/nueva' })),
     cuotas.length > 0 && [
-      subtitulo('Cuotas y préstamos', h('span', null, `Al mes ${dinero(alMes)}`)),
+      subtitulo('Cuotas y préstamos', h('span', null, `Al mes ${total(alMes)}`)),
       grupo(filasDeCuotas(cuotas, modo, hoy)),
       h('p', { class: 'nota' }, `Cada cuota cuenta en ${modo === 'mes' ? 'el mes' : 'la quincena'} en que la pagas. El pago de la tarjeta no se suma aparte: sus compras ya están en Gastos.`),
     ],
     ahorros.length > 0 && [
       subtitulo('Ahorro'),
       grupo(ahorros.map((aporte) => renglon({
-        icono: 'piggy-bank', color: 'verde', titulo: `Traspaso a ${aporte.nombre}`, detalle: cuandoToca(aporte, modo, hoy, 'ya lo pasaste'), valor: dinero(aporte.monto, aporte.moneda), href: '#ahorros',
+        icono: 'piggy-bank', color: 'verde', titulo: `Traspaso a ${aporte.nombre}`, detalle: cuandoToca(aporte, modo, hoy, 'ya lo pasaste'), ...enAmbas(aporte.monto, aporte.moneda), href: '#ahorros',
       }))),
     ],
   ];

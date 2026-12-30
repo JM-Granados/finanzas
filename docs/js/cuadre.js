@@ -44,7 +44,7 @@ export function cuadrar({ estado, cuentaId, saldoReal, hoy }) {
 
   const tarjetas = estado.cuentas.filter(({ clase }) => clase === 'credito');
   const pendientes = tarjetas.flatMap((tarjeta) => resumenTarjeta({
-    cuenta: tarjeta, movimientos: estado.movimientos, planes: estado.planes, hoy, tasa: estado.config.tasaRef,
+    cuenta: tarjeta, movimientos: estado.movimientos, planes: estado.planes, hoy, tasa: estado.config.tasaRef, dolar: estado.dolar,
   }).cortes.map(({ pendiente }) => pendiente[cuenta.moneda]));
   if (pendientes.includes(-diferencia)) {
     pistas.push({ tipo: 'pago_tarjeta', texto: 'Parece un pago de tarjeta sin registrar.' });
@@ -67,7 +67,7 @@ const enSuCorte = (m, cuenta, corte) => !sinProcesar(m) && (m.corte ? corteDeMov
 
 export function cuadrarCorte({ estado, cuentaId, corte, banco }) {
   const cuenta = estado.cuentas.find(({ id }) => id === cuentaId);
-  const { cortes } = resumenTarjeta({ cuenta, movimientos: estado.movimientos.filter((m) => enSuCorte(m, cuenta, corte)), planes: estado.planes, hoy: SIEMPRE });
+  const { cortes } = resumenTarjeta({ cuenta, movimientos: estado.movimientos.filter((m) => enSuCorte(m, cuenta, corte)), planes: estado.planes, hoy: SIEMPRE, dolar: estado.dolar });
   return Object.keys(banco).map((moneda) => {
     const app = cortes.filter((otro) => otro.corte <= corte).reduce((total, { pendiente }) => total + pendiente[moneda], 0);
     const diferencia = banco[moneda] - app;

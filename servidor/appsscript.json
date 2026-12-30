@@ -13,7 +13,7 @@
     "https://www.googleapis.com/auth/script.scriptapp",
     "https://www.googleapis.com/auth/script.external_request"
   ],
-  "urlFetchWhitelist": ["https://*.push.apple.com/"],
+  "urlFetchWhitelist": ["https://*.push.apple.com/", "https://apim.bccr.fi.cr/SDDE/api/"],
   "webapp": {
     "executeAs": "USER_DEPLOYING",
     "access": "ANYONE_ANONYMOUS"

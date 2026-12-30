@@ -87,12 +87,13 @@ export function servidor(gmail = gmailFalso()) {
   const registro = { escrituras: 0, candados: 0, abiertos: 0 };
   const disparadores = [];
   const apple = { pedidos: [], codigo: 201, texto: '' };
-  const contexto = cargarServidor(['api.js', 'avisos.js', 'correos.js', 'hoja.js', 'parsers.js', 'fusion.js'], {
+  const contexto = cargarServidor(['api.js', 'avisos.js', 'correos.js', 'dolar.js', 'hoja.js', 'parsers.js', 'fusion.js'], {
     Gmail: gmail,
     Utilities,
     UrlFetchApp: { fetch(direccion, opciones) {
       apple.pedidos.push({ direccion, ...opciones });
-      return { getResponseCode: () => apple.codigo, getContentText: () => apple.texto };
+      const { codigo, texto } = apple.responder?.({ direccion, ...opciones }) ?? apple;
+      return { getResponseCode: () => codigo, getContentText: () => texto };
     } },
     ScriptApp: {
       getProjectTriggers: () => [...disparadores],

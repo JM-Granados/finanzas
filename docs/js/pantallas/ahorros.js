@@ -2,7 +2,7 @@ import { actualizarSaldo, ahorroDe, ahorrosDe, aporteDesde, debitosPara, histori
 import { cadaCuanto, saltar, siguePagandose } from '../deudas.js';
 import { alVencer } from '../objetivos.js';
 import { cuentaDesde, leerMonto, porQueNoCierra } from '../registro.js';
-import { accion, cabeceraHoja, campo, comoTexto, dinero, elDia, enlace, entrada, fecha, formulario, grupo, h, mesDe, MONEDAS, monto, plegable, renglon, selector, subtitulo } from '../ui.js';
+import { accion, cabeceraHoja, campo, comoTexto, elDia, enAmbas, enlace, entrada, fecha, formulario, grupo, h, mesDe, MONEDAS, monto, plegable, renglon, selector, subtitulo, ver } from '../ui.js';
 import { conBarra } from './comunes.js';
 import { CADA, elegidoDeCada, filaDeApartado } from './deudas.js';
 import { editor } from './movimientos.js';
@@ -40,7 +40,7 @@ export function moverAhorro(ctx, id, saco) {
 
 function comoVa({ meta, moneda }, falta) {
   if (!meta) return 'Sin meta';
-  return falta ? `Te faltan ${dinero(falta, moneda)} de ${dinero(meta.monto, moneda)}` : `Llegaste a tu meta de ${dinero(meta.monto, moneda)}`;
+  return falta ? `Te faltan ${ver(falta, moneda)} de ${ver(meta.monto, moneda)}` : `Llegaste a tu meta de ${ver(meta.monto, moneda)}`;
 }
 
 function aEsteRitmo({ meta }, { falta, llega }) {
@@ -57,19 +57,19 @@ function seccionDe(ctx, cuenta) {
   const { saldo, aporte, parte, falta, alMes } = ahorro;
   const { ganado } = historialDe(estado, cuenta, hoy);
   const vencio = vence <= hoy;
-  const ritmo = vence ? !vencio && `Cuando venza tendrás ${dinero(alVencer(estado, cuenta, hoy), moneda)}, sin contar el interés.` : aEsteRitmo(cuenta, ahorro);
+  const ritmo = vence ? !vencio && `Cuando venza tendrás ${ver(alVencer(estado, cuenta, hoy), moneda)}, sin contar el interés.` : aEsteRitmo(cuenta, ahorro);
   const nombreDelAporte = vence ? 'Cuota' : 'Aporte automático';
   const usada = estado.movimientos.some((m) => m.cuentaId === id || m.destinoId === id);
-  const fila = renglon({ icono: 'piggy-bank', color: 'verde', titulo: 'Ahorrado', detalle: vence ? `${vencio ? 'Venció' : 'Vence'} ${elDia(vence, hoy)}` : comoVa(cuenta, falta), valor: dinero(saldo, moneda) });
+  const fila = renglon({ icono: 'piggy-bank', color: 'verde', titulo: 'Ahorrado', detalle: vence ? `${vencio ? 'Venció' : 'Vence'} ${elDia(vence, hoy)}` : comoVa(cuenta, falta), ...enAmbas(saldo, moneda) });
   return [
     subtitulo(nombre),
     grupo(
       parte === undefined ? fila : conBarra(fila, parte),
-      alMes > 0 && renglon({ icono: 'coins', color: 'amarillo', titulo: 'Genera cada mes', detalle: `Estimado, al ${conComa(tasaAnual)}\u00a0% anual`, valor: dinero(alMes, moneda) }),
-      ganado !== 0 && renglon({ icono: 'chart-bar', color: 'morado', titulo: ganado > 0 ? 'Ha ganado hasta hoy' : 'Ha bajado hasta hoy', valor: dinero(Math.abs(ganado), moneda) }),
+      alMes > 0 && renglon({ icono: 'coins', color: 'amarillo', titulo: 'Genera cada mes', detalle: `Estimado, al ${conComa(tasaAnual)}\u00a0% anual`, ...enAmbas(alMes, moneda) }),
+      ganado !== 0 && renglon({ icono: 'chart-bar', color: 'morado', titulo: ganado > 0 ? 'Ha ganado hasta hoy' : 'Ha bajado hasta hoy', ...enAmbas(Math.abs(ganado), moneda) }),
       !vencio && (aporte
         ? plegable({
-          icono: 'calendar-blank', color: 'azul', titulo: nombreDelAporte, valor: dinero(aporte.monto, moneda),
+          icono: 'calendar-blank', color: 'azul', titulo: nombreDelAporte, ...enAmbas(aporte.monto, moneda),
           detalle: siguePagandose(aporte, [cuenta]) ? `${fecha(aporte.proximo)} · ${cadaCuanto(aporte)}` : 'Ya no quedan cuotas antes de que venza',
         },
         formAporte(ctx, cuenta, aporte),

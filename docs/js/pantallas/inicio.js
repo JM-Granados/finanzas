@@ -3,7 +3,7 @@ import { porCategoria } from '../analisis.js';
 import { cierreReciente } from '../cierre.js';
 import { tocaCuadrar } from '../cuadre.js';
 import { leerConexion } from '../datos.js';
-import { aCRC } from '../dinero.js';
+import { aCRC, tasaDel } from '../dinero.js';
 import { sumarDias } from '../fechas.js';
 import { icono } from '../iconos.js';
 import { abiertas, puedoPagar, resumen, saldoBanco } from '../motor.js';
@@ -13,14 +13,13 @@ import { elegirPeriodo } from '../periodos.js';
 import { presupuestos } from '../presupuesto.js';
 import { categoriasDe, leerMonto } from '../registro.js';
 import { resumenTarjeta } from '../tarjeta.js';
-import { cabecera, campo, cifra, dinero, fecha, ficha, formulario, grupo, h, insignia, MONEDAS, monto, renglon, selector, subtitulo, total } from '../ui.js';
+import { cabecera, campo, cifra, enAmbas, fecha, ficha, formulario, grupo, h, insignia, MONEDAS, monto, renglon, selector, subtitulo, sumaEnAmbas, total } from '../ui.js';
 import { encenderAvisos } from './ajustes.js';
 import { loQueViene } from './calendario.js';
 import {
   alCambio, avisoDeFijoNuevo, avisosDeFijos, avisosDeQuincena, conBarra, contraLimite, contraTope, faltaElDolar, filaDeDeudas, filaDeMovimiento, iconoDeCategoria, modoDePeriodo, rangoDe,
-  resumenDeCorreos, selectorDeMoneda,
+  resumenDeCorreos,
 } from './comunes.js';
-import { montos } from './tarjeta.js';
 
 const SVG = 'http://www.w3.org/2000/svg';
 const DIAS_A_LA_VISTA = 5;
@@ -63,13 +62,13 @@ function gastosDelPeriodo({ estado, hoy }) {
   ];
 }
 
-function filaDeCuenta({ estado: { movimientos, planes, config }, hoy }, cuenta) {
+function filaDeCuenta({ estado: { movimientos, planes, dolar, config }, hoy }, cuenta) {
   if (cuenta.clase === 'debito') {
     const saldo = saldoBanco(cuenta, movimientos, hoy);
-    return renglon({ ...(cuenta.efectivo ? { icono: 'wallet', color: 'verde' } : { icono: 'bank', color: 'menta' }), titulo: cuenta.nombre, valor: dinero(saldo, cuenta.moneda), clase: saldo < 0 ? 'mal' : '', href: `#movimientos/${cuenta.id}` });
+    return renglon({ ...(cuenta.efectivo ? { icono: 'wallet', color: 'verde' } : { icono: 'bank', color: 'menta' }), titulo: cuenta.nombre, ...enAmbas(saldo, cuenta.moneda), clase: saldo < 0 ? 'mal' : '', href: `#movimientos/${cuenta.id}` });
   }
-  const { cupo } = resumenTarjeta({ cuenta, movimientos, planes, hoy, tasa: config.tasaRef });
-  const { parte, color, ...datos } = contraLimite(cuenta, cupo);
+  const { cupo } = resumenTarjeta({ cuenta, movimientos, planes, hoy, tasa: config.tasaRef, dolar });
+  const { parte, color, ...datos } = contraLimite(cuenta, cupo, tasaDel(dolar, hoy)?.compra);
   const fila = renglon({ icono: 'credit-card', color: 'azul', titulo: cuenta.nombre, ...datos });
   return parte === undefined ? fila : conBarra(fila, parte, color);
 }
@@ -89,7 +88,7 @@ function filaDeAhorros({ estado, hoy }) {
   const apartado = estado.apartados.some(({ estado: cual }) => cual === 'ahorro');
   const donde = [...ahorrosDe(estado).map(({ nombre }) => nombre), apartado && 'apartado en tu banco'].filter(Boolean);
   return renglon(donde.length
-    ? { icono: 'piggy-bank', color: 'verde', titulo: 'Ahorros', detalle: donde.join(', '), valor: montos(totalAhorrado(estado, hoy)), href: '#ahorros' }
+    ? { icono: 'piggy-bank', color: 'verde', titulo: 'Ahorros', detalle: donde.join(', '), ...sumaEnAmbas(totalAhorrado(estado, hoy)), href: '#ahorros' }
     : { icono: 'piggy-bank', color: 'verde', titulo: 'Anotar tus ahorros', detalle: 'Aparte de tu disponible, con meta y aportes', href: '#ahorros' });
 }
 
@@ -137,7 +136,7 @@ function completo(ctx, conectada) {
   const resultado = h('div', { role: 'status' });
 
   return [
-    cabecera('Inicio', selectorDeMoneda(ctx)),
+    cabecera('Inicio'),
     h('div', { class: 'medidor' },
       arco(r.banco > 0 ? Math.min(1, Math.max(0, r.disponible / r.banco)) : 0),
       h('div', null,
@@ -147,7 +146,7 @@ function completo(ctx, conectada) {
         h('a', { class: `sello ${cuadrado ? 'entra' : ''}`, href: '#cuadre' },
           cuadrado && icono('check-circle'), cuadrado ? `Cuadrado hasta el ${fecha(cuadrado)}` : 'Sin cuadrar con el banco'))),
     h('div', { class: 'fichero' },
-      ficha('credit-card', 'azul', 'Comprometido', total(r.comprometido)),
+      ficha('credit-card', 'azul', 'Comprometido', total(r.comprometido), '', '#comprometido'),
       r.apartado > 0 && ficha('wallet', 'amarillo', 'Apartado', total(r.apartado)),
       r.margen < 0
         ? ficha('x-circle', 'rojo', 'Te faltan', total(-r.margen), 'mal')

@@ -7,7 +7,7 @@ import {
   accion, cabecera, cabeceraHoja, campo, comoTexto, diaCercano, dinero, enlace, entrada, formulario, grupo, h, interruptor, monto, plegable, renglon, segmentos, selector, SIMBOLOS, subtitulo, total,
 } from '../ui.js';
 import {
-  eleccionDeCategoria, eleccionDeGasto, filaDeMovimiento, gastoDelDia, ingresoDe, modoDePeriodo, nombreDePeriodo, nombreDeTipo, rotulo,
+  eleccionDeCategoria, eleccionDeGasto, filaDeMovimiento, gastoDelDia, importe, ingresoDe, modoDePeriodo, nombreDePeriodo, nombreDeTipo, rotulo,
 } from './comunes.js';
 
 const TIPOS = [['gasto', 'Gasto'], ['ingreso', 'Ingreso'], ['traslado', 'Traspaso'], ['de_paso', 'De paso']];
@@ -62,12 +62,12 @@ export function movimientos({ estado, hoy, pintar: repintar }, cuentaId) {
     lista.replaceChildren(...[
       (filtrado || texto) && encontrados.length > 0 && [
         subtitulo(encontrados.length === 1 ? '1 movimiento' : `${encontrados.length} movimientos`),
-        totales.length > 0 && grupo(totales.map(([titulo, suma, clase]) => renglon({ titulo, valor: total(suma, suya?.moneda), clase }))),
+        totales.length > 0 && grupo(totales.map(([titulo, suma, clase]) => renglon({ titulo, valor: total(suma), clase }))),
       ],
       [...dias].map(([dia, delDia]) => {
         const gastado = gastoDelDia(estado, encontrados.filter((m) => m.fecha.startsWith(dia)), categoria);
         return [
-          subtitulo(diaCercano(dia, hoy), gastado > 0 && h('span', null, total(gastado, suya?.moneda))),
+          subtitulo(diaCercano(dia, hoy), gastado > 0 && h('span', null, total(gastado))),
           grupo(delDia.flatMap((m) => (categoria ? enCategoria(m, categoria) : [m])).map((m) => filaDeMovimiento(estado, m, suya))),
         ];
       }),
@@ -117,7 +117,7 @@ const tipoDe = (datos) => (datos.tipo === 'de_paso' ? datos.sentido : datos.tipo
 function anotadoSinCuenta({ estado, guardar, volver }, m, cabeza) {
   return [
     cabeza,
-    grupo(renglon({ ...rotulo(estado, m), valor: dinero(m.monto, m.moneda) })),
+    grupo(renglon({ ...rotulo(estado, m), ...importe(m) })),
     h('p', { class: 'nota' }, 'No movió plata del banco. Si te equivocaste, elimínalo y el préstamo vuelve a como estaba.'),
     botonDeEliminar({ estado, guardar, volver }, m),
   ];
@@ -213,8 +213,10 @@ export function editor(ctx, { id, titulo, cuentaId, destinoId, moneda: monedaIni
     const conSaldo = (una) => una && una.clase !== 'credito';
     const falta = conSaldo(cuenta) && datos.moneda !== cuenta.moneda ? cuenta.moneda
       : traslado && conSaldo(hacia) && hacia.moneda !== datos.moneda ? hacia.moneda : null;
-    cobrado.hidden = !falta;
-    if (falta) cobrado.querySelector('.etiqueta').textContent = `¿Cuánto fue en ${falta === 'CRC' ? 'colones' : 'dólares'}?`;
+    const enTarjeta = datos.tipo === 'gasto' && cuenta?.clase === 'credito' && datos.moneda === 'USD' && !(previo?.tipo === 'gasto' && previo.planId) && !(!cuotas.hidden && Number(datos.cuotas));
+    cobrado.hidden = !falta && !enTarjeta;
+    cobrado.querySelector('.etiqueta').textContent = falta ? `¿Cuánto fue en ${falta === 'CRC' ? 'colones' : 'dólares'}?` : 'Cobrada en colones';
+    form.elements.montoCuenta.placeholder = falta ? '0' : fijo?.enColones ? 'Automático' : 'No';
   };
 
   const form = formulario('Guardar', async (datos) => {
