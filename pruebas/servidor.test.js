@@ -205,7 +205,7 @@ test('la app y la hoja se entienden: dos teléfonos terminan iguales', async () 
     fijos: [{ nombre: 'Internet', monto: 100, moneda: 'CRC', dia: 5, cadaMeses: 1, proximo: '2027-01-05' }],
     apartados: [{ fijoId: 'f', nombre: 'Internet', monto: 100, moneda: 'CRC', estado: 'activo' }, { id: 'navidad-2026', nombre: 'Navidad', monto: 0, moneda: 'CRC', fecha: '2026-12-24', estado: 'liberado' }],
     categorias: [{ nombre: 'Transporte', subtipos: [{ id: 'bus', nombre: 'Bus' }] }],
-    config: [{ id: 'config', quincena: { monto: 40000, moneda: 'CRC', cuentaId: 'bac' }, feriados: ['01-01'], tasaRef: 442.75, palabras: {}, reglasCategoria: {}, noSonFijos: ['tienda-ejemplo'], digitosAjenos: ['9999'] }],
+    config: [{ id: 'config', quincena: { monto: 40000, moneda: 'CRC', cuentaId: 'bac', ideal: 5000, minimo: 2000 }, feriados: ['01-01'], tasaRef: 442.75, palabras: {}, reglasCategoria: {}, noSonFijos: ['tienda-ejemplo'], digitosAjenos: ['9999'] }],
   }, uno);
   await sincronizarCon(uno);
   await sincronizarCon(dos);
@@ -222,6 +222,7 @@ test('la app y la hoja se entienden: dos teléfonos terminan iguales', async () 
   assert.deepEqual(final, await sinHora(dos));
   assert.deepEqual(final.movimientos.map(({ monto }) => monto).sort(), [1, 2]);
   assert.equal(final.config.tasaRef, 442.75);
+  assert.deepEqual(final.config.quincena, { monto: 40000, moneda: 'CRC', cuentaId: 'bac', ideal: 5000, minimo: 2000 });
   assert.deepEqual(final.config.noSonFijos, ['tienda-ejemplo']);
   assert.deepEqual(final.config.digitosAjenos, ['9999']);
   assert.equal(final.pendientes, 0);

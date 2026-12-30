@@ -5,7 +5,7 @@ import { ahora } from '../docs/js/fechas.js';
 import { resumen, saldoBanco } from '../docs/js/motor.js';
 import {
   borrarCategoria, borrarMovimiento, categoriasDe, categoriaDesde, comerciosDe, cuentaDesde, cuentaEnUso, deudaInicialDe, guardarCategoria, guardarComercios, leerMonto, movimientoDesde, planDesde,
-  quincenaConfirmada, reglasIniciales, porQueNoCierra, usosDeCategoria,
+  quincenaConfirmada, quincenaEscrita, reglasIniciales, porQueNoCierra, usosDeCategoria,
 } from '../docs/js/registro.js';
 import { resumenTarjeta, SIN_PROCESAR } from '../docs/js/tarjeta.js';
 
@@ -407,6 +407,20 @@ test('una cuenta solo se cierra en cero y si nada la usa', () => {
   assert.match(con(visa, { movimientos: [{ ...datos({ cuentaId: 'visa' }), id: 'm', estado: 'ok' }] }), /debes/);
   assert.match(con(visa, { movimientos: [{ ...datos({ cuentaId: 'bac', destinoId: 'visa', tipo: 'traslado' }), id: 'm', estado: 'ok' }] }), /favor/);
   assert.match(con(visa, { planes: [{ id: 'p', cuentaId: 'visa', total: 600, moneda: 'CRC', plazo: 6, primerCorte: '2027-05-28', cuotasPagadas: 0 }] }), /debes/);
+});
+
+test('la quincena guarda lo ideal y lo mínimo que quieres que te quede', () => {
+  const escrita = (quincena, ideal = '', minimo = '', cuenta = bac) => quincenaEscrita({ quincena, ideal, minimo }, cuenta);
+  assert.deepEqual(escrita('100.000', '30.000', '12.000'), { monto: 10000000, moneda: 'CRC', cuentaId: 'bac', ideal: 3000000, minimo: 1200000 });
+  assert.deepEqual(escrita('100.000'), { monto: 10000000, moneda: 'CRC', cuentaId: 'bac' }, 'vacíos no se guardan');
+  assert.deepEqual(escrita('100.000', '0', '0'), { monto: 10000000, moneda: 'CRC', cuentaId: 'bac', ideal: 0, minimo: 0 });
+  assert.deepEqual(escrita('100.000', '5.000', '5.000').ideal, 500000);
+  assert.equal(escrita(' '), undefined);
+  assert.throws(() => escrita('100.000', '12.000', '30.000'), /mínimo no puede ser más que lo ideal/);
+  assert.throws(() => escrita('', '30.000'), /Escribe primero tu quincena/);
+  assert.throws(() => escrita('', '', '12.000'), /Escribe primero tu quincena/);
+  assert.throws(() => escrita('100.000', 'treinta'), /No es un monto válido/);
+  assert.throws(() => quincenaEscrita({ quincena: '100.000', ideal: '', minimo: '' }, undefined), /agrega una cuenta de débito/);
 });
 
 test('los últimos 4 dígitos se escriben seguidos o separados', () => {

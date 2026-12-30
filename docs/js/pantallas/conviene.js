@@ -66,13 +66,15 @@ function filaDeQuincena({ tramo, compra, queda, entra, sale }, i, camino) {
 
 export function explicar(estado, hoy, compra) {
   const r = conviene(estado, hoy, compra);
-  const { ahora, espera, medio, puede, tramos, veredicto } = r;
+  const { ahora, espera, medio, puede, tramos, veredicto, ideal, minimo } = r;
   const { queda, tramo } = ahora;
   const { tienes, entra, quincenas, otros, pagos, fechas, gastos } = cuentasHasta(r, ahora);
   const antes = `antes del ${fecha(sumarDias(tramo.hasta, 1))}`;
   const hoyDia = espera || veredicto === 'no';
+  const yaBajo = [minimo, ideal].find((limite) => tramos.some((suyo) => suyo.queda < limite));
+  const falta = queda < minimo ? `. Lo mínimo es dejar ${total(minimo)}` : queda < ideal ? `. Lo ideal es dejar ${total(ideal)}` : '';
   const quedaria = queda < 0 ? `${hoyDia ? 'Hoy te' : 'Te'} faltarían ${total(-queda)} ${antes}`
-    : !puede ? 'Hoy no te alcanza en una sola cuenta ni te cabe en la tarjeta' : `${hoyDia ? 'Hoy lo' : 'Lo'} menos que te queda es ${total(queda)}, ${antes}`;
+    : medio.clase === 'ninguno' ? 'Hoy no te alcanza en una sola cuenta ni te cabe en la tarjeta' : `${hoyDia ? 'Hoy lo' : 'Lo'} menos que te queda es ${total(queda)}, ${antes}${falta}`;
   const sinTopes = tramos[0].categorias.every(({ queda: suya }) => suya === undefined);
   return {
     ...VEREDICTOS[veredicto], ...(espera && { titulo: `Mejor espera al ${fecha(espera.desde)}` }), detalle: quedaria, hasta: fecha(tramo.hasta),
@@ -83,13 +85,14 @@ export function explicar(estado, hoy, compra) {
       gastos > 0 && { icono: 'chart-bar', color: 'morado', titulo: 'Tus gastos de siempre', detalle: 'Lo que queda de tus topes', valor: `−${total(gastos)}` },
       fechas.monto > 0 && { icono: 'gift', color: 'morado', titulo: enPalabras(fechas.nombres), detalle: 'Lo que apartaste', valor: `−${total(fechas.monto)}` },
       filaDeCompra(estado, compra, ahora, medio.vence),
-      { icono: queda < 0 ? 'x-circle' : 'shield-check', color: queda < 0 ? 'rojo' : 'verde', titulo: queda < 0 ? 'Te faltan' : 'Te quedan', valor: total(Math.abs(queda)), clase: queda < 0 ? 'mal' : '' },
+      { ...(queda < 0 ? { icono: 'x-circle', color: 'rojo' } : queda < ideal ? { icono: 'scales', color: 'amarillo' } : { icono: 'shield-check', color: 'verde' }), titulo: queda < 0 ? 'Te faltan' : 'Te quedan', valor: total(Math.abs(queda)), clase: queda < 0 ? 'mal' : '' },
     ].filter(Boolean),
     ...(espera && { espera: { icono: 'calendar-blank', color: 'menta', titulo: `Si esperas al ${fecha(espera.desde)}`, detalle: 'Lo menos que te queda', valor: total(espera.queda) } }),
     camino: ahora.camino.map(filaDeQuincena),
     ...(puede && { pago: { titulo: espera ? 'Si la compras hoy, págala así' : 'Págala así', fila: conQuePagar(estado, hoy, medio) } }),
     notas: [
       quincenasPendientes(estado, hoy).length > 0 && 'Todavía no has confirmado tu quincena en Inicio, así que no la cuento.',
+      yaBajo !== undefined && `Aunque no la compres, ya vas a quedar por debajo de ${total(yaBajo)}.`,
       sinTopes && 'No tienes topes en Categorías, así que no cuento tus gastos del día a día.',
     ].filter(Boolean),
   };

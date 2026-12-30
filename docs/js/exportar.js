@@ -94,6 +94,7 @@ export function resumenTexto(estado, hoy) {
   const topes = new Map(presupuestos(estado, quincena, hoy).categorias.map(({ id, tope }) => [id, tope]));
   const porRevisar = movimientos.filter(({ estado: cual }) => cual === 'por_revisar').length;
   const delBAC = tasaDel(dolar, hoy);
+  const dejar = [['ideal', config.quincena?.ideal], ['mínimo', config.quincena?.minimo]].filter(([, monto]) => monto !== undefined);
   const activas = abiertas(estado, hoy);
 
   const enAmbas = (monto, moneda, tasa = config.tasaRef) => (moneda === 'USD'
@@ -214,6 +215,7 @@ export function resumenTexto(estado, hoy) {
     ...seccion('Cuentas', activas.filter(({ clase }) => clase === 'debito').map((cuenta) => `${sinNumeros(cuenta.nombre)}: ${enAmbas(saldoBanco(cuenta, movimientos, hoy), cuenta.moneda)}`)),
     ...seccion('Lo que me entra', [
       config.quincena && `Salario: ${enAmbas(config.quincena.monto, config.quincena.moneda)} cada quincena, el 15 y el último día del mes, o el día hábil anterior`,
+      dejar.length > 0 && `Quiero que me quede al final de cada quincena: ${dejar.map(([cual, monto]) => `${cual} ${enAmbas(monto, config.quincena.moneda)}`).join(', ')}`,
       ...tiposDeIngreso(estado).filter(({ id, presupuesto: suyo }) => id !== SALARIO && suyo).map(({ nombre, presupuesto: suyo }) => `${sinNumeros(nombre)}: ${enPalabras(suyo)}`),
       cadaQuincena.length > 0 && conDetalle('Lo que entró y salió en cada quincena', cadaQuincena),
     ]),

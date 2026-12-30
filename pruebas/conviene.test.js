@@ -110,6 +110,31 @@ test('si hoy no alcanza, dice cuándo sí aunque quedes justo', () => {
   assert.deepEqual([r.veredicto, r.espera.desde, r.espera.queda], ['espera', '2027-01-15', mil(5)]);
 });
 
+const quiere = (ideal, minimo) => ({ quincena: { monto: mil(100), moneda: 'CRC', cuentaId: 'bac', ideal: ideal && mil(ideal), minimo: minimo && mil(minimo) } });
+
+test('usa lo ideal y lo mínimo que quieres que te quede', () => {
+  const en = (miles, config, extra) => { const { veredicto, ahora, espera } = conviene(hacer(extra, config), HOY, compra(miles)); return [veredicto, ahora.queda / 100000, espera?.desde]; };
+  const sinEspera = { fijos: [{ ...internet, monto: mil(30), quincenal: true, cadaMeses: 1, dia: 31, proximo: '2026-12-31' }] };
+  assert.deepEqual(en(25, quiere(30, 12), sinEspera), ['dale', 30, undefined], 'justo lo ideal');
+  assert.deepEqual(en(26, quiere(30, 12), sinEspera), ['justo', 29, undefined]);
+  assert.deepEqual(en(43, quiere(30, 12), sinEspera), ['justo', 12, undefined], 'justo lo mínimo');
+  assert.deepEqual(en(44, quiere(30, 12), sinEspera), ['no', 11, undefined], 'alcanza, pero queda menos de lo mínimo');
+  assert.deepEqual(en(36, quiere(30, 12)), ['espera', 29, '2027-01-15']);
+  assert.deepEqual(en(70, quiere(30, 12)), ['espera', -5, '2027-01-15'], 'esperar llega a lo mínimo aunque no a lo ideal');
+  assert.deepEqual(en(83, quiere(30, 12)), ['espera', -18, '2027-01-15'], 'esperar llega justo a lo mínimo');
+  assert.deepEqual(en(84, quiere(30, 12)), ['no', -19, undefined], 'esperar tampoco llega a lo mínimo');
+});
+
+test('si solo escribes uno de los dos, el otro sale solo', () => {
+  const deja = (config) => { const { ideal, minimo } = conviene(hacer({}, config), HOY, compra(4)); return [ideal, minimo]; };
+  assert.deepEqual(deja({}), [mil(10), 0], 'sin escribir nada sigue siendo el 10 %');
+  assert.deepEqual(deja(quiere(30)), [mil(30), 0]);
+  assert.deepEqual(deja(quiere(undefined, 4)), [mil(10), mil(4)]);
+  assert.deepEqual(deja(quiere(undefined, 25)), [mil(25), mil(25)], 'lo ideal nunca es menos que lo mínimo');
+  assert.deepEqual(deja({ quincena: undefined }), [0, 0]);
+  assert.deepEqual(deja({ quincena: { monto: 40000, moneda: 'USD', cuentaId: 'bac', ideal: 6000, minimo: 2000 } }), [mil(30), mil(10)], 'van en la moneda de la quincena');
+});
+
 test('lo que cabe en el tope de su categoría ya estaba contado', () => {
   const extra = (miles, donde) => {
     const { ahora } = conviene(hacer(), HOY, compra(miles, donde));
@@ -254,7 +279,7 @@ test('el camino suma quincena a quincena, y el más bajo es el del veredicto', (
 
 test('explica por qué esperar, y qué pasa si la compras hoy', () => {
   const r = decir(hacer(saldo(100)), compra(4));
-  assert.deepEqual([r.titulo, r.detalle], ['Mejor espera al 31 dic', 'Hoy lo menos que te queda es ₡5.000, antes del 31 dic']);
+  assert.deepEqual([r.titulo, r.detalle], ['Mejor espera al 31 dic', 'Hoy lo menos que te queda es ₡5.000, antes del 31 dic. Lo ideal es dejar ₡10.000']);
   assert.ok(lineas(r.filas).includes('Proteína | Todavía no pesa: se paga el 11 ene'));
   assert.deepEqual(lineas([r.espera]), ['Si esperas al 31 dic | Lo menos que te queda | ₡11.000']);
   assert.equal(r.pago.titulo, 'Si la compras hoy, págala así');
@@ -268,9 +293,33 @@ test('explica por qué esperar, y qué pasa si la compras hoy', () => {
 test('explica cuando quedas justo y cuando no conviene', () => {
   const siempreJusto = hacer({ ...saldo(105), fijos: [{ ...internet, monto: mil(30), quincenal: true, cadaMeses: 1, dia: 31, proximo: '2026-12-31' }] });
   assert.deepEqual([decir(siempreJusto, compra(4)).titulo, decir(siempreJusto, compra(4)).color], ['Te alcanza, pero quedas justo', 'amarillo']);
+  assert.equal(decir(siempreJusto, compra(4)).detalle, 'Lo menos que te queda es ₡6.000, antes del 15 ene. Lo ideal es dejar ₡10.000');
   assert.deepEqual([decir(siempreJusto, compra(11)).titulo, decir(siempreJusto, compra(11)).color], ['No te conviene', 'rojo']);
   const sinCon = decir(hacer({ cuentas: [bac] }), compra(151));
   assert.deepEqual([sinCon.titulo, sinCon.detalle], ['No te conviene', 'Hoy te faltarían ₡96.000 antes del 31 dic']);
+});
+
+test('explica cuando te queda plata, pero menos de lo mínimo', () => {
+  const fijos = [{ ...internet, monto: mil(30), quincenal: true, cadaMeses: 1, dia: 31, proximo: '2026-12-31' }];
+  const no = decir(hacer({ fijos }, quiere(30, 12)), compra(44));
+  assert.deepEqual([no.titulo, no.detalle], ['No te conviene', 'Hoy lo menos que te queda es ₡11.000, antes del 15 ene. Lo mínimo es dejar ₡12.000']);
+  assert.deepEqual([no.pago, no.notas], [undefined, []]);
+  const espera = decir(hacer({}, quiere(30, 25)), compra(45));
+  assert.deepEqual([espera.titulo, espera.detalle], ['Mejor espera al 15 ene', 'Hoy lo menos que te queda es ₡20.000, antes del 15 ene. Lo mínimo es dejar ₡25.000']);
+  assert.equal(espera.pago, undefined, 'por debajo de lo mínimo no dice con qué pagar');
+  const detalle = (miles) => decir(hacer({ fijos }, quiere(30, 12)), compra(miles)).detalle;
+  assert.equal(detalle(25), 'Lo menos que te queda es ₡30.000, antes del 15 ene');
+  assert.equal(detalle(43), 'Lo menos que te queda es ₡12.000, antes del 15 ene. Lo ideal es dejar ₡30.000');
+  const color = (miles) => decir(hacer({ fijos }, quiere(30, 12)), compra(miles)).filas.at(-1).color;
+  assert.deepEqual([25, 26, 44, 55, 56].map(color), ['verde', 'amarillo', 'amarillo', 'amarillo', 'rojo'], 'verde solo si llega a lo ideal');
+});
+
+test('avisa si ya quedas por debajo de lo que quieres sin comprar nada', () => {
+  const notas = (ideal, minimo) => decir(hacer({}, quiere(ideal, minimo)), compra(1)).notas;
+  assert.deepEqual(notas(80, 56), ['Aunque no la compres, ya vas a quedar por debajo de ₡56.000.']);
+  assert.deepEqual(notas(80, 55), ['Aunque no la compres, ya vas a quedar por debajo de ₡80.000.']);
+  assert.deepEqual(notas(55, 20), []);
+  assert.deepEqual(decir(hacer(saldo(90)), compra(4)).notas, ['Aunque no la compres, ya vas a quedar por debajo de ₡0.']);
 });
 
 test('explica el tope, la fecha y por qué con débito', () => {

@@ -195,6 +195,17 @@ function quedaSinPagar(fijo, borrado, movimientos) {
   return Date.parse(ultimo.slice(0, 10)) < (tocaba + antes) / 2;
 }
 
+export function quincenaEscrita(datos, cuenta) {
+  const [monto, ideal, minimo] = [datos.quincena, datos.ideal, datos.minimo].map((texto) => (texto.trim() ? leerMonto(texto) : undefined));
+  if (monto === undefined) {
+    exigir(ideal === undefined && minimo === undefined, 'Escribe primero tu quincena, o deja vacíos lo ideal y lo mínimo.');
+    return undefined;
+  }
+  exigir(cuenta, 'Primero agrega una cuenta de débito.');
+  exigir(!(minimo > ideal), 'Lo mínimo no puede ser más que lo ideal.');
+  return { monto, moneda: cuenta.moneda, cuentaId: cuenta.id, ...(ideal !== undefined && { ideal }), ...(minimo !== undefined && { minimo }) };
+}
+
 export function quincenaConfirmada({ config }, fecha, momento) {
   const { monto, moneda, cuentaId } = config.quincena;
   return {

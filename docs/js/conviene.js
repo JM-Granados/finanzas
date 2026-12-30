@@ -60,11 +60,16 @@ function medioDePago(estado, hoy, { monto, moneda }, costo) {
   };
 }
 
+function loQueDejas({ quincena, tasaRef }) {
+  if (!quincena) return { ideal: 0, minimo: 0 };
+  const { monto, moneda, minimo = 0, ideal = Math.max(minimo, Math.round(monto * COLCHON)) } = quincena;
+  return { ideal: aCRC(ideal, moneda, tasaRef), minimo: aCRC(minimo, moneda, tasaRef) };
+}
+
 export function conviene(estado, hoy, compra) {
-  const { config: { quincena, tasaRef } } = estado;
   exigir(compra.monto > 0, 'Escribe un monto mayor que cero.');
-  const costo = aCRC(compra.monto, compra.moneda, tasaRef);
-  const colchon = quincena ? Math.round(aCRC(quincena.monto, quincena.moneda, tasaRef) * COLCHON) : 0;
+  const costo = aCRC(compra.monto, compra.moneda, estado.config.tasaRef);
+  const { ideal, minimo } = loQueDejas(estado.config);
   const { tienes, tramos } = tramosDe(estado, hoy);
   const medio = medioDePago(estado, hoy, compra, costo);
   const evento = eventosDe(estado, hoy).find(({ id }) => id === compra.apartadoId);
@@ -88,12 +93,12 @@ export function conviene(estado, hoy, compra) {
   };
 
   const ahora = evaluar(0, medio.vence);
-  const puede = medio.clase !== 'ninguno' && ahora.queda >= 0;
-  const holgado = puede && ahora.queda >= colchon;
+  const puede = medio.clase !== 'ninguno' && ahora.queda >= minimo;
+  const holgado = puede && ahora.queda >= ideal;
   const despues = tramos.slice(1).map((_, i) => evaluar(i + 1));
-  const espera = holgado ? undefined : despues.find(({ queda }) => queda >= colchon) ?? (puede ? undefined : despues.find(({ queda }) => queda >= 0));
+  const espera = holgado ? undefined : despues.find(({ queda }) => queda >= ideal) ?? (puede ? undefined : despues.find(({ queda }) => queda >= minimo));
   const veredicto = holgado ? 'dale' : espera ? 'espera' : puede ? 'justo' : 'no';
-  return { veredicto, puede, costo, medio, ahora, espera, tienes, tramos };
+  return { veredicto, puede, costo, medio, ahora, espera, tienes, tramos, ideal, minimo };
 }
 
 export function cuentasHasta({ tienes, tramos }, { tramo, compra }) {

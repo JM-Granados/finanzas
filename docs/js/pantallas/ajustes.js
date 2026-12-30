@@ -3,7 +3,7 @@ import { guardarConexion, leerConexion, llamar, validarConexion } from '../datos
 import { aCopia, cambiosDeCopia, deCopia, entregar, paraVaciar, resumenTexto } from '../exportar.js';
 import { tasaDel } from '../dinero.js';
 import { tasaDeFlex } from '../movimientos.js';
-import { corregirPlan, cuentaDesde, cuentaEnUso, deudaInicialDe, dolarDesde, leerMonto, planDesde, porQueNoCierra, reglasDe, reglasIniciales } from '../registro.js';
+import { corregirPlan, cuentaDesde, cuentaEnUso, deudaInicialDe, dolarDesde, leerMonto, planDesde, porQueNoCierra, quincenaEscrita, reglasDe, reglasIniciales } from '../registro.js';
 import { accion, cabeceraHoja, campo, comoTexto, dinero, elDia, entrada, fecha, formulario, grupo, h, MONEDAS, monto, plegable, renglon, selector, subtitulo } from '../ui.js';
 
 const CLASES = { debito: 'Cuenta de débito', credito: 'Tarjeta de crédito', efectivo: 'Efectivo' };
@@ -62,21 +62,22 @@ export function ajustes(ctx) {
       const feriados = datos.feriados.split(/[\s,]+/).filter(Boolean);
       if (feriados.some((d) => !/^(\d{4}-)?\d{2}-\d{2}$/.test(d))) throw new Error('Los feriados van como 12-25 o 2027-03-25.');
       const nuevo = { ...ctx.estado.config, id: 'config', feriados };
-      if (datos.quincena.trim()) {
-        const cuenta = estado.cuentas.find(({ id }) => id === datos.cuentaId);
-        if (!cuenta) throw new Error('Primero agrega una cuenta de débito.');
-        nuevo.quincena = { monto: leerMonto(datos.quincena), moneda: cuenta.moneda, cuentaId: cuenta.id };
-      } else if (config.quincena) delete nuevo.quincena;
+      const quincena = quincenaEscrita(datos, estado.cuentas.find(({ id }) => id === datos.cuentaId));
+      if (quincena) nuevo.quincena = quincena;
+      else delete nuevo.quincena;
       if (datos.tasa?.trim()) nuevo.tasaRef = leerMonto(datos.tasa) / 100;
       await guardar({ config: [nuevo] });
       return 'Guardado.';
     }, grupo(
     campo('Quincena', monto('quincena', { value: comoTexto(config.quincena?.monto), placeholder: '0' }), { icono: 'arrow-down-left', color: 'menta' }),
     campo('Entra a la cuenta', selector('cuentaId', enUso.filter((c) => claseDe(c) === 'debito').map((c) => [c.id, c.nombre]), config.quincena?.cuentaId), { icono: 'bank', color: 'azul' }),
+    campo('Ideal al final', monto('ideal', { value: comoTexto(config.quincena?.ideal), placeholder: '10 %' }), { icono: 'shield-check', color: 'verde' }),
+    campo('Mínimo al final', monto('minimo', { value: comoTexto(config.quincena?.minimo), placeholder: '0' }), { icono: 'scales', color: 'amarillo' }),
     tasaDeFlex(estado.movimientos)
       ? renglon({ icono: 'currency-dollar', color: 'verde', titulo: 'Dólar', detalle: 'De tu último cambio en Flex', valor: dinero(Math.round(config.tasaRef * 100)) })
       : campo('Dólar en colones', monto('tasa', { value: config.tasaRef && comoTexto(Math.round(config.tasaRef * 100)), placeholder: '0' }), { icono: 'currency-dollar', color: 'verde' }),
-    campo('Feriados sin pago (mes-día)', h('textarea', { name: 'feriados', rows: 3, value: config.feriados.join(' ') }), { alto: true }))),
+    campo('Feriados sin pago (mes-día)', h('textarea', { name: 'feriados', rows: 3, value: config.feriados.join(' ') }), { alto: true })),
+    h('p', { class: 'nota' }, 'Lo ideal y lo mínimo son lo que quieres que te quede al final de cada quincena. Los usa "¿Me conviene?".')),
     grupo(dolarDelBAC(ctx)),
     subtitulo('Categorías y presupuesto'),
     grupo(

@@ -305,3 +305,10 @@ test('las fechas importantes van en el resumen y en cada compra', () => {
   assert.match(resumenTexto(datos, '2026-12-26'), /presupuesto ₡100.000,00, llevo ₡30.000,00/);
   assert.match(resumenTexto(datos, '2026-12-28'), /el 2026-12-26: presupuesto ₡100.000,00, gasté ₡30.000,00/);
 });
+
+test('la IA sabe con cuánto quieres terminar cada quincena', () => {
+  const con = (extra) => resumenTexto(estado({ config: { feriados: [], tasaRef: 500, quincena: { monto: 10000000, moneda: 'CRC', cuentaId: 'bac', ...extra } } }), HOY);
+  assert.match(con({ ideal: 3000000, minimo: 1200000 }), /- Quiero que me quede al final de cada quincena: ideal ₡30\.000,00, mínimo ₡12\.000,00\n/);
+  assert.match(con({ minimo: 1200000 }), /al final de cada quincena: mínimo ₡12\.000,00\n/);
+  assert.doesNotMatch(con({}), /al final de cada quincena|undefined/);
+});
