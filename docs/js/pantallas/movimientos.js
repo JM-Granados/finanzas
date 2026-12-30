@@ -1,4 +1,4 @@
-import { categoriaDeFijo, deudasPara, esPrestamo, interesesDe, verDeuda } from '../deudas.js';
+import { categoriaDeFijo, deudasPara, esPrestamo, verDeuda } from '../deudas.js';
 import { partesDe } from '../movimientos.js';
 import { periodosDe } from '../periodos.js';
 import { borrarMovimiento, categoriasDe, leerMonto, movimientoDesde, pagarFijo, prestamoDesde } from '../registro.js';
@@ -23,7 +23,6 @@ export function movimientos({ estado, hoy, pintar: repintar }, cuentaId) {
     history.replaceState(null, '', '#movimientos');
   }
   const lista = h('div', null);
-  const intereses = interesesDe(estado, hoy);
   const modo = modoDePeriodo();
   const periodos = periodosDe(estado, modo, hoy).reverse();
   const opciones = {
@@ -33,11 +32,7 @@ export function movimientos({ estado, hoy, pintar: repintar }, cuentaId) {
   };
   const elegida = (cual) => opciones[cual].find(([id]) => id === vista[cual]);
 
-  const enCategoria = (m, categoria) => {
-    const interes = intereses.get(m.id);
-    if (interes > 0) return categoria === 'finanzas' ? [{ ...m, monto: interes, descripcion: 'Intereses' }] : [];
-    return partesDe(m).filter(({ categoriaId }) => categoriaId === categoria);
-  };
+  const enCategoria = (m, categoria) => partesDe(m).filter(({ categoriaId }) => categoriaId === categoria);
 
   const pintar = () => {
     const texto = vista.buscar.trim().toLowerCase();
@@ -61,7 +56,7 @@ export function movimientos({ estado, hoy, pintar: repintar }, cuentaId) {
       .sort((a, b) => b.fecha.localeCompare(a.fecha));
     const dias = Map.groupBy(encontrados.slice(0, vista.limite), (m) => m.fecha.slice(0, 10));
     const faltan = encontrados.length - vista.limite;
-    const totales = [['Gastos', gastoDelDia(estado, encontrados, intereses, categoria), ''], ['Ingresos', ingresoDe(estado, encontrados, categoria), 'entra']].filter(([, suma]) => suma > 0);
+    const totales = [['Gastos', gastoDelDia(estado, encontrados, categoria), ''], ['Ingresos', ingresoDe(estado, encontrados, categoria), 'entra']].filter(([, suma]) => suma > 0);
     filtros.querySelector('summary small').textContent = ['periodo', 'categoria', 'cuenta'].map((cual) => elegida(cual)?.[1]).filter(Boolean).join(' · ') || 'Por fechas, categoría o cuenta';
     quitar.hidden = !filtrado;
     lista.replaceChildren(...[
@@ -70,7 +65,7 @@ export function movimientos({ estado, hoy, pintar: repintar }, cuentaId) {
         totales.length > 0 && grupo(totales.map(([titulo, suma, clase]) => renglon({ titulo, valor: total(suma, suya?.moneda), clase }))),
       ],
       [...dias].map(([dia, delDia]) => {
-        const gastado = gastoDelDia(estado, encontrados.filter((m) => m.fecha.startsWith(dia)), intereses, categoria);
+        const gastado = gastoDelDia(estado, encontrados.filter((m) => m.fecha.startsWith(dia)), categoria);
         return [
           subtitulo(diaCercano(dia, hoy), gastado > 0 && h('span', null, total(gastado, suya?.moneda))),
           grupo(delDia.flatMap((m) => (categoria ? enCategoria(m, categoria) : [m])).map((m) => filaDeMovimiento(estado, m, suya))),

@@ -7,7 +7,7 @@ import {
   borrarCategoria, borrarMovimiento, categoriasDe, categoriaDesde, comerciosDe, cuentaDesde, cuentaEnUso, deudaInicialDe, guardarCategoria, guardarComercios, leerMonto, movimientoDesde, planDesde,
   quincenaConfirmada, reglasIniciales, porQueNoCierra, usosDeCategoria,
 } from '../docs/js/registro.js';
-import { resumenTarjeta } from '../docs/js/tarjeta.js';
+import { resumenTarjeta, SIN_PROCESAR } from '../docs/js/tarjeta.js';
 
 const HOY = '2026-12-10';
 const bac = { id: 'bac', clase: 'debito', moneda: 'CRC', saldoInicial: 100000, fechaInicial: '2026-12-01T08:00' };
@@ -102,6 +102,15 @@ test('una compra ya clasificada puede pasar a tasa cero, desde el corte en que c
   assert.equal(con({ corte: '2027-01-28' }).planes[0].primerCorte, '2027-01-28');
   assert.equal(con({ fechaCargo: '2026-12-29T08:00' }).planes[0].primerCorte, '2027-01-28');
   assert.throws(() => con({ partes: [{ tipo: 'gasto', monto: 60000 }] }), /dividida/);
+});
+
+test('editar una compra sin procesar la deja sin procesar, salvo que cambie de cuenta, de tipo o pase a cuotas', () => {
+  const previo = { ...datos({ cuentaId: 'visa', monto: 60000 }), id: 'm1', estado: 'ok', origen: 'bac', fechaCargo: SIN_PROCESAR };
+  const editar = (extra) => movimientoDesde(estado({ movimientos: [previo] }), { ...previo, ...extra }, HOY);
+  assert.equal(uno(editar({ descripcion: 'x', monto: 70000 })).fechaCargo, SIN_PROCESAR);
+  assert.deepEqual([{ cuentaId: 'bac' }, { tipo: 'ingreso' }].map((extra) => uno(editar(extra)).fechaCargo), [undefined, undefined]);
+  const aCuotas = editar({ cuotas: 6 });
+  assert.deepEqual([uno(aCuotas).fechaCargo, aCuotas.planes[0].primerCorte], [undefined, '2026-12-28']);
 });
 
 test('una compra del correo que pasa a cuotas conserva el nombre del comercio', () => {

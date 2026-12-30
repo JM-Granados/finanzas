@@ -75,6 +75,15 @@ test('el resumen trae los mismos números que Inicio y Deudas', () => {
   ]) assert.ok(texto.includes(parte), `falta "${parte}" en\n${texto}`);
 });
 
+test('una compra a cuotas sale en el resumen con lo que falta, y ya pagada no sale', () => {
+  const con = (monto) => resumenTexto(estado({
+    planes: [{ id: 'p', cuentaId: 'visa', comercio: 'Televisor', total: 6000000, moneda: 'CRC', plazo: 6, primerCorte: '2026-12-28', cuotasPagadas: 0 }],
+    movimientos: [mov({ id: 'abono', tipo: 'traslado', cuentaId: 'bac', destinoId: 'visa', planId: 'p', categoriaId: undefined, monto })],
+  }), HOY);
+  assert.match(con(1000000), /tasa cero de Televisor: faltan 5 de 6 cuotas, ₡50\.000,00/);
+  assert.doesNotMatch(con(6000000), /tasa cero de Televisor/);
+});
+
 test('una cuenta cerrada no sale en el resumen', () => {
   const con = (extra) => estado({ cuentas: [...estado().cuentas, { id: 'vieja', nombre: 'Coope', fechaInicial: '2026-12-01T08:00', ...extra }] });
   for (const cuenta of [{ clase: 'debito', moneda: 'CRC', saldoInicial: 0 }, { clase: 'credito', diaCorte: 28, diaPago: 11, limite: { monto: 100000, moneda: 'CRC' } }]) {

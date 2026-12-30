@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { ajusteDeCorte, cargoDeCorte, cortesCerrados, cuadrarCorte, tocaCuadrar } from '../docs/js/cuadre.js';
+import { SIN_PROCESAR } from '../docs/js/tarjeta.js';
 
 const CORTE = '2027-01-28';
 const visa = { id: 'visa', nombre: 'Visa', clase: 'credito', ultimos4: ['2222'], diaCorte: 28, diaPago: 11, fechaInicial: '2026-12-30T08:00' };
@@ -96,7 +97,19 @@ test('una compra que ya estaba en el corte siguiente, a mano o porque se cobró 
     const estado = hacer([...enElCorte, compra('t', '2027-01-27', 900, extra)]);
     assert.equal(colones(estado, 8900).app, 8000);
     assert.deepEqual(pistas(estado, 8900), [['mover', 't', CORTE]]);
+    assert.equal(colones(estado, 8900).pistas[0].cambio.fechaCargo, extra.fechaCargo, 'el día en que la cobró el banco no se pierde');
   }
+});
+
+test('una compra sin procesar no está en el corte que cerró, y si el banco la cobró se puede traer', () => {
+  const estado = hacer([...enElCorte, compra('f', '2027-01-20', 900, { fechaCargo: SIN_PROCESAR })]);
+  assert.equal(colones(estado, 8000).diferencia, 0);
+  assert.deepEqual(pistas(estado, 8900), [['mover', 'f', CORTE]]);
+  const [{ cambio }] = colones(estado, 8900).pistas;
+  assert.equal(cambio.fechaCargo, undefined);
+  assert.equal(colones(hacer([...enElCorte, cambio]), 8900).diferencia, 0);
+  assert.deepEqual(pistas(estado, 7100), []);
+  assert.deepEqual(pistas(hacer([...enElCorte, compra('f', '2027-01-30', 900, { fechaCargo: SIN_PROCESAR })]), 8900), [], 'comprada después del corte no pudo entrar');
 });
 
 test('no propone mover una compra a tasa cero ni una en otra moneda', () => {

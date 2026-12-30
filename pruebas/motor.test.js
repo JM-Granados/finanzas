@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { abiertas, asignacionInicial, puedoPagar, resumen, saldoBanco } from '../docs/js/motor.js';
+import { SIN_PROCESAR } from '../docs/js/tarjeta.js';
 
 const FERIADOS = ['01-01', '12-01', '12-25'];
 const debito = (saldoInicial, extra = {}) => ({
@@ -177,4 +178,15 @@ test('el saldo rechaza un monto en otra moneda sin su equivalente', () => {
   const m = mov('gasto', 1000, '2026-11-29T10:00', { moneda: 'USD' });
   assert.throws(() => saldoBanco(debito(40000), [m], '2026-11-29'), /USD/);
   assert.equal(saldoBanco(debito(40000), [{ ...m, montoCuenta: 5000 }], '2026-11-29'), 35000);
+});
+
+test('marcar una compra sin procesar no cambia el disponible ni lo que debes, solo cuándo vence', () => {
+  const con = (extra, ...mas) => resumen(estado(30000000, [compra(1000000, '2026-11-20T10:00'), compra(850000, '2026-11-27T10:00', undefined, extra), ...mas]), '2026-11-29');
+  const pagos = ({ proximos }) => proximos.filter(({ clase }) => clase === 'tarjeta').map(({ fecha, monto }) => [fecha, monto]);
+  const [antes, despues] = [con({}), con({ fechaCargo: SIN_PROCESAR })];
+  assert.deepEqual([despues.disponible, despues.comprometido, despues.banco], [antes.disponible, antes.comprometido, antes.banco]);
+  assert.deepEqual([pagos(antes), pagos(despues)], [[['2026-12-11', -1850000]], [['2026-12-11', -1000000], ['2027-01-11', -850000]]]);
+  const abono = mov('traslado', 1000000, '2026-11-29T09:00', { destinoId: 'visa' });
+  assert.deepEqual(pagos(con({ fechaCargo: SIN_PROCESAR }, abono)), [['2027-01-11', -850000]]);
+  assert.equal(con({ fechaCargo: SIN_PROCESAR }, abono).disponible, con({}, abono).disponible);
 });

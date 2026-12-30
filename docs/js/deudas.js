@@ -74,13 +74,7 @@ export function verDeuda(deuda, movimientos, hoy, hasta = hoy) {
     cuotas.push({ vence, monto });
     queda = abonar({ saldo: queda, tasaAnual }, monto).saldo;
   }
-  return { saldo, intereses, cuotas, programadas: programadas.map(({ vence, pendiente }) => ({ vence, pagado: cuota - pendiente })) };
-}
-
-export function interesesDe({ deudas, movimientos }, hoy) {
-  const fijados = movimientos.filter(({ interes }) => interes > 0).map(({ id, interes }) => [id, interes]);
-  const calculados = deudas.filter(({ tasaAnual }) => tasaAnual).flatMap((deuda) => [...verDeuda(deuda, movimientos, hoy).intereses]);
-  return new Map([...fijados, ...calculados]);
+  return { saldo, intereses, cuotas };
 }
 
 export function totales({ cuentas, movimientos, planes, deudas, config: { tasaRef: tasa } }, hoy) {

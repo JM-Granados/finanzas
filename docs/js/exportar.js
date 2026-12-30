@@ -1,5 +1,5 @@
 import { ahorroDe, ahorrosDe } from './ahorros.js';
-import { porCategoria } from './analisis.js';
+import { DEUDAS, nombreDeDeuda, porCategoria } from './analisis.js';
 import { TABLAS } from './datos.js';
 import { cadaCuanto, enOrden, siguePagandose, totales, verDeuda } from './deudas.js';
 import { formato } from './dinero.js';
@@ -11,7 +11,7 @@ import { patrimonio } from './patrimonio.js';
 import { elegirPeriodo } from './periodos.js';
 import { presupuestos } from './presupuesto.js';
 import { categoriasDe } from './registro.js';
-import { resumenTarjeta } from './tarjeta.js';
+import { planesPorPagar, resumenTarjeta } from './tarjeta.js';
 
 const APP = 'finanzas';
 const VERSION = 1;
@@ -20,7 +20,7 @@ const COLUMNAS = ['fecha', 'movimiento', 'efecto', 'monto', 'moneda', 'monto_cue
 const GUIA = [
   'Los montos del resumen usan punto para los miles y coma para los decimales. Los de la lista usan solo punto decimal.',
   'Una compra con tarjeta de crédito es gasto el día de la compra. El pago de la tarjeta es un traspaso entre mis cuentas, no otro gasto.',
-  'En el gasto por categoría, una compra a tasa cero cuenta solo por la cuota de ese mes.',
+  'En el gasto por categoría, las cuotas de tasa cero y los préstamos cuentan el día en que los pago, en Cuotas y préstamos.',
   'El tope es mi presupuesto de esta quincena, de un día de pago al siguiente, y ya incluye los pagos fijos de cada categoría. Las deudas no lo gastan.',
   'De paso es dinero que entra y sale sin ser mío: no es gasto ni ingreso.',
   'Los ahorros son cuentas aparte: no cuentan en el banco ni en lo disponible, y pasar plata ahí no es un gasto.',
@@ -68,12 +68,13 @@ export function resumenTexto(estado, hoy) {
   const seccion = (titulo, lineas) => (lineas.length ? [`${titulo}\n${lineas.map((linea) => `- ${linea}`).join('\n')}`] : []);
 
   const deTarjeta = (cuenta) => {
-    const { cortes, planes: aCuotas, cupo } = resumenTarjeta({ cuenta, movimientos, planes, hoy, tasa: config.tasaRef });
+    const datos = { cuenta, movimientos, planes, hoy, tasa: config.tasaRef };
+    const { cortes, cupo } = resumenTarjeta(datos);
     const nombre = sinNumeros(cuenta.nombre);
     return [
       ...cortes.flatMap(({ pendiente, vence }) => Object.entries(pendiente).filter(([, monto]) => monto)
         .map(([moneda, monto]) => `${nombre}: ${formato(monto, moneda)} vence el ${vence}`)),
-      ...aCuotas.filter(({ saldo }) => saldo).map(({ id, saldo, restantes }) => {
+      ...planesPorPagar(datos).filter(({ saldo }) => saldo).map(({ id, saldo, restantes }) => {
         const plan = planes.find((p) => p.id === id);
         return `${nombre}, tasa cero de ${sinNumeros(plan.comercio) || 'una compra'}: faltan ${restantes} de ${plan.plazo} cuotas, ${formato(saldo, plan.moneda)} (ya incluido arriba)`;
       }),
@@ -106,9 +107,9 @@ export function resumenTexto(estado, hoy) {
     ...seccion('Próximas quincenas', r.quincenas.map((q) => `${q.fecha}: entra ${colones(q.entra)}, sale ${colones(q.comprometido)}, queda ${colones(q.queda)}`)),
     ...seccion(`Gasto de esta quincena por categoría (del ${periodo.desde} al ${periodo.hasta})`, porCategoria(estado, periodo.desde, hoy).categorias.map(({ id, monto, tipos }) => {
       const categoria = categoriasDe(estado.categorias).find((c) => c.id === id);
-      const nombre = (tipo) => sinNumeros(categoria?.subtipos.find((s) => s.id === tipo.id)?.nombre) || 'sin tipo';
+      const nombre = (tipo) => sinNumeros(id === DEUDAS ? nombreDeDeuda(estado, tipo.id) : categoria?.subtipos.find((s) => s.id === tipo.id)?.nombre) || 'sin tipo';
       const tope = topes.get(id);
-      return `${sinNumeros(categoria?.nombre) || 'Sin categoría'}: ${colones(monto)}${tope === undefined ? '' : ` de un tope de ${colones(tope)}`} (${tipos.map((tipo) => `${nombre(tipo)} ${colones(tipo.monto)}`).join(', ')})`;
+      return `${id === DEUDAS ? 'Cuotas y préstamos' : sinNumeros(categoria?.nombre) || 'Sin categoría'}: ${colones(monto)}${tope === undefined ? '' : ` de un tope de ${colones(tope)}`} (${tipos.map((tipo) => `${nombre(tipo)} ${colones(tipo.monto)}`).join(', ')})`;
     })),
     ...seccion('Cuentas', abiertas(estado, hoy).filter(({ clase }) => clase === 'debito')
       .map((cuenta) => `${sinNumeros(cuenta.nombre)}: ${formato(saldoBanco(cuenta, movimientos, hoy), cuenta.moneda)}`)),

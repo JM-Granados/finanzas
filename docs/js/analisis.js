@@ -1,14 +1,21 @@
-import { deudaAntes, interesesDe, totales } from './deudas.js';
+import { deudaAntes, totales } from './deudas.js';
 import { aCRC } from './dinero.js';
-import { diasDePago, sumarDias, sumarMeses } from './fechas.js';
+import { diasDePago, sumarDias } from './fechas.js';
 import { costoDe, gastoDevuelto, partesDe } from './movimientos.js';
-import { cuotasDe } from './tarjeta.js';
+import { historialDeCuotas } from './tarjeta.js';
+
+export const DEUDAS = '_deudas';
 
 const dia = (fecha) => fecha.slice(0, 10);
 const cuenta = ({ estado }) => estado !== 'ignorado';
 const sumar = (lista) => lista.reduce((total, { monto }) => total + monto, 0);
 
-export function gastosEn({ cuentas, movimientos = [], config: { tasaRef: tasa } }, lista, intereses) {
+export function nombreDeDeuda({ planes, deudas }, id) {
+  const plan = planes.find((suyo) => suyo.id === id);
+  return plan ? plan.comercio || 'Compra a cuotas' : deudas.find((deuda) => deuda.id === id)?.persona ?? 'Préstamo sin nombre';
+}
+
+export function gastosEn({ cuentas, movimientos = [], config: { tasaRef: tasa } }, lista) {
   const enColones = (m) => {
     const { monto, moneda } = costoDe(cuentas, m);
     return aCRC(monto, moneda, tasa);
@@ -19,8 +26,7 @@ export function gastosEn({ cuentas, movimientos = [], config: { tasaRef: tasa } 
     if (gasto) porDevolver.set(gasto.id, (porDevolver.get(gasto.id) ?? 0) + enColones(m));
   }
   return lista.filter(cuenta).flatMap((m) => {
-    const interes = intereses.get(m.id);
-    if (interes > 0) return [{ m, monto: aCRC(interes, m.moneda, tasa), categoriaId: 'finanzas', subtipoId: 'intereses' }];
+    if (m.tipo === 'abono_mio') return [{ m, monto: enColones(m), categoriaId: DEUDAS, subtipoId: m.deudaId }];
     let resta = porDevolver.get(m.id) ?? 0;
     return partesDe(m).filter(({ tipo }) => tipo === 'gasto').map((parte) => {
       const monto = enColones(parte);
@@ -32,18 +38,14 @@ export function gastosEn({ cuentas, movimientos = [], config: { tasaRef: tasa } 
 }
 
 export function gastosDe(estado, desde, hasta) {
-  const { movimientos, planes, config: { tasaRef: tasa } } = estado;
-  const intereses = interesesDe(estado, hasta);
-  const compras = new Map(movimientos.filter((m) => m.tipo === 'gasto' && m.planId && cuenta(m)).map((m) => [m.planId, m]));
-  const gastos = gastosEn(estado, movimientos.filter(({ planId }) => !planId), intereses).map((gasto) => ({ ...gasto, fecha: dia(gasto.m.fecha) }));
-  const cuotas = planes.flatMap((plan) => {
-    const m = compras.get(plan.id);
-    return cuotasDe(plan, 0).map(({ corte, monto }, i) => ({
-      m, plan, fecha: m ? sumarMeses(m.fecha, i, Number(m.fecha.slice(8, 10))) : corte,
-      monto: aCRC(monto, plan.moneda, tasa), categoriaId: m?.categoriaId, subtipoId: m?.subtipoId,
-    }));
-  });
-  return [...gastos, ...cuotas].filter(({ fecha }) => fecha >= desde && fecha <= hasta).sort((a, b) => a.fecha.localeCompare(b.fecha));
+  const { cuentas, movimientos, planes, config: { tasaRef: tasa } } = estado;
+  const enFecha = ({ fecha }) => fecha >= desde && fecha <= hasta;
+  const gastos = gastosEn(estado, movimientos.filter(({ planId }) => !planId)).map((gasto) => ({ ...gasto, fecha: dia(gasto.m.fecha) }));
+  const cuotas = cuentas.filter(({ clase }) => clase === 'credito')
+    .flatMap((tarjeta) => historialDeCuotas({ cuenta: tarjeta, movimientos, planes, hoy: hasta }))
+    .flatMap(({ plan, numero, hechos }) => hechos.filter(enFecha)
+      .map(({ fecha, monto }) => ({ plan, numero, fecha, monto: aCRC(monto, plan.moneda, tasa), categoriaId: DEUDAS, subtipoId: plan.id })));
+  return [...gastos.filter(enFecha), ...cuotas].sort((a, b) => a.fecha.localeCompare(b.fecha));
 }
 
 const agrupar = (lista, campo) => [...Map.groupBy(lista, (gasto) => gasto[campo])]

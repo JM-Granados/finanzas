@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { gastosDe } from '../docs/js/analisis.js';
+import { DEUDAS, gastosDe } from '../docs/js/analisis.js';
 import { elegirPeriodo, periodosDe } from '../docs/js/periodos.js';
 import { compromisosEsperados, gastosEsperados, ingresosEsperados, presupuestos, topeDe, umbrales } from '../docs/js/presupuesto.js';
 
@@ -81,7 +81,7 @@ test('el tope de la categoría es la suma de sus tipos, y todo lo gastado en ell
         { id: 'gasolina', gastado: 100000 },
       ],
     }],
-    gastado: 452000, tope: 1260000, queda: 808000, fijos: 0, deudas: 0,
+    gastado: 452000, tope: 1260000, queda: 808000, fijos: 0,
   });
 });
 
@@ -131,8 +131,9 @@ test('las deudas no entran al presupuesto', () => {
   });
   const r = ver(presupuestos, estado, 'quincena', '2026-12-24');
   assert.deepEqual(r.categorias.map(({ id, gastado }) => [id, gastado]), [['compras', 40000], ['finanzas', 700]]);
-  assert.equal(r.deudas, 1000000 + 1000000 + 30000);
-  assert.equal(r.gastado + r.deudas + r.fijos, gastosDe(estado, '2026-12-15', '2026-12-24').reduce((t, { monto }) => t + monto, 0));
+  const gastos = gastosDe(estado, '2026-12-15', '2026-12-24');
+  assert.deepEqual(gastos.filter(({ categoriaId }) => categoriaId === DEUDAS).map(({ subtipoId, monto }) => [subtipoId, monto]), [['tv', 1000000], ['tv', 1000000], ['tv', 1000000], ['tv', 1000000], ['tv', 1000000], ['tv', 1000000], ['banco', 6000000]]);
+  assert.equal(r.gastado + 12000000 + 30000, gastos.reduce((t, { monto }) => t + monto, 0));
 });
 
 test('los gastos esperados traen todas las categorías en su orden, sin los ingresos', () => {
@@ -352,12 +353,57 @@ test('cada cuota sale en su fila y solo suma en el periodo en que vence', () => 
   assert.equal(cuotasEn(conDeudas(), 'mes', '2027-01-02').tope, 3000000);
 });
 
-test('una cuota adelantada sale pagada en la quincena en que vence, y no se cuenta dos veces', () => {
+test('una cuota cuenta en la quincena en que la pagas, aunque venza en otra, y ahí ya no se cuenta', () => {
   const pagos = [pagar(1000000, '2026-12-20'), abono(2000000, '2026-12-30')];
-  assert.deepEqual(cuotasEn(conDeudas(pagos), 'quincena', '2027-01-02').cuotas.map(enFila), [['Televisor', 4, '2027-01-11', 1000000, 0, true], ['Banco', undefined, '2027-01-05', 2000000, 0, true]]);
-  assert.equal(cuotasEn(conDeudas(pagos), 'quincena', '2026-12-30').tope, 0);
-  const mitad = cuotasEn(conDeudas([pagar(400000, '2027-01-01'), abono(500000, '2027-01-01')]), 'quincena', '2027-01-02').cuotas;
-  assert.deepEqual(mitad.map(({ monto, falta }) => [monto, falta]), [[1000000, 600000], [2000000, 1500000]]);
+  const alPagar = cuotasEn(conDeudas(pagos), 'quincena', '2026-12-30');
+  assert.deepEqual(alPagar.cuotas.map(({ nombre, numero, monto, pagado, falta, completas, enPeriodo }) => [nombre, numero, monto, pagado, falta, completas, enPeriodo]),
+    [['Televisor', 4, 1000000, 1000000, 0, 1, true], ['Banco', undefined, 2000000, 2000000, 0, 1, true]]);
+  assert.deepEqual([alPagar.tope, alPagar.falta, alPagar.alMes], [3000000, 0, 3000000]);
+  const alVencer = cuotasEn(conDeudas(pagos), 'quincena', '2027-01-02');
+  assert.deepEqual(alVencer.cuotas.map(enFila), [['Televisor', 5, '2027-02-11', 1000000, 0, false], ['Banco', undefined, '2027-02-05', 2000000, 0, false]]);
+  assert.deepEqual([alVencer.tope, alVencer.falta], [0, 0]);
+  const mitad = cuotasEn(conDeudas([pagar(400000, '2027-01-01'), abono(500000, '2027-01-01')]), 'quincena', '2027-01-02');
+  assert.deepEqual(mitad.cuotas.map(({ monto, pagado, falta, completas }) => [monto, pagado, falta, completas]), [[1000000, 400000, 600000, 0], [2000000, 500000, 1500000, 1]]);
+  assert.deepEqual([mitad.tope, mitad.falta, mitad.alMes], [3000000, 2100000, 3000000]);
+});
+
+test('pagada una parte en cada quincena, cada una cuenta la suya', () => {
+  const estado = conDeudas([pagar(400000, '2026-12-20'), pagar(600000, '2027-01-05')], { deudas: [] });
+  const ver = (hoy) => cuotasEn(estado, 'quincena', hoy).cuotas.map(({ numero, monto, pagado, falta }) => [numero, monto, pagado, falta]);
+  assert.deepEqual([ver('2026-12-24'), ver('2027-01-02'), ver('2027-01-06')], [[[4, 400000, 400000, 0]], [[4, 600000, 0, 600000]], [[4, 600000, 600000, 0]]]);
+});
+
+test('pagar varias cuotas de una vez las cuenta todas ese día', () => {
+  const { cuotas: [fila], tope, alMes } = cuotasEn(conDeudas([pagar(3000000, '2027-01-02')], { deudas: [] }), 'quincena', '2027-01-02');
+  assert.deepEqual([fila.numero, fila.completas, fila.monto, fila.falta, tope, alMes], [6, 3, 3000000, 0, 3000000, 1000000]);
+  const todas = cuotasEn(conDeudas([pagar(9000000, '2027-01-02')], { deudas: [] }), 'quincena', '2027-01-02');
+  assert.deepEqual([todas.cuotas[0].completas, todas.tope, todas.alMes], [9, 9000000, 1000000], 'la quincena en que la terminas todavía sale');
+});
+
+test('si pagaste una cuota y falta otra, la fila habla de la que falta', () => {
+  const { cuotas: [fila] } = cuotasEn(conDeudas([pagar(1000000, '2027-02-02')], { deudas: [] }), 'mes', '2027-02-02');
+  assert.deepEqual([fila.numero, fila.vence, fila.pagado, fila.falta], [5, '2027-02-11', 1000000, 1000000]);
+  const { cuotas: [ultima] } = cuotasEn(conDeudas([pagar(400000, '2026-12-20', { planId: 'tele' })], { deudas: [] }), 'quincena', '2026-12-24');
+  assert.deepEqual([ultima.numero, ultima.pagado, ultima.completas], [12, 400000, 0], 'un abono extra adelanta la última');
+});
+
+test('lo que tiene fecha de otro día no cuenta antes de tiempo ni en otra quincena', () => {
+  const estado = conDeudas([abono(2000000, '2027-01-05'), abono(700000, '2027-01-12')], { planes: [] });
+  const pagado = (hoy, periodo) => compromisosEsperados(estado, periodo, hoy).cuotas[0].pagado;
+  const [quincena, anterior] = ['2027-01-06', '2026-12-24'].map((hoy) => elegirPeriodo(estado, 'quincena', undefined, hoy).periodo);
+  assert.deepEqual([pagado('2027-01-06', quincena), pagado('2027-01-12', quincena), pagado('2027-01-12', anterior)], [2000000, 2700000, 0]);
+});
+
+test('recibir un préstamo no es pagarlo', () => {
+  const recibido = gasto(5000, '2027-01-02', undefined, { tipo: 'me_prestaron', categoriaId: undefined, deudaId: 'luis' });
+  const deudas = [{ id: 'luis', clase: 'me_prestaron', persona: 'Luis', moneda: 'CRC', saldo: 5000 }];
+  assert.deepEqual(cuotasEn(conDeudas([recibido], { planes: [], deudas }), 'quincena', '2027-01-02').cuotas, []);
+});
+
+test('un pago de préstamo sin decir de cuál no se cuela en los topes', () => {
+  const suelto = conDeudas([abono(1000, '2027-01-02', { deudaId: undefined })], { planes: [], deudas: [] });
+  const { categorias, sinTope } = ver(gastosEsperados, suelto, 'quincena', '2027-01-02');
+  assert.deepEqual([categorias.map(({ id, gastado }) => [id, gastado]), sinTope], [[['transporte', 0], ['comida', 0]], 0]);
 });
 
 test('una cuota vencida sin pagar sigue sumando, solo con lo que falta', () => {
@@ -385,10 +431,11 @@ test('dos compras a cuotas en la misma tarjeta no se mezclan, aunque una no teng
   assert.equal(tope, 1050000);
 });
 
-test('al terminar una deuda ya no sale, y un abono extra no cuenta como cuota', () => {
+test('al terminar una deuda ya no sale, y un abono extra cuenta cuando lo haces', () => {
   const extra = (monto) => conDeudas([pagar(monto, '2026-12-20', { planId: 'tele' }), abono(3000000, '2026-12-20', { extra: true })]);
   assert.deepEqual(cuotasEn(extra(1000000), 'quincena', '2027-01-02').cuotas.map(({ monto, falta }) => [monto, falta]), [[1000000, 1000000], [2000000, 2000000]]);
   assert.deepEqual(cuotasEn(extra(9000000), 'quincena', '2027-01-02').cuotas.map(({ nombre }) => nombre), ['Banco']);
+  assert.deepEqual(cuotasEn(extra(1500000), 'quincena', '2026-12-24').cuotas.map(({ numero, completas, pagado, falta }) => [numero, completas, pagado, falta]), [[12, 1, 1500000, 0], [undefined, 1, 3000000, 0]]);
   const ultima = conDeudas([abono(2000000, '2027-01-04')], { planes: [], deudas: [{ ...banco, saldo: 2000000 }] });
   assert.deepEqual(cuotasEn(ultima, 'quincena', '2027-01-06').cuotas.map(({ monto, falta, enPeriodo }) => [monto, falta, enPeriodo]), [[2000000, 0, true]]);
   assert.deepEqual(cuotasEn(ultima, 'quincena', '2027-01-16').cuotas, []);
@@ -398,6 +445,8 @@ test('al terminar una deuda ya no sale, y un abono extra no cuenta como cuota', 
 test('lo que te deben y lo que debes sin cuota no salen; un préstamo nuevo sale solo', () => {
   const deudas = [{ ...banco, id: 'ana', clase: 'preste' }, { id: 'luis', clase: 'me_prestaron', persona: 'Luis', moneda: 'CRC', saldo: 5000 }];
   assert.deepEqual(cuotasEn(conDeudas([], { planes: [], deudas }), 'quincena', '2027-01-02').cuotas, []);
+  const conAbono = cuotasEn(conDeudas([abono(1000, '2027-01-02', { deudaId: 'luis' }), abono(70, '2027-01-02', { deudaId: 'luis', estado: 'ignorado' })], { planes: [], deudas }), 'quincena', '2027-01-02');
+  assert.deepEqual([conAbono.cuotas.map(({ nombre, pagado, falta }) => [nombre, pagado, falta]), conAbono.tope, conAbono.alMes], [[['Luis', 1000, 0]], 1000, 0]);
   const nuevo = { ...banco, id: 'nuevo', clase: 'me_prestaron', persona: 'Tía', moneda: 'USD', cuota: 10000, saldo: 50000 };
   const { cuotas: [fila], tope } = cuotasEn(conDeudas([], { planes: [], deudas: [...deudas, nuevo] }), 'quincena', '2027-01-02');
   assert.deepEqual([fila.nombre, fila.moneda, fila.monto, tope], ['Tía', 'USD', 10000, 5000000]);

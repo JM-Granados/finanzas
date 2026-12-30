@@ -5,6 +5,7 @@ import { corto, escala } from '../docs/js/pantallas/analisis.js';
 import { loQueViene, masBajoEn } from '../docs/js/pantallas/calendario.js';
 import { avance, cuandoToca } from '../docs/js/pantallas/categorias.js';
 import { sumarMeses } from '../docs/js/fechas.js';
+import { SIN_PROCESAR } from '../docs/js/tarjeta.js';
 import { leerMonto } from '../docs/js/registro.js';
 import { comoTexto, dinero, elDia, momentoLocal, monedaElegida, total, verTotalesEn } from '../docs/js/ui.js';
 
@@ -106,14 +107,19 @@ test('en Categorías cada fila dice cuánto llevas y qué pago fijo falta', () =
 });
 
 test('cada cuota dice cuál es y cuándo toca', () => {
-  const ver = (extra, modo = 'quincena') => cuandoToca({ numero: 4, plazo: 12, moneda: 'CRC', vence: '2027-01-11', monto: 1000000, falta: 1000000, enPeriodo: true, ...extra }, modo, '2027-01-02');
+  const ver = (extra, modo = 'quincena') => cuandoToca({ numero: 4, plazo: 12, moneda: 'CRC', vence: '2027-01-11', monto: 1000000, falta: 1000000, pagado: 0, completas: 0, enPeriodo: true, ...extra }, modo, '2027-01-02');
   assert.equal(ver(), 'Cuota 4 de 12 · vence el 11 ene');
   assert.equal(ver({ vence: '2027-01-02' }), 'Cuota 4 de 12 · vence hoy');
   assert.equal(ver({ vence: '2026-12-29' }), 'Cuota 4 de 12 · venció el 29 dic');
-  assert.equal(ver({ falta: 0 }), 'Cuota 4 de 12 · ya la pagaste');
-  assert.equal(ver({ falta: 400000 }), 'Cuota 4 de 12 · vence el 11 ene · faltan ₡4.000');
+  assert.equal(ver({ falta: 0, pagado: 1000000, completas: 1 }), 'Cuota 4 de 12 · ya la pagaste');
+  assert.equal(ver({ falta: 0, pagado: 3000000, completas: 3 }), '3 cuotas de 12 · ya las pagaste');
+  assert.equal(ver({ numero: undefined, plazo: undefined, falta: 0, pagado: 3000000, completas: 3 }), 'Ya pagaste');
+  assert.equal(ver({ falta: 0, pagado: 200000, numero: 5 }), 'Adelantaste parte de la cuota 5 de 12');
+  assert.equal(ver({ falta: 0, pagado: 500000, numero: undefined, plazo: undefined, completas: 1 }), 'Ya pagaste');
+  assert.equal(ver({ falta: 400000, pagado: 600000 }), 'Cuota 4 de 12 · vence el 11 ene · pagaste ₡6.000 · faltan ₡4.000');
   assert.equal(ver({ falta: 0, enPeriodo: false, vence: '2027-02-11' }), 'Cuota 4 de 12 · va el 11 feb, en otra quincena');
   assert.equal(ver({ falta: 0, enPeriodo: false, vence: '2027-02-11', numero: undefined }, 'mes'), 'Va el 11 feb, en otro mes');
+  assert.equal(cuandoToca({ falta: 0, pagado: 5000, completas: 1, enPeriodo: true }, 'quincena', '2027-01-02', 'ya lo pasaste'), 'Ya lo pasaste');
 });
 
 test('una tarjeta dice cuánto le queda de su límite', () => {
@@ -174,17 +180,24 @@ test('un SINPE sin concepto dice hacia dónde fue', () => {
   assert.equal(rotulo(estado, { id: 'sinpe-1', tipo: 'presto', cuentaId: 'bac' }).titulo, 'Presté');
 });
 
+test('una compra sin procesar lo dice en su fila', () => {
+  const detalle = (fechaCargo) => rotulo(estado, { id: 'x', tipo: 'gasto', cuentaId: 'bac', comercio: 'SODA', fechaCargo }).detalle;
+  assert.deepEqual([detalle(SIN_PROCESAR), detalle('2026-12-24')], ['Gasto · BAC · sin procesar', 'Gasto · BAC']);
+});
+
 test('la hora de los correos sale en hora local', () => {
   assert.match(momentoLocal('2026-12-24T03:10:00.000Z'), /^23 dic\.?, 9:10/);
 });
 
-test('un préstamo muestra a la persona, y sus intereses cuentan como gasto del día', () => {
+test('un préstamo muestra a la persona, y lo que pagas cuenta como gasto del día', () => {
   const conDeudas = { ...estado, deudas: [{ id: 'ana', persona: 'Ana' }] };
   const abono = { id: 'a', tipo: 'abono_mio', monto: 1000, moneda: 'CRC', cuentaId: 'bac', deudaId: 'ana' };
   assert.deepEqual([rotulo(conDeudas, abono).titulo, rotulo(conDeudas, abono).detalle], ['Ana', 'Pagué un préstamo · BAC']);
   assert.equal(rotulo(conDeudas, { ...abono, tipo: 'gasto', cuentaId: undefined, categoriaId: 'finanzas', descripcion: 'Préstamo perdido' }).titulo, 'Ana');
-  assert.equal(gastoDelDia(conDeudas, [abono], new Map([['a', 300]])), 300);
-  assert.equal(gastoDelDia(conDeudas, [{ ...abono, estado: 'ignorado' }], new Map([['a', 300]])), 0);
+  assert.equal(gastoDelDia(conDeudas, [abono]), 1000);
+  assert.equal(gastoDelDia(conDeudas, [abono], 'finanzas'), 0);
+  assert.equal(gastoDelDia(conDeudas, [{ ...abono, estado: 'ignorado' }]), 0);
+  assert.equal(gastoDelDia(conDeudas, [{ ...abono, tipo: 'abono_recibido' }]), 0);
 });
 
 test('Inicio siempre dice cómo va la lectura de correos', () => {
@@ -212,7 +225,7 @@ test('un movimiento dividido dice en cuántas partes y cuánto es tuyo', () => {
   const propias = [{ ...partes[1], monto: 1300000 }, partes[1]];
   assert.equal(rotulo(estado, { ...m, partes: propias }).detalle, 'Dividido en 2 · BAC');
   assert.equal(gastoDelDia(estado, [m]), 300000);
-  assert.equal(gastoDelDia(estado, [{ ...m, partes: [{ ...partes[1], monto: 1300000, categoriaId: 'casa' }, partes[1]] }], undefined, 'comida'), 300000);
+  assert.equal(gastoDelDia(estado, [{ ...m, partes: [{ ...partes[1], monto: 1300000, categoriaId: 'casa' }, partes[1]] }], 'comida'), 300000);
 });
 
 test('una devolución dice de cuál gasto es, y el día de ese gasto baja', () => {

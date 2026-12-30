@@ -17,8 +17,8 @@ import { cabecera, campo, cifra, dinero, fecha, ficha, formulario, grupo, h, ins
 import { encenderAvisos } from './ajustes.js';
 import { loQueViene } from './calendario.js';
 import {
-  alCambio, avisoDeFijoNuevo, avisosDeFijos, avisosDeQuincena, conBarra, contraLimite, contraTope, faltaElDolar, filaDeMovimiento, iconoDeCategoria, modoDePeriodo, rangoDe, resumenDeCorreos,
-  selectorDeMoneda,
+  alCambio, avisoDeFijoNuevo, avisosDeFijos, avisosDeQuincena, conBarra, contraLimite, contraTope, faltaElDolar, filaDeDeudas, filaDeMovimiento, iconoDeCategoria, modoDePeriodo, rangoDe,
+  resumenDeCorreos, selectorDeMoneda,
 } from './comunes.js';
 import { montos } from './tarjeta.js';
 
@@ -41,12 +41,13 @@ function gastosDelPeriodo({ estado, hoy }) {
   const { periodo } = elegirPeriodo(estado, modo, undefined, hoy);
   const { categorias: todas, queda } = presupuestos(estado, periodo, hoy);
   const categorias = todas.filter((suya) => suya.queda !== undefined);
+  const gastos = porCategoria(estado, periodo.desde, hoy);
   const sobra = queda < 0 ? `Te pasaste por ${total(-queda)}` : `Quedan ${total(queda)}`;
   return [
     subtitulo(modo === 'mes' ? 'Este mes' : 'Esta quincena', h('span', null, rangoDe(periodo))),
     grupo(
       renglon({
-        icono: 'chart-bar', color: 'morado', titulo: 'Gastos', href: '#analisis', valor: total(porCategoria(estado, periodo.desde, hoy).total),
+        icono: 'chart-bar', color: 'morado', titulo: 'Gastos', href: '#analisis', valor: total(gastos.total),
         detalle: categorias.length ? `${sobra} en lo que tiene tope` : 'Ver en qué se va',
       }),
       categorias.map((suyo) => {
@@ -57,6 +58,7 @@ function gastosDelPeriodo({ estado, hoy }) {
           icono: nombre, color, titulo: categoria.nombre, detalle, clase, valor: total(suyo.gastado), href: `#analisis/${periodo.id}/${suyo.id}`,
         }), parte, colorDeBarra);
       }),
+      filaDeDeudas(estado, periodo, hoy, gastos),
       !categorias.length && renglon({ icono: 'plus', color: 'menta', titulo: 'Poner un presupuesto', detalle: 'Cuánto quieres gastar por quincena en cada cosa', href: '#categorias' })),
   ];
 }

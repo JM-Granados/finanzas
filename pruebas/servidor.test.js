@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { cargar, guardarLocal, sincronizar } from '../docs/js/datos.js';
+import { SIN_PROCESAR } from '../docs/js/tarjeta.js';
 import { almacenFalso } from './almacen-falso.js';
 import { servidor } from './servidor-falso.js';
 
@@ -15,6 +16,13 @@ test('lo guardado vuelve igual, con sus tipos', () => {
   const completo = mov({ concepto: '=1+1', comercio: '00123', editado: true, asignacion: [{ fecha: '2026-12-31', monto: 150000 }] });
   assert.deepEqual(enviar(s, completo), { ok: true, revision: 1, cambios: { movimientos: [completo] }, avisos: {} });
   assert.deepEqual(s.pedir({}).cambios.movimientos, [completo]);
+});
+
+test('el servidor que ya está publicado guarda una compra sin procesar', () => {
+  const s = servidor();
+  const compra = mov({ fechaCargo: SIN_PROCESAR });
+  assert.deepEqual(enviar(s, compra).cambios.movimientos, [compra]);
+  assert.deepEqual(s.pedir({}).cambios.movimientos, [compra]);
 });
 
 test('guarda topes, partes, ahorros y pagos automáticos', () => {

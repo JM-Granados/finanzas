@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { deudaEnElTiempo, gastosDe, porCategoria, porQuincena } from '../docs/js/analisis.js';
+import { DEUDAS, deudaEnElTiempo, gastosDe, nombreDeDeuda, porCategoria, porQuincena } from '../docs/js/analisis.js';
 import { totales } from '../docs/js/deudas.js';
 import { resumenTexto } from '../docs/js/exportar.js';
 
@@ -44,34 +44,46 @@ test('pagar la tarjeta, pasar plata, prestar y lo ignorado no son gasto', () => 
   assert.equal(febrero(hacer([compra])).total, 7000);
 });
 
-test('una compra a tasa cero suma solo su cuota de cada mes, desde el día de la compra', () => {
-  const estado = hacer([mov('gasto', 60001, '2027-01-31', { cuentaId: 'visa', planId: 'tv', ...en('compras', 'hogar') })], {
-    planes: [{ id: 'tv', cuentaId: 'visa', total: 60001, moneda: 'CRC', plazo: 3, primerCorte: '2027-02-28', cuotasPagadas: 0 }],
+test('una compra a tasa cero no es gasto al comprarla, sino cuando pagas cada cuota', () => {
+  const compra = mov('gasto', 60001, '2027-01-31', { cuentaId: 'visa', planId: 'tv', ...en('compras', 'hogar') });
+  const otra = mov('gasto', 7000, '2027-02-02', { cuentaId: 'visa', ...en('comida') });
+  const planes = [{ id: 'tv', cuentaId: 'visa', total: 60001, moneda: 'CRC', plazo: 3, primerCorte: '2027-02-28', cuotasPagadas: 0 }];
+  const con = (...pagos) => hacer([compra, otra, ...pagos.map(([monto, fecha]) => mov('traslado', monto, fecha, { destinoId: 'visa' }))], { planes });
+  assert.equal(febrero(con()).total, 7000);
+  const estado = con([27000, '2027-02-26'], [20000, '2027-04-10']);
+  assert.deepEqual(gastosDe(estado, '2027-01-01', '2027-12-31').map(({ fecha, monto, numero, categoriaId }) => [fecha, monto, numero, categoriaId]),
+    [['2027-02-02', 7000, undefined, 'comida'], ['2027-02-26', 20000, 1, DEUDAS], ['2027-04-10', 20000, 2, DEUDAS]]);
+  assert.deepEqual(febrero(estado), {
+    total: 27000, categorias: [{ id: DEUDAS, monto: 20000, tipos: [{ id: 'tv', monto: 20000 }] }, { id: 'comida', monto: 7000, tipos: [{ id: undefined, monto: 7000 }] }],
   });
-  const gastos = gastosDe(estado, '2027-01-01', '2027-12-31');
-  assert.deepEqual(gastos.map(({ fecha, monto }) => [fecha, monto]), [['2027-01-31', 20000], ['2027-02-28', 20000], ['2027-03-31', 20001]]);
-  assert.deepEqual(febrero(estado).categorias, [{ id: 'compras', monto: 20000, tipos: [{ id: 'hogar', monto: 20000 }] }]);
+  assert.equal(febrero(con([27000, '2027-01-31'])).total, 7000, 'pagada en enero, no suma en febrero');
 });
 
-test('una compra a cuotas de antes de usar la app cuenta en cada corte que falta', () => {
-  const estado = hacer([], { planes: [{ id: 'cel', cuentaId: 'visa', comercio: 'Tienda', total: 60000, moneda: 'USD', plazo: 6, primerCorte: '2026-10-28', cuotasPagadas: 3 }] });
-  assert.deepEqual(gastosDe(estado, '2026-01-01', '2027-12-31').map(({ fecha, monto }) => [fecha, monto]),
-    [['2027-01-28', 5000000], ['2027-02-28', 5000000], ['2027-03-28', 5000000]]);
+test('lo pagado de una compra a cuotas suma lo que costó, ni más ni menos, y en dólares va a colones', () => {
+  const planes = [{ id: 'cel', cuentaId: 'visa', comercio: 'Tienda', total: 60000, moneda: 'USD', plazo: 6, primerCorte: '2026-10-28', cuotasPagadas: 3 }];
+  const pagar = (monto, fecha, extra) => mov('traslado', monto * 500, fecha, { destinoId: 'visa', montoDestino: monto, monedaDestino: 'USD', ...extra });
+  assert.deepEqual(gastosDe(hacer([], { planes }), '2026-01-01', '2027-12-31'), []);
+  const estado = hacer([pagar(12000, '2027-01-10'), pagar(5000, '2027-01-20', { planId: 'cel' }), pagar(30000, '2027-02-08')], { planes });
+  const gastos = gastosDe(estado, '2026-01-01', '2027-12-31');
+  assert.equal(gastos.reduce((t, { monto }) => t + monto, 0), 30000 * 500);
+  assert.equal(porCategoria(estado, '2027-01-01', '2027-01-31').total, 17000 * 500);
 });
 
-test('un pago extra a tasa cero no cambia lo que costó la compra', () => {
-  const planes = [{ id: 'tv', cuentaId: 'visa', total: 60000, moneda: 'CRC', plazo: 3, primerCorte: '2027-01-28', cuotasPagadas: 0 }];
-  const compra = mov('gasto', 60000, '2027-01-05', { cuentaId: 'visa', planId: 'tv' });
-  const extra = mov('traslado', 40000, '2027-01-20', { destinoId: 'visa', planId: 'tv' });
-  assert.equal(gastosDe(hacer([compra, extra], { planes }), '2027-01-01', '2027-12-31').reduce((t, { monto }) => t + monto, 0), 60000);
-});
-
-test('de un préstamo solo cuentan los intereses, y los dólares van a colones', () => {
+test('un préstamo cuenta todo lo que pagas, el día en que lo pagas, y los dólares van a colones', () => {
   const estado = hacer([
-    mov('abono_mio', 10000000, '2027-02-05', { deudaId: 'banco' }), mov('gasto', 1000, '2027-02-06', { cuentaId: 'visa', moneda: 'USD' }),
-    mov('gasto', 1000, '2027-02-06', { moneda: 'USD', montoCuenta: 510000 }),
+    mov('abono_mio', 10000000, '2027-02-05', { deudaId: 'banco' }), mov('abono_mio', 300, '2027-02-07', { deudaId: 'banco', extra: true }), mov('abono_mio', 50, '2027-02-08'),
+    mov('gasto', 1000, '2027-02-06', { cuentaId: 'visa', moneda: 'USD' }), mov('gasto', 1000, '2027-02-06', { moneda: 'USD', montoCuenta: 510000 }),
+    mov('abono_mio', 77, '2027-02-09', { deudaId: 'banco', estado: 'ignorado' }), mov('abono_recibido', 88, '2027-02-09', { deudaId: 'ana' }),
   ], { deudas: [{ id: 'banco', clase: 'banco', persona: 'Banco', moneda: 'CRC', saldo: 100000000, fecha: '2027-01-10T08:00', cuota: 10000000, diaPago: 5, proximo: '2027-02-05', tasaAnual: 12 }] });
-  assert.deepEqual(febrero(estado).categorias.map(({ id, monto }) => [id, monto]), [[undefined, 1010000], ['finanzas', 1000000]]);
+  assert.deepEqual(febrero(estado).categorias, [
+    { id: DEUDAS, monto: 10000350, tipos: [{ id: 'banco', monto: 10000300 }, { id: undefined, monto: 50 }] },
+    { id: undefined, monto: 1010000, tipos: [{ id: undefined, monto: 1010000 }] },
+  ]);
+});
+
+test('cada deuda sale con su nombre', () => {
+  const estado = { planes: [{ id: 'tv', comercio: 'Televisor' }, { id: 'x' }], deudas: [{ id: 'banco', persona: 'Banco' }] };
+  assert.deepEqual(['tv', 'x', 'banco', undefined].map((id) => nombreDeDeuda(estado, id)), ['Televisor', 'Compra a cuotas', 'Banco', 'Préstamo sin nombre']);
 });
 
 test('cada quincena va de un día de pago al siguiente, y la quincena cuenta en la suya', () => {
@@ -121,4 +133,8 @@ test('el archivo para tu IA trae el gasto de la quincena, con su tope', () => {
   assert.ok(texto.includes('Gasto de esta quincena por categoría (del 2027-02-15 al 2027-02-25)\n- Transporte: ₡2.000,00 (Uber ₡2.000,00)\n\n'), texto);
   const conTope = resumenTexto(hacer(movimientos, { categorias: [{ id: 'transporte', nombre: 'Transporte', subtipos: [{ id: 'uber', nombre: 'Uber', presupuesto: { monto: 500000 } }] }] }), HOY);
   assert.ok(conTope.includes('- Transporte: ₡2.000,00 de un tope de ₡5.000,00 (Uber ₡2.000,00)'), conTope);
+  const deudas = [{ id: 'bn', clase: 'banco', persona: 'Banco 1234', moneda: 'CRC', saldo: 9000000 }];
+  const conDeuda = resumenTexto(hacer([...movimientos, mov('abono_mio', 500000, '2027-02-17', { deudaId: 'bn' })], { deudas }), HOY);
+  assert.ok(conDeuda.includes('- Cuotas y préstamos: ₡5.000,00 (Banco '), conDeuda);
+  assert.ok(!conDeuda.includes('1234'));
 });

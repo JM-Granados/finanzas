@@ -5,7 +5,15 @@ import { cambiosDe } from './movimientos.js';
 const MONEDAS = ['CRC', 'USD'];
 const cero = () => ({ CRC: 0, USD: 0 });
 
-export const corteDeMovimiento = (m, { diaCorte }) => (m.corte ? sumarMeses(m.corte, 0, diaCorte) : corteDe(m.fechaCargo || m.fecha, diaCorte));
+export const SIN_PROCESAR = '9999-12-31';
+
+export const sinProcesar = ({ fechaCargo }) => fechaCargo === SIN_PROCESAR;
+
+export const procesada = ({ fechaCargo, ...m }) => (fechaCargo && fechaCargo !== SIN_PROCESAR ? { ...m, fechaCargo } : m);
+
+const flota = ({ corte, fechaCargo = '' }, hoy) => !corte && fechaCargo.slice(0, 10) > hoy;
+
+export const corteDeMovimiento = (m, { diaCorte }, hoy) => (m.corte ? sumarMeses(m.corte, 0, diaCorte) : corteDe(flota(m, hoy) ? hoy : m.fechaCargo || m.fecha, diaCorte));
 
 const sumar = (lista) => lista.reduce((total, { monto }) => total + monto, 0);
 
@@ -51,7 +59,7 @@ export function resumenTarjeta({ cuenta, movimientos, planes, hoy, tasa }) {
   const enCorte = (corte) => {
     if (!porCorte.has(corte)) {
       porCorte.set(corte, {
-        corte, vence: venceDe(corte, cuenta.diaPago), compras: cero(), cuotas: cero(), pagado: cero(), pendiente: cero(), asignado: [],
+        corte, vence: venceDe(corte, cuenta.diaPago), compras: cero(), flotante: cero(), cuotas: cero(), pagado: cero(), pendiente: cero(), asignado: [],
       });
     }
     return porCorte.get(corte);
@@ -71,9 +79,10 @@ export function resumenTarjeta({ cuenta, movimientos, planes, hoy, tasa }) {
   for (const deuda of cuenta.deudaInicial ?? []) comprar(deuda.corte, { ...deuda, fecha: cuenta.fechaInicial });
   for (const { m, signo, monto, moneda } of cambiosDe(cuenta, movimientos, hoy)) {
     const propio = propios.find(({ plan }) => plan.id === m.planId);
-    const suyo = corteDeMovimiento(m, cuenta);
+    const suyo = corteDeMovimiento(m, cuenta, hoy);
     if (signo < 0 && !propio) {
       comprar(suyo, { monto, moneda, fecha: m.fecha, asignacion: m.asignacion });
+      if (flota(m, hoy)) enCorte(suyo).flotante[moneda] += monto;
     } else if (signo > 0 && propio) {
       if (moneda !== propio.plan.moneda) throw new Error('El pago extraordinario debe estar en la moneda de la compra a tasa cero.');
       propio.extras += monto;
@@ -105,9 +114,39 @@ export function resumenTarjeta({ cuenta, movimientos, planes, hoy, tasa }) {
   for (const { desde, monto, moneda } of devoluciones) aplicar(cortes.filter(({ corte }) => corte >= desde), monto, moneda);
   for (const moneda of MONEDAS) aplicar(cortes, pagos[moneda], moneda);
 
-  const programadas = propios.flatMap(({ plan, cuotas }) => cuotas.map((cuota, i) => ({ ...cuota, planId: plan.id, numero: plan.cuotasPagadas + i + 1 })));
-  return { cortes, planes: saldosDePlanes(propios, cortes), programadas, cupo: cupoDe(cuenta.limite, cortes, tasa), aFavor };
+  const flotante = cero();
+  for (const corte of cortes) for (const moneda of MONEDAS) flotante[moneda] += Math.min(corte.flotante[moneda], corte.pendiente[moneda]);
+  return { cortes, flotante, planes: saldosDePlanes(propios, cortes), cupo: cupoDe(cuenta.limite, cortes, tasa), aFavor };
 }
+
+export function historialDeCuotas({ cuenta, movimientos, planes, hoy }) {
+  const cuotas = planes.filter((plan) => plan.cuentaId === cuenta.id && !plan.borrado).flatMap((plan) => cuotasDe(plan, 0, cuenta.diaCorte)
+    .map(({ corte, monto }, i) => ({ plan, numero: plan.cuotasPagadas + i + 1, corte, vence: venceDe(corte, cuenta.diaPago), monto, falta: monto, hechos: [] })));
+  if (!cuotas.length) return [];
+  const cambios = cambiosDe(cuenta, movimientos, hoy);
+  const suyos = cambios.map(({ m }) => m);
+  const compradas = new Map(movimientos.filter(({ tipo, planId }) => tipo === 'gasto' && planId).map(({ planId, fecha }) => [planId, fecha]));
+  const momentos = new Set(cambios.filter(({ m, signo }) => signo > 0 || m.planId).map(({ m }) => m.fecha));
+  for (const momento of [...momentos].sort()) {
+    const fecha = momento.slice(0, 10);
+    const hasta = suyos.filter((m) => m.fecha <= momento);
+    const vigentes = planes.filter(({ id }) => (compradas.get(id) ?? momento) <= momento);
+    const saldos = new Map(resumenTarjeta({ cuenta, movimientos: hasta, planes: vigentes, hoy: fecha }).planes.map((plan) => [plan.id, plan.cuotas]));
+    for (const cuota of cuotas.filter(({ plan }) => saldos.has(plan.id))) {
+      const falta = saldos.get(cuota.plan.id).find(({ corte }) => corte === cuota.corte)?.monto ?? 0;
+      if (falta < cuota.falta) {
+        cuota.hechos.push({ fecha, monto: cuota.falta - falta });
+        cuota.falta = falta;
+      }
+    }
+  }
+  return cuotas;
+}
+
+export const planesPorPagar = (datos) => [...Map.groupBy(historialDeCuotas(datos), ({ plan }) => plan.id)].map(([id, cuotas]) => {
+  const faltan = cuotas.filter(({ falta }) => falta > 0).map(({ corte, falta }) => ({ corte, monto: falta }));
+  return { id, saldo: sumar(faltan), restantes: faltan.length, cuotas: faltan };
+});
 
 function asignar(monto, asignacion, fecha, vence) {
   let resto = monto;
@@ -122,9 +161,9 @@ function asignar(monto, asignacion, fecha, vence) {
 }
 
 function saldosDePlanes(propios, cortes) {
-  const paraCuotas = new Map(cortes.map(({ corte, compras, pagado }) => [corte, {
-    CRC: Math.max(0, pagado.CRC - compras.CRC),
-    USD: Math.max(0, pagado.USD - compras.USD),
+  const paraCuotas = new Map(cortes.map(({ corte, compras, flotante, pagado }) => [corte, {
+    CRC: Math.max(0, pagado.CRC - compras.CRC + flotante.CRC),
+    USD: Math.max(0, pagado.USD - compras.USD + flotante.USD),
   }]));
   return propios.map(({ plan, cuotas }) => {
     const faltan = cuotas.map(({ corte, monto }) => {

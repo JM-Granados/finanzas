@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { abonar, interesesDe, saltar, totales, usarApartado, verDeuda } from '../docs/js/deudas.js';
+import { abonar, saltar, totales, usarApartado, verDeuda } from '../docs/js/deudas.js';
 import { resumen } from '../docs/js/motor.js';
 import { deudaDesde, fijoDesde, movimientoDesde, pagarFijo, prestamoDesde, prestamoPerdido } from '../docs/js/registro.js';
 import { cargarServidor } from './cargar.js';
@@ -167,9 +167,7 @@ test('corregir el saldo no pierde los intereses ya pagados', () => {
   const { deudas: [deuda], movimientos } = deudaDesde(estado, datos, banco(), momento);
   assert.deepEqual([deuda.saldo, deuda.fecha, deuda.proximo], [91050000, momento, '2027-02-05']);
   assert.deepEqual(movimientos, [{ ...pagado, interes: 1000000 }]);
-  const nuevo = hacer(movimientos, [deuda]);
   assert.equal(verDeuda(deuda, movimientos, '2027-01-06').saldo, 91050000);
-  assert.deepEqual([...interesesDe(nuevo, '2027-01-06')], [[pagado.id, 1000000]]);
 });
 
 test('cambiar solo el nombre no toca el saldo ni los abonos', () => {

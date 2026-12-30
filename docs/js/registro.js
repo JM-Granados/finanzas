@@ -4,6 +4,7 @@ import { aCentimos, aCRC } from './dinero.js';
 import { corteDe, sumarDias, sumarMeses, venceDe } from './fechas.js';
 import { asignacionInicial, enCero, resumen } from './motor.js';
 import { esAutomatico } from './movimientos.js';
+import { sinProcesar } from './tarjeta.js';
 
 export const slug = (texto) => texto.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 
@@ -107,7 +108,7 @@ export function movimientoDesde(estado, datos, hoy) {
     partes,
     devuelveId: tipo === 'ingreso' ? devuelveId : undefined,
     corte: mismaCompra ? previo.corte : undefined,
-    fechaCargo: mismaCompra ? previo.fechaCargo : undefined,
+    fechaCargo: mismaCompra && !(sinProcesar(previo) && (tipo !== 'gasto' || cuotas)) ? previo.fechaCargo : undefined,
     editado: previo.id ? true : undefined,
     estado: 'ok',
     tipo, fecha, monto, moneda, cuentaId, categoriaId, subtipoId, descripcion,

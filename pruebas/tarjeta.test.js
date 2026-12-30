@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { aplicarPago, corteDeMovimiento, cuotasDe, loQueDebes, resumenTarjeta } from '../docs/js/tarjeta.js';
+import { aplicarPago, corteDeMovimiento, cuotasDe, historialDeCuotas, loQueDebes, planesPorPagar, resumenTarjeta, SIN_PROCESAR } from '../docs/js/tarjeta.js';
 
 const cuenta = { id: 'visa', clase: 'credito', diaCorte: 28, diaPago: 11, fechaInicial: '2026-11-01' };
 const plan = { id: 'p', cuentaId: 'visa', total: 60000, moneda: 'USD', plazo: 6, primerCorte: '2026-12-28', cuotasPagadas: 0 };
@@ -182,4 +182,100 @@ test('lo que debes hoy llega hasta el corte abierto, y lo demás son cuotas de l
   assert.deepEqual(debes(tarjeta([movida, pago(5420000)])), [0, 25000000]);
   assert.deepEqual(debes(tarjeta([movida, pago(5430000)])), [0, 24990000]);
   assert.deepEqual(loQueDebes(ver([compra(700, { moneda: 'USD' })]).cortes, '2026-12-28'), { hoy: { CRC: 0, USD: 700 }, despues: { CRC: 0, USD: 0 } });
+});
+
+const historial = (movimientos, planes = [planCRC], hoy = '2027-12-31') => historialDeCuotas({ cuenta, movimientos, planes, hoy })
+  .filter(({ hechos }) => hechos.length).map(({ numero, falta, hechos }) => [numero, falta, ...hechos.map(({ fecha, monto }) => [fecha, monto])]);
+const el = (fecha) => ({ fecha: `${fecha}T10:00` });
+
+test('una cuota queda pagada el día en que la pagaste, aunque venza después', () => {
+  assert.deepEqual(historial([...compraYCuota, pago(13000000)]), [[1, 0, ['2026-12-20', 5000000]]]);
+  assert.deepEqual(historial([...compraYCuota, pago(8000000)]), [], 'lo primero que cubre un pago son las compras');
+  assert.deepEqual(historial([...compraYCuota, pago(10000000), pago(3000000, el('2027-01-05'))]), [[1, 0, ['2026-12-20', 2000000], ['2027-01-05', 3000000]]]);
+  assert.deepEqual(historial([...compraYCuota, pago(13000000)], [planCRC], '2026-12-19'), [], 'hasta ese día no la habías pagado');
+  assert.deepEqual(historial([pago(5000000)], [{ ...planCRC, cuotasPagadas: 2, primerCorte: '2026-10-28' }]), [[3, 0, ['2026-12-20', 5000000]]]);
+  assert.deepEqual(historial([pago(3000000, el('2027-01-05')), pago(2000000)]), [[1, 0, ['2026-12-20', 2000000], ['2027-01-05', 3000000]]], 'da igual en qué orden los anotaste');
+  assert.deepEqual(historial([pago(5000000)], [{ ...planCRC, primerCorte: '2026-12-27' }]), [[1, 0, ['2026-12-20', 5000000]]], 'aunque cambies el día de corte de la tarjeta');
+});
+
+test('comprar más después de pagar no borra la cuota pagada ni la cuenta dos veces', () => {
+  const pagada = [1, 0, ['2026-12-20', 5000000]];
+  const antes = [...compraYCuota, pago(13000000), compra(700000, el('2026-12-26'))];
+  assert.deepEqual(historial(antes), [pagada]);
+  assert.deepEqual(historial([...antes, pago(700000, el('2027-01-08'))]), [pagada]);
+  assert.deepEqual(historial([...antes, pago(300000, el('2027-01-08'))]), [pagada]);
+  const adelantada = [...antes, pago(5700000, el('2027-01-08'))];
+  assert.deepEqual(historial(adelantada), [pagada, [2, 0, ['2027-01-08', 5000000]]]);
+});
+
+test('comprar algo más tarde el mismo día tampoco toca la cuota que ya pagaste', () => {
+  const con = (hora) => historial([...compraYCuota, pago(13000000), compra(700000, { fecha: `2026-12-20T${hora}` })]);
+  assert.deepEqual(con('15:00'), [[1, 0, ['2026-12-20', 5000000]]]);
+  assert.deepEqual(con('08:00'), [[1, 700000, ['2026-12-20', 4300000]]], 'la compra de antes sí la cubre ese pago');
+  const dosPagos = [...compraYCuota, pago(10000000), pago(3000000, { fecha: '2026-12-20T18:00' })];
+  assert.deepEqual(historial(dosPagos), [[1, 0, ['2026-12-20', 2000000], ['2026-12-20', 3000000]]]);
+  assert.deepEqual(historial([pago(1000000), compra(30000000, { planId: 'p', fecha: '2026-12-20T12:00' })]), [[1, 4000000, ['2026-12-20', 1000000]]]);
+});
+
+test('lo que pagaste de más antes de comprar a cuotas cuenta desde el día de esa compra', () => {
+  const aCuotas = compra(30000000, { planId: 'p', ...el('2026-12-22') });
+  assert.deepEqual(historial([pago(1000000), aCuotas]), [[1, 4000000, ['2026-12-22', 1000000]]]);
+  assert.deepEqual(historial([pago(1000000), aCuotas], [planCRC], '2026-12-21'), [], 'antes de comprarla no hay nada que pagar');
+  const conExtra = [aCuotas, pago(5000000, el('2026-12-23')), pago(1000000, { planId: 'p', ...el('2027-01-05') })];
+  assert.deepEqual(historial(conExtra), [[1, 0, ['2026-12-23', 5000000]], [6, 4000000, ['2027-01-05', 1000000]]], 'un abono extra no cambia el día en que la compraste');
+});
+
+test('un abono extra cuenta como cuotas pagadas ese día, desde la última', () => {
+  const extra = pago(7000000, { planId: 'p' });
+  assert.deepEqual(historial([extra]), [[5, 3000000, ['2026-12-20', 2000000]], [6, 0, ['2026-12-20', 5000000]]]);
+  const total = historial([extra, pago(50000000, el('2027-01-02'))]).flatMap(([, , ...hechos]) => hechos).reduce((suma, [, monto]) => suma + monto, 0);
+  assert.equal(total, 30000000);
+});
+
+test('sin compras a cuotas no hay historial, y las de otra tarjeta no salen', () => {
+  assert.deepEqual(historialDeCuotas({ cuenta, movimientos: [pago(100)], planes: [{ ...planCRC, cuentaId: 'otra' }, { ...planCRC, borrado: true }], hoy: '2027-01-01' }), []);
+});
+
+const flotando = { fechaCargo: SIN_PROCESAR };
+
+test('una compra sin procesar va siempre en el corte abierto, y al procesarse se queda en el de ese día', () => {
+  const vieja = (extra) => compra(850000, { fecha: '2026-11-27T10:00', ...extra });
+  assert.deepEqual(['2026-11-27', '2026-12-24', '2027-01-03'].map((hoy) => corteDeMovimiento(vieja(flotando), cuenta, hoy)), ['2026-11-28', '2026-12-28', '2027-01-28']);
+  const pendientes = (extra) => ver([compra(100000, el('2026-11-20')), vieja(extra)]).cortes.map(({ corte, pendiente }) => [corte, pendiente.CRC]);
+  assert.deepEqual(pendientes({}), [['2026-11-28', 950000]]);
+  assert.deepEqual(pendientes(flotando), [['2026-11-28', 100000], ['2026-12-28', 850000]]);
+  assert.deepEqual(pendientes({ fechaCargo: '2026-12-10' }), pendientes(flotando));
+  const flotante = (extra) => ver([vieja(extra)]).flotante.CRC;
+  assert.deepEqual([flotando, { fechaCargo: '2026-12-24' }, { fechaCargo: '2026-12-24T18:00' }, { ...flotando, corte: '2026-11-28' }].map(flotante), [850000, 0, 0, 0]);
+  assert.equal(corteDeMovimiento(vieja({ fechaCargo: '2026-12-10' }), cuenta, '2027-01-03'), '2026-12-28');
+});
+
+test('lo que está sin procesar es lo último que cubre un pago', () => {
+  const con = (pagado) => ver([compra(8000000), compra(850000, flotando), ...(pagado ? [pago(pagado)] : [])], [planCRC]);
+  const mirar = ({ flotante, planes: [{ saldo }], cortes }) => [flotante.CRC, saldo, loQueDebes(cortes, '2026-12-28').hoy.CRC];
+  assert.deepEqual([0, 8000000, 13000000, 13500000, 13850000].map((pagado) => mirar(con(pagado))),
+    [[850000, 30000000, 13850000], [850000, 30000000, 5850000], [850000, 25000000, 850000], [350000, 25000000, 350000], [0, 25000000, 0]]);
+  assert.deepEqual(ver([compra(100), compra(700, { ...flotando, moneda: 'USD' })]).flotante, { CRC: 0, USD: 700 });
+  assert.deepEqual(ver([compra(100)]).flotante, { CRC: 0, USD: 0 });
+  const enDolares = [compra(700, { moneda: 'USD' }), compra(300, { ...flotando, moneda: 'USD' }), pago(10700, { moneda: 'USD' })];
+  assert.equal(ver(enDolares, [plan]).planes[0].saldo, 50000);
+});
+
+test('procesar una compra después no mueve la cuota que ya habías pagado', () => {
+  const con = (extra, ...pagos) => historial([compra(8000000), compra(850000, extra), pago(13000000), ...pagos]);
+  const pagada = [[1, 0, ['2026-12-20', 5000000]]];
+  assert.deepEqual(con(flotando), pagada);
+  assert.deepEqual(con({ fechaCargo: '2026-12-26' }), pagada);
+  assert.deepEqual(con({ fechaCargo: '2026-12-30' }, pago(850000, el('2027-01-05'))), pagada);
+});
+
+test('comprar algo después de pagar la cuota no la vuelve a mostrar sin pagar', () => {
+  const quedan = (movimientos, planes = [planCRC]) => sinDetalle(planesPorPagar({ cuenta, movimientos, planes, hoy: '2026-12-31' }));
+  const pagado = [...compraYCuota, pago(13000000)];
+  assert.deepEqual(quedan(pagado), [{ id: 'p', saldo: 25000000, restantes: 5 }]);
+  assert.deepEqual(quedan([...pagado, compra(700000, el('2026-12-26'))]), quedan(pagado));
+  assert.deepEqual(quedan([...pagado, pago(5400000, el('2026-12-30'))]), [{ id: 'p', saldo: 19600000, restantes: 4 }]);
+  assert.deepEqual(quedan([pago(40000000)]), [{ id: 'p', saldo: 0, restantes: 0 }]);
+  const [{ cuotas }] = planesPorPagar({ cuenta, movimientos: pagado, planes: [planCRC], hoy: '2026-12-31' });
+  assert.deepEqual(cuotas[0], { corte: '2027-01-28', monto: 5000000 });
 });

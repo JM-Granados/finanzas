@@ -1,10 +1,11 @@
-import { gastosEn, ingresosEn } from '../analisis.js';
+import { DEUDAS, gastosEn, ingresosEn } from '../analisis.js';
 import { quincenasPendientes } from '../cuadre.js';
 import { fijosPendientes, saltar, usarApartado } from '../deudas.js';
 import { costoDe, entra, esAutomatico, gastoDevuelto, ladosEn } from '../movimientos.js';
-import { INGRESOS } from '../presupuesto.js';
+import { compromisosEsperados, INGRESOS } from '../presupuesto.js';
 import { proyectar } from '../proyeccion.js';
 import { categoriasDe, leerMonto, pagarFijo, quincenaConfirmada } from '../registro.js';
+import { sinProcesar } from '../tarjeta.js';
 import {
   aceptarFijo, correoAtrasado, cuentasDeTraspaso, esSinpe, faltanPorRevisar, fijoSugerido, gastosParaDevolver, noEsFijo, nombreDeRegla,
 } from '../revision.js';
@@ -24,6 +25,7 @@ const POR_CATEGORIA = {
   entretenimiento: ['film-slate', 'morado'],
   finanzas: ['coins', 'amarillo'],
   ingresos: ['arrow-down-left', 'menta'],
+  [DEUDAS]: ['coins', 'amarillo'],
 };
 const POR_TIPO = {
   gasto: ['Gasto', ...SIN_ICONO],
@@ -97,6 +99,17 @@ export function contraTope({ gastado, tope, queda, porPagar = 0, propio = tope, 
     parte: tope ? gastado / tope : Number(gastado > 0), color: queda < 0 ? 'rojo' : cerca ? 'amarillo' : 'menta', clase: queda < 0 ? 'mal' : '',
     detalle: [lleva, falta, dias !== undefined && porDias({ dias, precio })].filter(Boolean).join(' · '),
   };
+}
+
+export function filaDeDeudas(estado, periodo, hoy, { categorias }) {
+  const cerrado = periodo.hasta < hoy;
+  const pagado = categorias.find(({ id }) => id === DEUDAS)?.monto ?? 0;
+  const falta = cerrado ? 0 : compromisosEsperados(estado, periodo, hoy).falta;
+  const [icono, color] = iconoDeCategoria({ id: DEUDAS });
+  return pagado + falta > 0 && renglon({
+    icono, color, titulo: 'Cuotas y préstamos', detalle: falta > 0 ? `Faltan ${total(falta)} por pagar` : cerrado ? 'Lo que pagaste' : 'Nada más por pagar',
+    valor: total(pagado), href: `#analisis/${periodo.id}/${DEUDAS}`,
+  });
 }
 
 export function contraLimite({ id, limite }, cupo) {
@@ -189,17 +202,16 @@ export function rotulo(estado, m) {
   const persona = deudas.find(({ id }) => id === m.deudaId)?.persona;
   const [titulo, ...resto] = new Set([persona, m.comercio, m.descripcion, subtipo?.nombre, categoria?.nombre ?? tipo].filter(Boolean));
   const [icono, color] = m.partes ? DIVIDIDO : categoria ? iconoDeCategoria(categoria) : sacado || destino?.clase === 'ahorro' ? AHORRO : POR_TIPO[m.tipo]?.slice(1) ?? SIN_ICONO;
-  const detalle = [m.partes && divisionDe(m), ...resto.reverse(), (sacado ? destino : cuenta)?.nombre, esAutomatico(m) && 'anotado solo', m.estado === 'por_revisar' && 'por revisar', m.estado === 'ignorado' && 'ignorado'];
+  const detalle = [m.partes && divisionDe(m), ...resto.reverse(), (sacado ? destino : cuenta)?.nombre, esAutomatico(m) && 'anotado solo', sinProcesar(m) && 'sin procesar', m.estado === 'por_revisar' && 'por revisar', m.estado === 'ignorado' && 'ignorado'];
   return { titulo, detalle: detalle.filter(Boolean).join(' · '), icono, color };
 }
 
 const sumaDe = (lista, categoria) => lista.reduce((total, { m, monto, categoriaId = m.categoriaId }) => total + (!categoria || categoriaId === categoria ? monto : 0), 0);
 
-export function gastoDelDia(estado, movimientos, intereses = new Map(), categoria) {
-  const gastos = movimientos.filter((m) => m.estado !== 'ignorado' && (m.tipo === 'gasto' || intereses.get(m.id) > 0));
-  const moneda = (m) => (intereses.get(m.id) > 0 ? m : costoDe(estado.cuentas, m)).moneda;
-  if (!estado.config.tasaRef && gastos.some((m) => moneda(m) !== 'CRC')) return null;
-  return sumaDe(gastosEn(estado, gastos, intereses), categoria);
+export function gastoDelDia(estado, movimientos, categoria) {
+  const gastos = movimientos.filter((m) => m.estado !== 'ignorado' && ['gasto', 'abono_mio'].includes(m.tipo));
+  if (!estado.config.tasaRef && gastos.some((m) => costoDe(estado.cuentas, m).moneda !== 'CRC')) return null;
+  return sumaDe(gastosEn(estado, gastos), categoria);
 }
 
 export function ingresoDe(estado, movimientos, categoria) {

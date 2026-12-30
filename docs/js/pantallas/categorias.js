@@ -28,11 +28,18 @@ export function avance(verbo, { hecho, tope, porPagar = 0, vacio }) {
   return hecho ? `${lleva} · ${falta.toLowerCase()}` : falta;
 }
 
-export function cuandoToca({ numero, plazo, moneda, vence, monto: total, falta, enPeriodo }, modo, hoy, hecha = 'ya la pagaste') {
+export function cuandoToca({ numero, plazo, moneda, vence, pagado, falta, completas, enPeriodo }, modo, hoy, hecha = numero ? 'ya la pagaste' : 'ya pagaste') {
+  const suya = numero && `cuota ${numero} de ${plazo}`;
+  if (enPeriodo && !falta && numero && completas !== 1) return completas ? `${completas} cuotas de ${plazo} · ya las pagaste` : `Adelantaste parte de la ${suya}`;
   const cuando = !enPeriodo ? `va el ${fecha(vence)}, en ${modo === 'mes' ? 'otro mes' : 'otra quincena'}`
     : !falta ? hecha : vence === hoy ? 'vence hoy' : `${vence < hoy ? 'venció' : 'vence'} el ${fecha(vence)}`;
-  return conMayuscula([numero && `cuota ${numero} de ${plazo}`, cuando, falta > 0 && falta < total && `faltan ${dinero(falta, moneda)}`].filter(Boolean).join(' · '));
+  return conMayuscula([suya, cuando, falta > 0 && pagado > 0 && `pagaste ${dinero(pagado, moneda)} · faltan ${dinero(falta, moneda)}`].filter(Boolean).join(' · '));
 }
+
+export const filasDeCuotas = (cuotas, modo, hoy) => cuotas.map((cuota) => renglon({
+  ...(cuota.cuentaId ? { icono: 'coins', color: 'amarillo', href: `#tarjeta/${cuota.cuentaId}` } : { icono: 'bank', color: 'naranja', href: '#deudas' }),
+  titulo: cuota.nombre, detalle: cuandoToca(cuota, modo, hoy), valor: dinero(cuota.monto, cuota.moneda),
+}));
 
 export function categorias(ctx) {
   try {
@@ -83,11 +90,8 @@ function presupuesto({ estado, hoy, volver, pintar }) {
       renglon({ icono: 'plus', color: 'menta', titulo: 'Agregar categoría', href: '#categoria/nueva' })),
     cuotas.length > 0 && [
       subtitulo('Cuotas y préstamos', h('span', null, `Al mes ${dinero(alMes)}`)),
-      grupo(cuotas.map((cuota) => renglon({
-        ...(cuota.cuentaId ? { icono: 'coins', color: 'amarillo', href: `#tarjeta/${cuota.cuentaId}` } : { icono: 'bank', color: 'naranja', href: '#deudas' }),
-        titulo: cuota.nombre, detalle: cuandoToca(cuota, modo, hoy), valor: dinero(cuota.monto, cuota.moneda),
-      }))),
-      h('p', { class: 'nota' }, 'El pago de la tarjeta no se suma: sus compras ya están en Gastos, y sus cuotas aquí.'),
+      grupo(filasDeCuotas(cuotas, modo, hoy)),
+      h('p', { class: 'nota' }, `Cada cuota cuenta en ${modo === 'mes' ? 'el mes' : 'la quincena'} en que la pagas. El pago de la tarjeta no se suma aparte: sus compras ya están en Gastos.`),
     ],
     ahorros.length > 0 && [
       subtitulo('Ahorro'),
