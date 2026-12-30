@@ -27,7 +27,7 @@ test('el comprometido dice de qué está hecho, y siempre suma lo mismo', () => 
   });
   assert.deepEqual(r.separado.map(({ clase, nombre, vence, monto, compras, cuotas, planes }) => ({ clase, nombre, vence, monto, compras, cuotas, planes })), [
     { clase: 'tarjeta', nombre: 'Visa', vence: '2027-01-11', monto: 4300000, compras: 3000000, cuotas: 1300000, planes: [{ id: 'tele', monto: 1000000 }, { id: 'silla', monto: 300000 }] },
-    { clase: 'tarjeta', nombre: 'Visa', vence: '2027-02-11', monto: 500000, compras: 500000, cuotas: 0, planes: [] },
+    { clase: 'tarjeta', nombre: 'Visa', vence: '2027-02-11', monto: 1800000, compras: 500000, cuotas: 1300000, planes: [{ id: 'tele', monto: 1000000 }, { id: 'silla', monto: 300000 }] },
     { clase: 'cuota', nombre: 'Banco', vence: '2027-01-05', monto: 4000000, compras: undefined, cuotas: undefined, planes: undefined },
     { clase: 'fijo', nombre: 'Luz', vence: '2027-01-10', monto: 2000000, compras: undefined, cuotas: undefined, planes: undefined },
   ]);
@@ -45,7 +45,7 @@ test('si pagaste lo procesado, lo que queda es la compra sin procesar y no una c
 test('si pagaste una parte, primero se cubren las compras y lo que falta es cuota', () => {
   const movimientos = [compra('super', 3000000), pago(3500000)];
   const { separado } = ver({ movimientos, planes: [plan('tele', 6000000, 6)] });
-  assert.deepEqual(separado.map(({ monto, compras, cuotas, planes }) => [monto, compras, cuotas, planes]), [[500000, 0, 500000, [{ id: 'tele', monto: 500000 }]]]);
+  assert.deepEqual(separado.map(({ monto, compras, cuotas, planes }) => [monto, compras, cuotas, planes]), [[500000, 0, 500000, [{ id: 'tele', monto: 500000 }]], [1000000, 0, 1000000, [{ id: 'tele', monto: 1000000 }]]]);
   const dos = ver({ movimientos, planes: [plan('tele', 1800000, 6), plan('silla', 2100000, 3)] }).separado[0];
   assert.deepEqual([dos.monto, dos.planes], [500000, [{ id: 'silla', monto: 500000 }]], 'igual que en la pantalla de la tarjeta');
 });
@@ -71,12 +71,14 @@ test('la pantalla dice cada cosa en la moneda elegida, y al lado la suya', () =>
       ['Compras', undefined, undefined, '₡30.000', '#tarjeta/visa'],
       ['tele', 'Cuota a tasa cero', undefined, '₡10.000', '#tarjeta/visa'],
       ['juego', 'Cuota a tasa cero', '$100', '₡44.000', '#tarjeta/visa'],
+      ['tele', 'Cuota a tasa cero', undefined, '₡10.000', '#tarjeta/visa'],
+      ['juego', 'Cuota a tasa cero', '$100', '₡44.000', '#tarjeta/visa'],
       ['Seguro', 'Vence el 9 ene', '$10', '₡4.550', '#deudas'],
       ['Cable', 'Vence el 10 ene', '$20', '₡10.000', '#deudas'],
     ]);
     verTotalesEn('USD', 500);
     assert.deepEqual(filas().map(([titulo, , otra, valor]) => [titulo, otra, valor]), [
-      ['Compras', '₡30.000', '$60'], ['tele', '₡10.000', '$20'], ['juego', '₡44.000', '$88'], ['Seguro', '₡4.550', '$9,10'], ['Cable', undefined, '$20'],
+      ['Compras', '₡30.000', '$60'], ['tele', '₡10.000', '$20'], ['juego', '₡44.000', '$88'], ['tele', '₡10.000', '$20'], ['juego', '₡44.000', '$88'], ['Seguro', '₡4.550', '$9,10'], ['Cable', undefined, '$20'],
     ], 'en dólares suma lo mismo que en Inicio');
   } finally {
     verTotalesEn('CRC');

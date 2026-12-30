@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { abiertas, asignacionInicial, resumen, saldoBanco } from '../docs/js/motor.js';
-import { SIN_PROCESAR } from '../docs/js/tarjeta.js';
+import { loQueDebes, resumenTarjeta, SIN_PROCESAR } from '../docs/js/tarjeta.js';
 
 const FERIADOS = ['01-01', '12-01', '12-25'];
 const debito = (saldoInicial, extra = {}) => ({
@@ -108,14 +108,51 @@ test('una quincena que entró antes de su fecha no se cuenta dos veces', () => {
   assert.deepEqual(r.quincenas[0], { fecha: '2026-11-30', entra: 0, comprometido: 0, queda: 80000 });
 });
 
-test('la cuota a tasa cero se aparta en el último pago antes de vencer', () => {
+test('la cuota a tasa cero se aparta con sus compras, hasta el corte abierto', () => {
   const plan = { id: 'p', cuentaId: 'visa', total: 60000, moneda: 'CRC', plazo: 6, primerCorte: '2026-12-28', cuotasPagadas: 0 };
   const e = estado(40000, [], { planes: [plan] });
-  const r = resumen(e, '2026-12-16');
-  assert.equal(r.comprometido, 0);
-  assert.deepEqual(r.quincenas.map(({ fecha, comprometido }) => [fecha, comprometido]),
-    [['2026-12-31', 10000], ['2027-01-15', 0], ['2027-01-29', 10000]]);
-  assert.equal(resumen(e, '2026-12-31').comprometido, 10000);
+  const ver = (hoy, extra) => { const r = resumen({ ...e, ...extra }, hoy); return [r.comprometido, r.quincenas.map(({ fecha, comprometido }) => [fecha, comprometido])]; };
+  assert.deepEqual(ver('2026-11-28'), [0, [['2026-11-30', 0], ['2026-12-15', 0], ['2026-12-31', 10000]]], 'todavía es de un corte que no abre');
+  assert.deepEqual(ver('2026-11-29'), [10000, [['2026-11-30', 0], ['2026-12-15', 0], ['2026-12-31', 0], ['2027-01-15', 0], ['2027-01-29', 10000]]]);
+  assert.deepEqual(ver('2026-12-28')[0], 10000);
+  assert.deepEqual(ver('2026-12-29')[0], 20000, 'al abrir el corte siguiente entra su cuota');
+  assert.deepEqual(ver('2026-12-29', { movimientos: [mov('traslado', 20000, '2026-12-29T09:00', { destinoId: 'visa' })] })[0], 0);
+});
+
+test('pagar todo lo que debes hoy en la tarjeta no baja el disponible', () => {
+  const planes = [{ id: 'p', cuentaId: 'visa', total: 60000, moneda: 'CRC', plazo: 6, primerCorte: '2026-12-28', cuotasPagadas: 0 }];
+  const movimientos = [compra(7000, '2026-12-20T10:00'), compra(3000, '2026-12-29T10:00')];
+  const hoy = '2026-12-30';
+  const debes = loQueDebes(resumenTarjeta({ cuenta: visa, movimientos, planes, hoy }).cortes, '2027-01-28').hoy.CRC;
+  const antes = resumen(estado(90000, movimientos, { planes }), hoy);
+  assert.deepEqual([debes, antes.comprometido, antes.disponible], [30000, 30000, 60000]);
+  const despues = resumen(estado(90000, [...movimientos, mov('traslado', debes, `${hoy}T11:00`, { destinoId: 'visa' })], { planes }), hoy);
+  assert.deepEqual([despues.banco, despues.comprometido, despues.disponible], [60000, 0, 60000]);
+});
+
+test('la cuota de hoy no adelanta la compra que apartaste para otra quincena', () => {
+  const planes = [{ id: 'p', cuentaId: 'visa', total: 60000, moneda: 'CRC', plazo: 6, primerCorte: '2026-12-28', cuotasPagadas: 0 }];
+  const movimientos = [compra(25000, '2026-12-16T10:00', [{ fecha: '2026-12-31', monto: 25000 }])];
+  const ver = (...mas) => { const r = resumen(estado(90000, [...movimientos, ...mas], { planes }), '2026-12-16'); return [r.comprometido, r.separado.map(({ compras, cuotas }) => [compras, cuotas]), r.quincenas[0].comprometido]; };
+  assert.deepEqual(ver(), [10000, [[0, 10000]], 25000]);
+  assert.deepEqual(ver(mov('traslado', 15000, '2026-12-16T11:00', { destinoId: 'visa' })), [0, [], 20000]);
+});
+
+test('la cuota de un corte que no abre espera su quincena, con el corte de cada tarjeta y los feriados', () => {
+  const plan = { id: 'p', cuentaId: 'visa', total: 60000, moneda: 'CRC', plazo: 6, primerCorte: '2026-12-28', cuotasPagadas: 0 };
+  const ver = (extra, hoy) => { const r = resumen(estado(90000, [], extra), hoy); return [r.comprometido, r.quincenas.filter(({ comprometido }) => comprometido).map(({ fecha, comprometido }) => [fecha, comprometido])]; };
+  const otra = { cuentas: [debito(90000), { ...visa, diaCorte: 5, diaPago: 20 }], planes: [{ ...plan, primerCorte: '2027-01-05' }] };
+  assert.deepEqual(ver(otra, '2026-12-10'), [10000, [['2027-02-15', 10000]]]);
+  assert.deepEqual(ver(otra, '2026-12-05'), [0, [['2027-01-15', 10000]]]);
+  const { config } = estado(0);
+  assert.deepEqual(ver({ planes: [plan], config: { ...config, feriados: [...FERIADOS, '01-29'] } }, '2026-12-16'), [10000, [['2027-01-28', 10000]]]);
+});
+
+test('una compra del corte siguiente se separa hoy, y la cuota de ese corte no', () => {
+  const planes = [{ id: 'p', cuentaId: 'visa', total: 60000, moneda: 'CRC', plazo: 6, primerCorte: '2026-12-28', cuotasPagadas: 0 }];
+  const r = resumen(estado(90000, [compra(7000, '2026-12-14T10:00', undefined, { corte: '2027-01-28' })], { planes }), '2026-12-16');
+  assert.deepEqual(r.separado.map(({ corte, compras, cuotas, planes: suyos }) => [corte, compras, cuotas, suyos]),
+    [['2026-12-28', 0, 10000, [{ id: 'p', monto: 10000 }]], ['2027-01-28', 7000, 0, []]]);
 });
 
 test('un pago parcial cubre primero lo apartado para antes', () => {

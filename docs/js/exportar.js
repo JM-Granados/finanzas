@@ -32,7 +32,7 @@ const GUIA = [
   'De paso es dinero que entra y sale sin ser mío: no es gasto ni ingreso.',
   'Los ahorros son cuentas aparte: no cuentan en el banco ni en lo disponible, y pasar plata ahí no es un gasto.',
   'Una devolución baja el gasto que me devolvieron: no es ingreso. Un movimiento dividido sale en una fila por cada parte.',
-  'Comprometido es lo que ya debo separar para la tarjeta y para los pagos que vencen antes de la próxima quincena.',
+  'Comprometido es lo que ya debo separar: las compras y las cuotas de la tarjeta hasta el corte abierto, y los otros pagos que vencen antes de la próxima quincena.',
   'Sin riesgo es lo que puedo gastar contando las quincenas que faltan y lo que vence antes.',
   'En la lista, "sin cuenta" no mueve ningún saldo y "por revisar" todavía no está confirmado.',
 ];

@@ -109,7 +109,7 @@ test('en toda la app, la compra en dólares pesa lo mismo que si estuviera en co
   const { periodo } = elegirPeriodo(enDolares, 'mes', undefined, HOY);
   const sinTasa = (filas) => filas.map(({ tasa, ...fila }) => fila);
   const medidas = {
-    resumen: (e) => resumen(e, HOY),
+    resumen: (e) => { const r = resumen(e, HOY); return { ...r, separado: r.separado.map((parte) => ({ ...parte, planes: sinTasa(parte.planes) })) }; },
     totales: (e) => totales(e, HOY),
     patrimonio: (e) => patrimonio(e, HOY),
     enCero: (e) => enCero(e, visa, HOY),

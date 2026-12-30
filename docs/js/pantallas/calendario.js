@@ -49,7 +49,7 @@ export function calendario(ctx) {
         icono: 'calendar-blank', color: 'menta', titulo: fecha(q.fecha), valor: total(q.queda), clase: q.queda < 0 ? 'mal' : '',
         detalle: `Entra ${total(q.entra)} · sale ${total(q.comprometido)}`,
       }))),
-      h('p', { class: 'nota' }, 'Aquí el número es tu disponible: aparta de una vez lo que vence antes de la quincena siguiente.'),
+      h('p', { class: 'nota' }, 'Aquí el número es tu disponible: aparta de una vez lo que debes hoy en la tarjeta y lo que vence antes de la quincena siguiente.'),
     ],
   ];
 }
