@@ -51,6 +51,9 @@ test('sin pedir una, muestra la última que terminó', () => {
   assert.equal(cierreDe(estado, undefined, '2026-12-16').cerrado, false);
   assert.equal(cierreDe(hacer([]), '2026-12-31', '2027-01-16').conTope, true);
   assert.equal(cierreDe(hacer([], { categorias: [] }), '2026-12-31', '2027-01-16').conTope, false);
+  const soloFijos = hacer([mov('gasto', 900, '2027-01-05', { categoriaId: 'casa', fijoId: 'f' }), mov('gasto', 500, '2027-01-05', { categoriaId: 'casa' })], { categorias: [{ id: 'casa', nombre: 'Casa', subtipos: [] }] });
+  const { conTope, pasadas } = cierreDe(soloFijos, '2026-12-31', '2027-01-16');
+  assert.deepEqual([conTope, pasadas], [false, []], 'un pago fijo no es un tope');
 });
 
 test('la primera quincena no se compara con una que no existe', () => {

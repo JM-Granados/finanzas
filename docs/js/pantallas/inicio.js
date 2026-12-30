@@ -17,7 +17,7 @@ import { cabecera, campo, cifra, dinero, fecha, ficha, formulario, grupo, h, ins
 import { encenderAvisos } from './ajustes.js';
 import { loQueViene } from './calendario.js';
 import {
-  alCambio, avisoDeFijoNuevo, avisosDeFijos, avisosDeQuincena, conBarra, contraLimite, contraTope, filaDeMovimiento, iconoDeCategoria, modoDePeriodo, rangoDe, resumenDeCorreos,
+  alCambio, avisoDeFijoNuevo, avisosDeFijos, avisosDeQuincena, conBarra, contraLimite, contraTope, faltaElDolar, filaDeMovimiento, iconoDeCategoria, modoDePeriodo, rangoDe, resumenDeCorreos,
   selectorDeMoneda,
 } from './comunes.js';
 import { montos } from './tarjeta.js';
@@ -39,7 +39,8 @@ function arco(parte) {
 function gastosDelPeriodo({ estado, hoy }) {
   const modo = modoDePeriodo();
   const { periodo } = elegirPeriodo(estado, modo, undefined, hoy);
-  const { categorias, queda } = presupuestos(estado, periodo, hoy);
+  const { categorias: todas, queda } = presupuestos(estado, periodo, hoy);
+  const categorias = todas.filter((suya) => suya.queda !== undefined);
   const sobra = queda < 0 ? `Te pasaste por ${total(-queda)}` : `Quedan ${total(queda)}`;
   return [
     subtitulo(modo === 'mes' ? 'Este mes' : 'Esta quincena', h('span', null, rangoDe(periodo))),
@@ -78,7 +79,7 @@ const cuentas = (ctx) => [
 
 const sinDolar = (ctx) => [
   cabecera('Inicio'),
-  grupo(renglon({ icono: 'currency-dollar', color: 'naranja', titulo: 'Falta el precio del dólar', detalle: 'Escríbelo en Ajustes para poder sumar tus cuentas', href: '#ajustes' })),
+  faltaElDolar(),
   cuentas(ctx),
 ];
 

@@ -4,6 +4,9 @@ import { cambiosDe } from './movimientos.js';
 
 const MONEDAS = ['CRC', 'USD'];
 const cero = () => ({ CRC: 0, USD: 0 });
+
+export const corteDeMovimiento = (m, { diaCorte }) => (m.corte ? sumarMeses(m.corte, 0, diaCorte) : corteDe(m.fechaCargo || m.fecha, diaCorte));
+
 const sumar = (lista) => lista.reduce((total, { monto }) => total + monto, 0);
 
 export function cuotasDe(plan, extras, diaCorte = Number(plan.primerCorte.slice(8))) {
@@ -17,6 +20,19 @@ export function cuotasDe(plan, extras, diaCorte = Number(plan.primerCorte.slice(
     resto -= baja;
   }
   return cuotas.filter(({ monto }) => monto > 0);
+}
+
+export function loQueDebes(cortes, abierto) {
+  const hoy = cero();
+  const despues = cero();
+  for (const { corte, compras, pagado, pendiente } of cortes) {
+    for (const moneda of MONEDAS) {
+      const ya = corte <= abierto ? pendiente[moneda] : Math.max(0, compras[moneda] - pagado[moneda]);
+      hoy[moneda] += ya;
+      despues[moneda] += pendiente[moneda] - ya;
+    }
+  }
+  return { hoy, despues };
 }
 
 export function aplicarPago(cortes, monto, moneda) {
@@ -55,7 +71,7 @@ export function resumenTarjeta({ cuenta, movimientos, planes, hoy, tasa }) {
   for (const deuda of cuenta.deudaInicial ?? []) comprar(deuda.corte, { ...deuda, fecha: cuenta.fechaInicial });
   for (const { m, signo, monto, moneda } of cambiosDe(cuenta, movimientos, hoy)) {
     const propio = propios.find(({ plan }) => plan.id === m.planId);
-    const suyo = m.corte || corteDe(m.fechaCargo || m.fecha, cuenta.diaCorte);
+    const suyo = corteDeMovimiento(m, cuenta);
     if (signo < 0 && !propio) {
       comprar(suyo, { monto, moneda, fecha: m.fecha, asignacion: m.asignacion });
     } else if (signo > 0 && propio) {
@@ -89,7 +105,8 @@ export function resumenTarjeta({ cuenta, movimientos, planes, hoy, tasa }) {
   for (const { desde, monto, moneda } of devoluciones) aplicar(cortes.filter(({ corte }) => corte >= desde), monto, moneda);
   for (const moneda of MONEDAS) aplicar(cortes, pagos[moneda], moneda);
 
-  return { cortes, planes: saldosDePlanes(propios, cortes), cupo: cupoDe(cuenta.limite, cortes, tasa), aFavor };
+  const programadas = propios.flatMap(({ plan, cuotas }) => cuotas.map((cuota, i) => ({ ...cuota, planId: plan.id, numero: plan.cuotasPagadas + i + 1 })));
+  return { cortes, planes: saldosDePlanes(propios, cortes), programadas, cupo: cupoDe(cuenta.limite, cortes, tasa), aFavor };
 }
 
 function asignar(monto, asignacion, fecha, vence) {

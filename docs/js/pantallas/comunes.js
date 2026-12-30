@@ -64,6 +64,8 @@ export const selectorDeMoneda = ({ estado, pintar }) => estado.config.tasaRef > 
   },
 }, segmentos('totales', SIMBOLOS, monedaElegida(), 'monedas'));
 
+export const faltaElDolar = () => grupo(renglon({ icono: 'currency-dollar', color: 'naranja', titulo: 'Falta el precio del dólar', detalle: 'Escríbelo en Ajustes para poder sumar tus cuentas', href: '#ajustes' }));
+
 export const alCambio = ({ config: { tasaRef } }) => monedaElegida() === 'USD' && `Totales en dólares, a ${dinero(Math.round(tasaRef * 100))} cada uno.`;
 
 export function nombreDePeriodo(modo, periodo) {
@@ -84,22 +86,25 @@ export function conBarra(fila, parte, colorDeTope) {
 
 export const porDias = ({ dias, precio }, escribir = total) => `${dias} ${dias === 1 ? 'día' : 'días'} × ${escribir(precio)}`;
 
-export function contraTope({ gastado, tope, queda, dias, precio }, cerrado) {
+export function contraTope({ gastado, tope, queda, porPagar = 0, propio = tope, dias, precio }, cerrado) {
   if (tope === undefined) return { detalle: 'Sin tope' };
-  const parte = tope ? gastado / tope : Number(gastado > 0);
-  const resta = queda > 0 ? `${cerrado ? 'Sobraron' : 'Quedan'} ${total(queda)} de ${total(tope)}` : 'Llegaste al tope';
+  const falta = porPagar > 0 && `Falta pagar ${total(porPagar)}`;
+  const reservado = falta && !(queda > 0);
+  const resta = queda > 0 ? `${cerrado ? 'Sobraron' : 'Quedan'} ${total(queda)} de ${total(tope)}` : !reservado && 'Llegaste al tope';
+  const lleva = queda === undefined ? !falta && 'Ya pagaste lo fijo' : queda < 0 ? `Te pasaste por ${total(-queda)}` : resta;
+  const cerca = tope > 0 && queda * 5 <= propio && !reservado && dias === undefined;
   return {
-    parte, color: queda < 0 ? 'rojo' : parte >= 0.8 && dias === undefined ? 'amarillo' : 'menta', clase: queda < 0 ? 'mal' : '',
-    detalle: [queda < 0 ? `Te pasaste por ${total(-queda)}` : resta, dias !== undefined && porDias({ dias, precio })].filter(Boolean).join(' · '),
+    parte: tope ? gastado / tope : Number(gastado > 0), color: queda < 0 ? 'rojo' : cerca ? 'amarillo' : 'menta', clase: queda < 0 ? 'mal' : '',
+    detalle: [lleva, falta, dias !== undefined && porDias({ dias, precio })].filter(Boolean).join(' · '),
   };
 }
 
-export function contraLimite({ limite }, cupo) {
+export function contraLimite({ id, limite }, cupo) {
   if (!limite) return { detalle: 'Ponle su límite para ver cuánto te queda', href: '#ajustes' };
   if (cupo === undefined) return { detalle: 'Escribe el tipo de cambio en Ajustes', href: '#ajustes' };
   const parte = 1 - cupo / limite.monto;
   return {
-    href: '#tarjeta', parte, color: cupo < 0 ? 'rojo' : parte >= 0.8 ? 'amarillo' : 'menta', clase: cupo < 0 ? 'mal' : '',
+    href: `#tarjeta/${id}`, parte, color: cupo < 0 ? 'rojo' : parte >= 0.8 ? 'amarillo' : 'menta', clase: cupo < 0 ? 'mal' : '',
     valor: dinero(Math.abs(cupo), limite.moneda), detalle: `${cupo < 0 ? 'Te pasaste del límite' : 'Disponibles'} de ${dinero(limite.monto, limite.moneda)}`,
   };
 }

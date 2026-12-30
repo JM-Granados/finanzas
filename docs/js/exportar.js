@@ -21,7 +21,7 @@ const GUIA = [
   'Los montos del resumen usan punto para los miles y coma para los decimales. Los de la lista usan solo punto decimal.',
   'Una compra con tarjeta de crédito es gasto el día de la compra. El pago de la tarjeta es un traspaso entre mis cuentas, no otro gasto.',
   'En el gasto por categoría, una compra a tasa cero cuenta solo por la cuota de ese mes.',
-  'El tope es mi presupuesto de esta quincena, de un día de pago al siguiente. Las deudas y los pagos fijos no lo gastan, salvo los de una vez al mes.',
+  'El tope es mi presupuesto de esta quincena, de un día de pago al siguiente, y ya incluye los pagos fijos de cada categoría. Las deudas no lo gastan.',
   'De paso es dinero que entra y sale sin ser mío: no es gasto ni ingreso.',
   'Los ahorros son cuentas aparte: no cuentan en el banco ni en lo disponible, y pasar plata ahí no es un gasto.',
   'Una devolución baja el gasto que me devolvieron: no es ingreso. Un movimiento dividido sale en una fila por cada parte.',

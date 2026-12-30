@@ -5,7 +5,7 @@ import { montos } from './tarjeta.js';
 
 const CLASES = {
   quincena: { icono: 'arrow-down-left', color: 'menta', titulo: 'Quincena' },
-  tarjeta: { icono: 'credit-card', color: 'azul', antes: 'Pago de ', href: '#tarjeta' },
+  tarjeta: { icono: 'credit-card', color: 'azul', antes: 'Pago de ' },
   cuota: { icono: 'bank', color: 'naranja', antes: 'Cuota de ', href: '#deudas' },
   fijo: { icono: 'calendar-blank', color: 'azul', antes: '', href: '#deudas' },
   aporte: { icono: 'piggy-bank', color: 'verde', antes: 'Traspaso a ', href: '#ahorros' },
@@ -14,11 +14,11 @@ const CLASES = {
 
 const cuando = (dia, hoy) => (dia < hoy ? `Venció ${elDia(dia, hoy)}` : dia === hoy ? 'Hoy' : fecha(dia));
 
-export function loQueViene({ fecha: dia, clase: cual, nombre, montos: suyos, monto, queda }, hoy) {
+export function loQueViene({ fecha: dia, clase: cual, nombre, cuentaId, montos: suyos, monto, queda }, hoy) {
   const { antes, ...datos } = CLASES[cual];
   const quedaria = queda < 0 ? `faltan ${total(-queda)}` : `quedan ${total(queda ?? 0)}`;
   return {
-    ...datos, titulo: datos.titulo ?? `${antes}${nombre}`,
+    ...datos, ...(cual === 'tarjeta' && { href: `#tarjeta/${cuentaId}` }), titulo: datos.titulo ?? `${antes}${nombre}`,
     detalle: `${cuando(dia, hoy)} · ${queda === undefined ? 'pásalo a tu cuenta' : quedaria}`,
     valor: suyos && `${monto > 0 ? '+' : ''}${montos(suyos)}`, clase: monto > 0 ? 'entra' : queda < 0 ? 'mal' : '',
   };

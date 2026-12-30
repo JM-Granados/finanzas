@@ -1,4 +1,4 @@
-import { deudasPara, esPrestamo, interesesDe, verDeuda } from '../deudas.js';
+import { categoriaDeFijo, deudasPara, esPrestamo, interesesDe, verDeuda } from '../deudas.js';
 import { partesDe } from '../movimientos.js';
 import { periodosDe } from '../periodos.js';
 import { borrarMovimiento, categoriasDe, leerMonto, movimientoDesde, pagarFijo, prestamoDesde } from '../registro.js';
@@ -176,7 +176,7 @@ export function editor(ctx, { id, titulo, cuentaId, destinoId, moneda: monedaIni
     tipo: destinoId ? 'traslado' : tipo ?? 'gasto',
     cuentaId: cuentaId ?? (deDebito ? debito?.id : (enUso.find(({ id: suya }) => suya === pagoAnterior?.cuentaId) ?? enUso.find(({ id: suya }) => suya === localStorage.getItem('cuenta')) ?? enUso.find(({ clase }) => clase !== 'ahorro') ?? enUso[0]).id),
     destinoId, moneda: monedaInicial ?? deuda?.moneda ?? fijo?.moneda ?? 'CRC', monto: montoInicial ?? fijo?.monto, fecha: dia && dia !== hoy ? `${dia}T23:59` : momento(),
-    deudaId, extra, descripcion: fijo?.nombre, categoriaId: pagoAnterior?.categoriaId, subtipoId: pagoAnterior?.subtipoId,
+    deudaId, extra, descripcion: fijo?.nombre, ...(fijo && categoriaDeFijo(fijo, estado.movimientos)),
   };
   const dePaso = SENTIDOS.some(([valor]) => valor === m.tipo);
   const tipos = dePaso || TIPOS.some(([valor]) => valor === m.tipo) ? TIPOS : [...TIPOS, [m.tipo, nombreDeTipo(m.tipo)]];

@@ -98,8 +98,9 @@ function seccionDePresupuesto(estado, periodo, hoy) {
   const { categorias, queda, fijos, deudas } = presupuestos(estado, periodo, hoy);
   const cerrado = periodo.hasta < hoy;
   if (!categorias.length) return enlace('Poner un presupuesto', '#categorias');
+  const conTope = categorias.some((suya) => suya.queda !== undefined);
   return [
-    subtitulo('Presupuesto', h('span', { class: queda < 0 ? 'mal' : '' }, queda < 0 ? `Te pasaste por ${total(-queda)}` : `${cerrado ? 'Sobraron' : 'Quedan'} ${total(queda)}`)),
+    subtitulo('Presupuesto', conTope && h('span', { class: queda < 0 ? 'mal' : '' }, queda < 0 ? `Te pasaste por ${total(-queda)}` : `${cerrado ? 'Sobraron' : 'Quedan'} ${total(queda)}`)),
     grupo(categorias.map((suyo) => {
       const [nombre, color] = iconoDeCategoria(categoriaDe(estado, suyo.id));
       const { parte, color: colorDeBarra, detalle, clase } = contraTope(suyo, cerrado);
@@ -109,7 +110,7 @@ function seccionDePresupuesto(estado, periodo, hoy) {
       return fila;
     })),
     fijos + deudas > 0 && h('p', { class: 'nota' },
-      `Aparte: ${[fijos > 0 && `${total(fijos)} en pagos fijos`, deudas > 0 && `${total(deudas)} en cuotas, intereses y préstamos`].filter(Boolean).join(' y ')}. No gastan presupuesto.`),
+      `Aparte: ${[fijos > 0 && `${total(fijos)} en pagos fijos sin categoría`, deudas > 0 && `${total(deudas)} en cuotas, intereses y préstamos`].filter(Boolean).join(' y ')}. No son parte de estos topes.`),
   ];
 }
 

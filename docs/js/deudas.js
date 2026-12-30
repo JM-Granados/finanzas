@@ -74,7 +74,7 @@ export function verDeuda(deuda, movimientos, hoy, hasta = hoy) {
     cuotas.push({ vence, monto });
     queda = abonar({ saldo: queda, tasaAnual }, monto).saldo;
   }
-  return { saldo, intereses, cuotas };
+  return { saldo, intereses, cuotas, programadas: programadas.map(({ vence, pendiente }) => ({ vence, pagado: cuota - pendiente })) };
 }
 
 export function interesesDe({ deudas, movimientos }, hoy) {
@@ -112,7 +112,7 @@ export function cadaCuanto({ quincenal, cadaMeses }) {
 
 export const siguePagandose = ({ proximo, destinoId }, cuentas = []) => !(proximo >= cuentas.find(({ id }) => id === destinoId)?.vence);
 
-export function pagosPorVencer({ cuentas, deudas = [], fijos = [], movimientos }, hoy, hasta) {
+export function pagosPorVencer({ cuentas = [], deudas = [], fijos = [], movimientos }, hoy, hasta) {
   const cuotas = deudas.filter(({ clase }) => clase !== 'preste')
     .flatMap((deuda) => verDeuda(deuda, movimientos, hoy, hasta).cuotas.map((cuota) => ({ ...cuota, moneda: deuda.moneda, clase: 'cuota', nombre: deuda.persona })));
   const deFijos = fijos.flatMap((fijo) => {
@@ -130,6 +130,12 @@ export const enOrden = (fijos) => fijos.toSorted((a, b) => a.proximo.localeCompa
 
 export const ultimoCobro = (fijo, movimientos) => movimientos.filter((m) => m.fijoId === fijo.id && m.comercio)
   .sort((a, b) => b.fecha.localeCompare(a.fecha))[0];
+
+export function categoriaDeFijo(fijo, movimientos) {
+  const { categoriaId, subtipoId } = fijo.categoriaId ? fijo : movimientos.filter((m) => m.fijoId === fijo.id && m.categoriaId && cuenta(m))
+    .sort((a, b) => b.fecha.localeCompare(a.fecha))[0] ?? {};
+  return { categoriaId, subtipoId };
+}
 
 export function cobrosPosibles(fijo, movimientos, hoy) {
   const comercio = ultimoCobro(fijo, movimientos)?.comercio;

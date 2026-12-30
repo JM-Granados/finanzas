@@ -322,7 +322,7 @@ export function prestamoPerdido({ id, moneda }, monto, momento) {
 export function fijoDesde(datos, previo) {
   const nombre = datos.nombre.trim();
   const monto = leerMonto(datos.monto);
-  const { moneda, proximo, cuentaId, destinoId } = datos;
+  const { moneda, proximo, cuentaId, destinoId, categoriaId, subtipoId } = datos;
   const quincenal = datos.cadaMeses === 'quincena' || undefined;
   exigir(nombre, 'Escribe el nombre.');
   exigir(monto > 0, 'Escribe un monto mayor que cero.');
@@ -330,7 +330,7 @@ export function fijoDesde(datos, previo) {
   const dia = proximo === previo?.proximo ? previo.dia : Number(proximo.slice(8));
   return sinVacios({
     id: previo?.id ?? crypto.randomUUID(), nombre, monto, moneda, dia, cadaMeses: quincenal ? 1 : Number(datos.cadaMeses), quincenal, proximo,
-    automatico: datos.automatico ? true : undefined, cuentaId, destinoId,
+    automatico: datos.automatico ? true : undefined, cuentaId, destinoId, categoriaId, subtipoId,
   });
 }
 
@@ -414,7 +414,7 @@ const sinSubtipo = ({ subtipoId, ...resto }) => resto;
 
 const usaCategoria = ({ categoriaId, partes = [] }, id) => categoriaId === id || partes.some((parte) => parte.categoriaId === id);
 
-export const usosDeCategoria = (estado, id) => [...estado.movimientos, ...reglasDe(estado).flatMap(([, reglas]) => reglas.map(([, regla]) => regla))]
+export const usosDeCategoria = (estado, id) => [...estado.movimientos, ...estado.fijos, ...reglasDe(estado).flatMap(([, reglas]) => reglas.map(([, regla]) => regla))]
   .filter((objeto) => usaCategoria(objeto, id)).length;
 
 export function borrarCategoria(estado, id, destinoId) {
@@ -425,6 +425,7 @@ export function borrarCategoria(estado, id, destinoId) {
   exigir(destinoId && destinoId !== id, '¿A cuál categoría pasamos lo que tiene?');
   const pasar = (objeto) => (objeto.categoriaId === id ? { ...sinSubtipo(objeto), categoriaId: destinoId } : objeto);
   const movimientos = estado.movimientos.filter((m) => usaCategoria(m, id)).map((m) => ({ ...pasar(m), ...(m.partes && { partes: m.partes.map(pasar) }) }));
+  const fijos = estado.fijos.filter((fijo) => usaCategoria(fijo, id)).map(pasar);
   const reglas = cambiarReglas(estado, pasar);
-  return { ...cambios, ...(movimientos.length && { movimientos }), ...(Object.keys(reglas).length && { config: [{ ...estado.config, id: 'config', ...reglas }] }) };
+  return { ...cambios, ...(movimientos.length && { movimientos }), ...(fijos.length && { fijos }), ...(Object.keys(reglas).length && { config: [{ ...estado.config, id: 'config', ...reglas }] }) };
 }

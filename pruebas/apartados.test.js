@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { fijosPendientes, saltar, usarApartado } from '../docs/js/deudas.js';
+import { avanzar, fijosPendientes, saltar, usarApartado } from '../docs/js/deudas.js';
 import { resumen } from '../docs/js/motor.js';
 import { borrarMovimiento, fijoDesde, pagarFijo } from '../docs/js/registro.js';
 
@@ -87,6 +87,14 @@ test('el formulario de un pago fijo', () => {
   assert.throws(() => fijoDesde(datos({ nombre: '' })), /nombre/);
   assert.throws(() => fijoDesde(datos({ monto: '0' })), /mayor que cero/);
   assert.throws(() => fijoDesde(datos({ proximo: '' })), /fecha/);
+});
+
+test('un pago fijo guarda la categoría que eliges, y la suelta si la quitas', () => {
+  const datos = { nombre: 'Casa', monto: '50.000', moneda: 'CRC', proximo: '2027-01-31', cadaMeses: 'quincena' };
+  const guardado = fijoDesde({ ...datos, categoriaId: 'casa', subtipoId: 'renta' });
+  assert.deepEqual([guardado.categoriaId, guardado.subtipoId], ['casa', 'renta']);
+  assert.deepEqual([avanzar(guardado).categoriaId, saltar(guardado).fijo.subtipoId], ['casa', 'renta']);
+  assert.equal('subtipoId' in fijoDesde({ ...datos, categoriaId: 'comida' }, guardado), false);
 });
 
 test('borrar el pago de un fijo lo deja pendiente otra vez', () => {

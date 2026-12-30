@@ -1,7 +1,7 @@
 import { corteDe, diasDePago, sumarDias, sumarMeses } from './fechas.js';
 import { saldoBanco } from './motor.js';
 import { cambiosDe, entra } from './movimientos.js';
-import { resumenTarjeta } from './tarjeta.js';
+import { corteDeMovimiento, resumenTarjeta } from './tarjeta.js';
 
 const SIEMPRE = '9999-12-31';
 const CERCA = 5;
@@ -63,11 +63,11 @@ export function tocaCuadrar(cuenta, hoy) {
   return ultimo > (cuenta.cuadrado ?? '') ? ultimo : undefined;
 }
 
-const enSuCorte = (m, corte) => (m.corte || m.fecha.slice(0, 10)) <= corte;
+const enSuCorte = (m, cuenta, corte) => (m.corte ? corteDeMovimiento(m, cuenta) : m.fecha.slice(0, 10)) <= corte;
 
 export function cuadrarCorte({ estado, cuentaId, corte, banco }) {
   const cuenta = estado.cuentas.find(({ id }) => id === cuentaId);
-  const { cortes } = resumenTarjeta({ cuenta, movimientos: estado.movimientos.filter((m) => enSuCorte(m, corte)), planes: estado.planes, hoy: SIEMPRE });
+  const { cortes } = resumenTarjeta({ cuenta, movimientos: estado.movimientos.filter((m) => enSuCorte(m, cuenta, corte)), planes: estado.planes, hoy: SIEMPRE });
   return Object.keys(banco).map((moneda) => {
     const app = cortes.filter((otro) => otro.corte <= corte).reduce((total, { pendiente }) => total + pendiente[moneda], 0);
     const diferencia = banco[moneda] - app;
@@ -83,7 +83,7 @@ function pistasDeCorte({ movimientos }, cuenta, corte, { moneda, diferencia }) {
     && diasEntre(corte, m) <= 0 && diasEntre(corte, m) > -UN_MES);
 
   const cambios = cambiosDe(cuenta, movimientos, SIEMPRE).filter(({ m, ...cambio }) => !m.planId && cambio.monto === falta && cambio.moneda === moneda);
-  const estaDentro = ({ m, signo }) => (signo < 0 ? m.corte || corteDe(m.fechaCargo || m.fecha, cuenta.diaCorte) : m.corte || m.fecha.slice(0, 10)) <= corte;
+  const estaDentro = ({ m, signo }) => (signo < 0 ? corteDeMovimiento(m, cuenta) <= corte : enSuCorte(m, cuenta, corte));
   const mover = cambios.filter((cambio) => Math.abs(diasEntre(corte, cambio.m)) <= CERCA && (estaDentro(cambio) === (cambio.signo > 0)) === cobraDeMas)
     .map((cambio) => ({ tipo: 'mover', m: cambio.m, cambio: { ...cambio.m, corte: estaDentro(cambio) ? sumarMeses(corte, 1, cuenta.diaCorte) : corte } }));
   const dobles = cobraDeMas ? [] : repetidos(cambios.filter((cambio) => cambio.signo < 0 && estaDentro(cambio) && diasEntre(corte, cambio.m) > -UN_MES));

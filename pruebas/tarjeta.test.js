@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { aplicarPago, cuotasDe, resumenTarjeta } from '../docs/js/tarjeta.js';
+import { aplicarPago, corteDeMovimiento, cuotasDe, loQueDebes, resumenTarjeta } from '../docs/js/tarjeta.js';
 
 const cuenta = { id: 'visa', clase: 'credito', diaCorte: 28, diaPago: 11, fechaInicial: '2026-11-01' };
 const plan = { id: 'p', cuentaId: 'visa', total: 60000, moneda: 'USD', plazo: 6, primerCorte: '2026-12-28', cuotasPagadas: 0 };
@@ -151,4 +151,35 @@ test('la deuda que ya existía entra en su corte', () => {
 
 test('rechaza un pago extraordinario en otra moneda', () => {
   assert.throws(() => ver([pago(100, { planId: 'p' })], [plan]), /moneda/);
+});
+
+test('cambiar el día de corte no deja las compras movidas en un corte aparte', () => {
+  const movidas = [compra(100000, { fecha: '2026-12-05T10:00', corte: '2027-01-28' }), compra(200000, { fecha: '2026-12-29T10:00' })];
+  const cortes = (diaCorte) => resumenTarjeta({ cuenta: { ...cuenta, diaCorte }, movimientos: movidas, planes: [planCRC], hoy: '2026-12-30', tasa: 500 })
+    .cortes.slice(0, 2).map(({ corte, compras }) => [corte, compras.CRC]);
+  assert.deepEqual(cortes(28), [['2026-12-28', 0], ['2027-01-28', 300000]]);
+  assert.deepEqual(cortes(27), [['2026-12-27', 0], ['2027-01-27', 300000]]);
+  assert.deepEqual(cortes(31), [['2026-12-31', 200000], ['2027-01-31', 100000]]);
+});
+
+test('el corte de un movimiento es el suyo, o el que le toca por su fecha', () => {
+  assert.equal(corteDeMovimiento(compra(1, { fecha: '2026-12-27T23:59' }), cuenta), '2026-12-28');
+  assert.equal(corteDeMovimiento(compra(1, { fecha: '2026-12-28T10:00', fechaCargo: '2026-12-29' }), cuenta), '2027-01-28');
+  assert.equal(corteDeMovimiento(compra(1, { corte: '2027-02-28' }), { ...cuenta, diaCorte: 31 }), '2027-02-28');
+});
+
+test('lo que debes hoy llega hasta el corte abierto, y lo demás son cuotas de los próximos meses', () => {
+  const tarjeta = (movimientos) => ver([compra(300000, { fecha: '2026-11-10T10:00' }), compra(100000), ...movimientos], [planCRC]);
+  const suma = ({ cortes }) => cortes.reduce((total, { pendiente }) => total + pendiente.CRC, 0);
+  const debes = (resumen) => {
+    const { hoy, despues } = loQueDebes(resumen.cortes, '2026-12-28');
+    assert.equal(hoy.CRC + despues.CRC, suma(resumen));
+    return [hoy.CRC, despues.CRC];
+  };
+  assert.deepEqual(debes(tarjeta([])), [5400000, 25000000]);
+  const movida = compra(20000, { corte: '2027-01-28' });
+  assert.deepEqual(debes(tarjeta([movida])), [5420000, 25000000]);
+  assert.deepEqual(debes(tarjeta([movida, pago(5420000)])), [0, 25000000]);
+  assert.deepEqual(debes(tarjeta([movida, pago(5430000)])), [0, 24990000]);
+  assert.deepEqual(loQueDebes(ver([compra(700, { moneda: 'USD' })]).cortes, '2026-12-28'), { hoy: { CRC: 0, USD: 700 }, despues: { CRC: 0, USD: 0 } });
 });

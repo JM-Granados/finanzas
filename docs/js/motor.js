@@ -38,7 +38,7 @@ export function resumen({ cuentas, movimientos, planes, apartados, deudas = [], 
   const apartado = sumar(apartados.filter(({ estado, borrado }) => ['activo', 'ahorro'].includes(estado) && !borrado),
     ({ monto, moneda }) => aCRC(monto, moneda, tasa));
   const cortes = tarjetas.flatMap((cuenta) => resumenTarjeta({ cuenta, movimientos, planes, hoy, tasa }).cortes
-    .map((corte) => ({ ...corte, nombre: cuenta.nombre })));
+    .map((corte) => ({ ...corte, nombre: cuenta.nombre, cuentaId: cuenta.id })));
 
   const minimo = quincena || deudas.length || fijos.length ? sumarMeses(hoy, 1, 31) : hoy;
   const horizonte = tarjetas
@@ -69,7 +69,7 @@ export function resumen({ cuentas, movimientos, planes, apartados, deudas = [], 
   let tienes = banco - apartado;
   const proximos = [
     ...quincenas.map(({ fecha, entra }) => ({ fecha, clase: 'quincena', nombre: 'Quincena', montos: quincena && { [quincena.moneda]: quincena.monto }, monto: entra })),
-    ...cortes.map(({ vence, nombre, pendiente }) => ({ fecha: vence, clase: 'tarjeta', nombre, montos: pendiente, monto: -pendiente.CRC - aCRC(pendiente.USD, 'USD', tasa) })),
+    ...cortes.map(({ vence, nombre, cuentaId, pendiente }) => ({ fecha: vence, clase: 'tarjeta', nombre, cuentaId, montos: pendiente, monto: -pendiente.CRC - aCRC(pendiente.USD, 'USD', tasa) })),
     ...pagos.map(({ vence, clase, nombre, montos, monto }) => ({ fecha: vence, clase, nombre, montos, monto: -monto })),
   ].filter(({ fecha, monto }) => monto && fecha <= horizonte)
     .sort((a, b) => a.fecha.localeCompare(b.fecha))

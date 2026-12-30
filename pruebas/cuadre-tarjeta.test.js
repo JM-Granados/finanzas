@@ -147,3 +147,15 @@ test('toca cuadrar desde el día siguiente al corte y hasta que se cuadra', () =
   assert.equal(tocaCuadrar({ ...visa, cuadrado: '2027-01-28' }, '2027-03-01'), '2027-02-28');
   assert.equal(tocaCuadrar({ ...visa, terminado: '2027-01-20' }, '2027-01-29'), undefined, 'una tarjeta cerrada no se cuadra');
 });
+
+test('al cambiar el día de corte, lo que ya estaba movido sigue cuadrando en su mes', () => {
+  const movidos = [compra('a', '2026-12-26', 5000, { corte: '2027-01-28' }), compra('b', '2027-01-20', 3000), devolucion('d', '2027-01-29', 1000, { corte: '2027-01-28' })];
+  const con = (diaCorte, CRC) => {
+    const estado = hacer(movidos, { cuentas: [bac, { ...visa, diaCorte, fechaInicial: '2026-12-20T08:00' }] });
+    const [{ app, pistas: suyas }] = cuadrarCorte({ estado, cuentaId: 'visa', corte: `2027-01-${diaCorte}`, banco: { CRC } });
+    return [app, suyas.map(({ tipo, m }) => [tipo, m.id])];
+  };
+  assert.deepEqual(con(28, 7000), [7000, []]);
+  assert.deepEqual(con(27, 7000), [7000, []]);
+  assert.deepEqual(con(27, 8000), [7000, [['mover', 'd']]]);
+});

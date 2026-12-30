@@ -1,12 +1,13 @@
-import { cadaCuanto, enOrden, siguePagandose, totales, usarApartado, verDeuda } from '../deudas.js';
+import { cadaCuanto, categoriaDeFijo, enOrden, siguePagandose, totales, usarApartado, verDeuda } from '../deudas.js';
 import { sumarMeses } from '../fechas.js';
 import { abiertas } from '../motor.js';
-import { deudaDesde, fijoDesde, prestamoPerdido } from '../registro.js';
+import { topeQueLoCuenta } from '../presupuesto.js';
+import { categoriasDe, deudaDesde, fijoDesde, prestamoPerdido } from '../registro.js';
 import { resumenTarjeta } from '../tarjeta.js';
 import {
   accion, cabecera, campo, comoTexto, dinero, enlace, entrada, fecha, ficha, formulario, grupo, h, interruptor, MONEDAS, monto, plegable, renglon, selector, subtitulo, total,
 } from '../ui.js';
-import { alCambio, opcionesDeSaltar, selectorDeMoneda, simulador } from './comunes.js';
+import { alCambio, eleccionDeCategoria, opcionesDeSaltar, selectorDeMoneda, simulador } from './comunes.js';
 import { montos } from './tarjeta.js';
 
 const CLASES = [['banco', 'Le debo a un banco'], ['me_prestaron', 'Le debo a una persona'], ['preste', 'Me deben']];
@@ -50,7 +51,7 @@ function filaDeTarjeta({ estado, hoy }, cuenta) {
   const todo = montos({ CRC: debe('CRC'), USD: debe('USD') });
   const proximo = cortes.find(({ pendiente }) => pendiente.CRC || pendiente.USD);
   return renglon({
-    icono: 'credit-card', color: 'azul', titulo: cuenta.nombre, href: '#tarjeta',
+    icono: 'credit-card', color: 'azul', titulo: cuenta.nombre, href: `#tarjeta/${cuenta.id}`,
     detalle: proximo ? `${montos(proximo.pendiente) === todo ? 'Vence' : montos(proximo.pendiente)} el ${fecha(proximo.vence)}` : 'Nada pendiente',
     valor: todo,
   });
@@ -137,14 +138,25 @@ function filaDeFijo(ctx, fijo) {
   accion('Eliminar', () => guardar({ fijos: [{ ...fijo, borrado: true }] }), 'peligro'));
 }
 
-const formFijo = ({ guardar, hoy }, fijo) => formulario('Guardar', (datos) => guardar({ fijos: [fijoDesde(datos, fijo)] }), grupo(
-  campo('Nombre', entrada('nombre', { value: fijo?.nombre ?? '', required: true, placeholder: 'Internet' })),
-  campo('Monto', monto('monto', { value: comoTexto(fijo?.monto), required: true, placeholder: '0' })),
-  campo('Moneda', selector('moneda', MONEDAS, fijo?.moneda)),
-  campo('Próximo pago', entrada('proximo', { type: 'date', value: fijo?.proximo ?? '' }), { hoy }),
-  campo('Se paga', selector('cadaMeses', CADA, elegidoDeCada(fijo))),
-  interruptor('Se cobra solo', 'automatico', Boolean(fijo?.automatico)),
-  h('p', { class: 'nota renglon' }, 'Como Spotify o iCloud: no te lo recuerdo. Solo pregunto si el precio cambia o si no llega el cobro.')));
+function formFijo({ estado, guardar, hoy }, fijo) {
+  const suya = fijo ? categoriaDeFijo(fijo, estado.movimientos) : {};
+  const categoria = eleccionDeCategoria(estado, suya);
+  categoria.ajustar({ tipo: 'gasto' });
+  const yaTiene = h('p', { class: 'nota' }, 'Ahí ya pusiste un tope. No se suma dos veces: cuenta el mayor de los dos.');
+  const ver = (elegida) => { yaTiene.hidden = !topeQueLoCuenta(categoriasDe(estado.categorias), elegida); };
+  ver(suya);
+  const form = formulario('Guardar', (datos) => guardar({ fijos: [fijoDesde(datos, fijo)] }), grupo(
+    campo('Nombre', entrada('nombre', { value: fijo?.nombre ?? '', required: true, placeholder: 'Internet' })),
+    campo('Monto', monto('monto', { value: comoTexto(fijo?.monto), required: true, placeholder: '0' })),
+    campo('Moneda', selector('moneda', MONEDAS, fijo?.moneda)),
+    campo('Próximo pago', entrada('proximo', { type: 'date', value: fijo?.proximo ?? '' }), { hoy }),
+    campo('Se paga', selector('cadaMeses', CADA, elegidoDeCada(fijo))),
+    interruptor('Se cobra solo', 'automatico', Boolean(fijo?.automatico)),
+    h('p', { class: 'nota renglon' }, 'Como Spotify o iCloud: no te lo recuerdo. Solo pregunto si el precio cambia o si no llega el cobro.')),
+  h('p', { class: 'nota' }, '¿En qué categoría va? Se suma sola a su presupuesto.'), categoria.nodo, yaTiene);
+  categoria.nodo.addEventListener('change', () => ver(Object.fromEntries(new FormData(form))));
+  return form;
+}
 
 export function filaDeApartado({ guardar }, apartado) {
   const activo = apartado.estado === 'activo';

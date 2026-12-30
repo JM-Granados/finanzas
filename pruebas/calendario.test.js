@@ -55,8 +55,8 @@ test('lo que ya venció sale de primero y se resta', () => {
 
 test('una tarjeta con dos monedas dice cuánto en cada una, y lo ya pagado no sale', () => {
   const estado = hacer({ movimientos: [compra(), compra({ id: 'd', monto: 1000, moneda: 'USD' })] });
-  const { montos, monto } = calendario(estado, HOY).proximos.find(({ clase }) => clase === 'tarjeta');
-  assert.deepEqual([montos, monto], [{ CRC: 200000, USD: 1000 }, -700000]);
+  const { montos, monto, cuentaId } = calendario(estado, HOY).proximos.find(({ clase }) => clase === 'tarjeta');
+  assert.deepEqual([montos, monto, cuentaId], [{ CRC: 200000, USD: 1000 }, -700000, 'visa']);
   assert.deepEqual(calendario(hacer(), HOY).proximos.find(({ clase }) => clase === 'aporte').montos, { USD: 1000 });
   assert.deepEqual(calendario(hacer(), HOY).proximos[0].montos, { CRC: 500000 });
   const pagada = hacer({ movimientos: [compra(), { ...compra(), id: 'p', tipo: 'traslado', cuentaId: 'bac', destinoId: 'visa', fecha: '2026-12-12T10:00' }] });

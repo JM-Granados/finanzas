@@ -5,7 +5,7 @@ import { ahora } from '../docs/js/fechas.js';
 import { resumen, saldoBanco } from '../docs/js/motor.js';
 import {
   borrarCategoria, borrarMovimiento, categoriasDe, categoriaDesde, comerciosDe, cuentaDesde, cuentaEnUso, deudaInicialDe, guardarCategoria, guardarComercios, leerMonto, movimientoDesde, planDesde,
-  quincenaConfirmada, reglasIniciales, porQueNoCierra,
+  quincenaConfirmada, reglasIniciales, porQueNoCierra, usosDeCategoria,
 } from '../docs/js/registro.js';
 import { resumenTarjeta } from '../docs/js/tarjeta.js';
 
@@ -13,7 +13,7 @@ const HOY = '2026-12-10';
 const bac = { id: 'bac', clase: 'debito', moneda: 'CRC', saldoInicial: 100000, fechaInicial: '2026-12-01T08:00' };
 const visa = { id: 'visa', clase: 'credito', diaCorte: 28, diaPago: 11, fechaInicial: '2026-12-01T08:00' };
 const estado = (extra = {}) => ({
-  cuentas: [bac, visa], movimientos: [], planes: [], apartados: [],
+  cuentas: [bac, visa], movimientos: [], planes: [], fijos: [], apartados: [],
   config: { quincena: { monto: 100000, moneda: 'CRC', cuentaId: 'bac' }, feriados: [], tasaRef: 500 }, ...extra,
 });
 const datos = (extra = {}) => ({ tipo: 'gasto', fecha: '2026-12-10T12:00', monto: 1000, moneda: 'CRC', cuentaId: 'bac', ...extra });
@@ -312,6 +312,15 @@ test('borrar una categoría pasa sus movimientos y reglas a otra', () => {
     config: [{ id: 'config', reglasCategoria: { VETE: { categoriaId: 'transporte' }, DIDI: { categoriaId: 'transporte' } }, palabras: { perro: { accion: 'gasto', categoriaId: 'transporte' } } }],
   });
   assert.throws(() => borrarCategoria(conUso, 'transporte', 'mascotas'), /lector de correos/);
+});
+
+test('borrar una categoría pasa también sus pagos fijos', () => {
+  const comida = { id: 'f', nombre: 'Alimento', monto: 1000, categoriaId: 'salud', subtipoId: 'citas' };
+  const conFijo = { ...estado(), categorias: [], fijos: [comida, { id: 'g', nombre: 'Internet', monto: 5 }] };
+  assert.equal(usosDeCategoria(conFijo, 'salud'), 1);
+  assert.throws(() => borrarCategoria(conFijo, 'salud'), /A cuál categoría/);
+  const { fijos, movimientos } = borrarCategoria(conFijo, 'salud', 'compras');
+  assert.deepEqual([fijos, movimientos], [[{ id: 'f', nombre: 'Alimento', monto: 1000, categoriaId: 'compras' }], undefined]);
 });
 
 test('borrar o cambiar una categoría de fábrica guarda también las demás', () => {

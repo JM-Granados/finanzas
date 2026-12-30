@@ -21,7 +21,7 @@ export function cierreDe(estado, pedido, hoy) {
   return {
     periodo, cerrado: periodo.hasta < hoy, entro: entra, gasto: sale,
     antes: anterior && porCategoria(estado, ...anterior).total,
-    conTope: categorias.length > 0, pasadas: categorias.filter(({ queda }) => queda < 0),
+    conTope: categorias.some(({ queda }) => queda !== undefined), pasadas: categorias.filter(({ queda }) => queda < 0),
     deuda: { antes: deuda[0].monto, despues: deuda.at(-1).monto },
   };
 }

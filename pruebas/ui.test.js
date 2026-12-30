@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { contraLimite, contraTope, efectoDeAbonar, gastoDelDia, ingresoDe, iconoDeCategoria, loQueMueve, preguntaDeFijo, rangoDe, resumenDeCorreos, rotulo } from '../docs/js/pantallas/comunes.js';
 import { corto, escala } from '../docs/js/pantallas/analisis.js';
 import { loQueViene, masBajoEn } from '../docs/js/pantallas/calendario.js';
+import { avance, cuandoToca } from '../docs/js/pantallas/categorias.js';
 import { sumarMeses } from '../docs/js/fechas.js';
 import { leerMonto } from '../docs/js/registro.js';
 import { comoTexto, dinero, elDia, momentoLocal, monedaElegida, total, verTotalesEn } from '../docs/js/ui.js';
@@ -74,17 +75,58 @@ test('un tope dice cuánto queda, y el último bus no asusta', () => {
   assert.equal(contraTope({ gastado: 100, tope: 1100, queda: 1000 }, true).detalle, 'Sobraron ₡10 de ₡11');
 });
 
+test('lo que viene de cada tarjeta abre esa tarjeta', () => {
+  const pago = (extra) => loQueViene({ fecha: '2027-01-11', clase: 'tarjeta', nombre: 'Visa', cuentaId: 'visa', montos: { CRC: 100 }, monto: -100, queda: 0, ...extra }, '2026-12-24').href;
+  assert.equal(pago(), '#tarjeta/visa');
+  assert.equal(pago({ clase: 'fijo', cuentaId: undefined }), '#deudas');
+  assert.equal(pago({ clase: 'quincena', cuentaId: undefined }), undefined);
+});
+
+test('un presupuesto con pagos fijos dice qué falta pagar, y no asusta por lo que ya sabías', () => {
+  const ver = (datos) => {
+    const { detalle, color, clase } = contraTope(datos);
+    return [detalle, color, clase];
+  };
+  assert.deepEqual(ver({ gastado: 300000, tope: 1600000, porPagar: 600000, queda: 700000, propio: 1000000 }), ['Quedan ₡7.000 de ₡16.000 · Falta pagar ₡6.000', 'menta', '']);
+  assert.deepEqual(ver({ gastado: 7000000, tope: 8000000, porPagar: 0, queda: 1000000, propio: 1000000 }), ['Quedan ₡10.000 de ₡80.000', 'menta', '']);
+  assert.deepEqual(ver({ gastado: 7850000, tope: 8000000, porPagar: 0, queda: 150000, propio: 1000000 }), ['Quedan ₡1.500 de ₡80.000', 'amarillo', '']);
+  assert.deepEqual(ver({ gastado: 0, tope: 5000000, porPagar: 5000000, queda: 0, propio: 5000000 }), ['Falta pagar ₡50.000', 'menta', '']);
+  assert.deepEqual(ver({ gastado: 0, tope: 5000000, porPagar: 5000000 }), ['Falta pagar ₡50.000', 'menta', '']);
+  assert.deepEqual(ver({ gastado: 5900000, tope: 5000000, porPagar: 0 }), ['Ya pagaste lo fijo', 'menta', '']);
+  assert.deepEqual(ver({ gastado: 1200000, tope: 1600000, porPagar: 600000, queda: -200000, propio: 1000000 }), ['Te pasaste por ₡2.000 · Falta pagar ₡6.000', 'rojo', 'mal']);
+});
+
+test('en Categorías cada fila dice cuánto llevas y qué pago fijo falta', () => {
+  assert.equal(avance('Llevas', { hecho: 800000, tope: 2000000 }), 'Llevas ₡8.000');
+  assert.equal(avance('Llevas', { hecho: 0, tope: 5000000, porPagar: 5000000 }), 'Falta pagar ₡50.000');
+  assert.equal(avance('Llevas', { hecho: 800000, tope: 2000000, porPagar: 600000 }), 'Llevas ₡8.000 · falta pagar ₡6.000');
+  assert.equal(avance('Llevas', { hecho: 0, vacio: 'Sin tope' }), 'Sin tope');
+  assert.equal(avance('Llevas', { hecho: 100, vacio: 'Sin tope' }), 'Llevas ₡1 · sin tope');
+  assert.equal(avance('Llevas', { hecho: 0, tope: 0, vacio: 'Sin tope' }), 'Va en la otra quincena');
+});
+
+test('cada cuota dice cuál es y cuándo toca', () => {
+  const ver = (extra, modo = 'quincena') => cuandoToca({ numero: 4, plazo: 12, moneda: 'CRC', vence: '2027-01-11', monto: 1000000, falta: 1000000, enPeriodo: true, ...extra }, modo, '2027-01-02');
+  assert.equal(ver(), 'Cuota 4 de 12 · vence el 11 ene');
+  assert.equal(ver({ vence: '2027-01-02' }), 'Cuota 4 de 12 · vence hoy');
+  assert.equal(ver({ vence: '2026-12-29' }), 'Cuota 4 de 12 · venció el 29 dic');
+  assert.equal(ver({ falta: 0 }), 'Cuota 4 de 12 · ya la pagaste');
+  assert.equal(ver({ falta: 400000 }), 'Cuota 4 de 12 · vence el 11 ene · faltan ₡4.000');
+  assert.equal(ver({ falta: 0, enPeriodo: false, vence: '2027-02-11' }), 'Cuota 4 de 12 · va el 11 feb, en otra quincena');
+  assert.equal(ver({ falta: 0, enPeriodo: false, vence: '2027-02-11', numero: undefined }, 'mes'), 'Va el 11 feb, en otro mes');
+});
+
 test('una tarjeta dice cuánto le queda de su límite', () => {
   const limite = { monto: 120000, moneda: 'USD' };
   const ver = (cupo, extra = { limite }) => {
-    const { valor, detalle, color, clase, parte, href } = contraLimite(extra, cupo);
+    const { valor, detalle, color, clase, parte, href } = contraLimite({ id: 'visa', ...extra }, cupo);
     return [valor, detalle, color, clase, parte && Math.round(parte * 100), href];
   };
-  assert.deepEqual(ver(120000), ['$1.200', 'Disponibles de $1.200', 'menta', '', 0, '#tarjeta']);
-  assert.deepEqual(ver(24001), ['$240,01', 'Disponibles de $1.200', 'menta', '', 80, '#tarjeta']);
-  assert.deepEqual(ver(24000), ['$240', 'Disponibles de $1.200', 'amarillo', '', 80, '#tarjeta']);
-  assert.deepEqual(ver(0), ['$0', 'Disponibles de $1.200', 'amarillo', '', 100, '#tarjeta']);
-  assert.deepEqual(ver(-500), ['$5', 'Te pasaste del límite de $1.200', 'rojo', 'mal', 100, '#tarjeta']);
+  assert.deepEqual(ver(120000), ['$1.200', 'Disponibles de $1.200', 'menta', '', 0, '#tarjeta/visa']);
+  assert.deepEqual(ver(24001), ['$240,01', 'Disponibles de $1.200', 'menta', '', 80, '#tarjeta/visa']);
+  assert.deepEqual(ver(24000), ['$240', 'Disponibles de $1.200', 'amarillo', '', 80, '#tarjeta/visa']);
+  assert.deepEqual(ver(0), ['$0', 'Disponibles de $1.200', 'amarillo', '', 100, '#tarjeta/visa']);
+  assert.deepEqual(ver(-500), ['$5', 'Te pasaste del límite de $1.200', 'rojo', 'mal', 100, '#tarjeta/visa']);
   assert.deepEqual(ver(null, {}), [undefined, 'Ponle su límite para ver cuánto te queda', undefined, undefined, undefined, '#ajustes']);
   assert.deepEqual(ver(undefined), [undefined, 'Escribe el tipo de cambio en Ajustes', undefined, undefined, undefined, '#ajustes']);
 });
