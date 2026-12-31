@@ -1,7 +1,8 @@
 import { DEUDAS, gastosEn, ingresosEn } from '../analisis.js';
 import { quincenasPendientes } from '../cuadre.js';
-import { comoLoCobran, fijosPendientes, saltar, usarApartado } from '../deudas.js';
-import { fechasPara } from '../eventos.js';
+import { comoLoCobran, conSuPrecio, faltaDe, fijosPendientes, saltar, usarApartado } from '../deudas.js';
+import { deDonde, fijosAlDia, fuenteDeCategoria, fuentesDe } from '../eventos.js';
+import { sumarDias } from '../fechas.js';
 import { costoDe, entra, esAutomatico, gastoDevuelto, ladosEn } from '../movimientos.js';
 import { compromisosEsperados, INGRESOS } from '../presupuesto.js';
 import { proyectar } from '../proyeccion.js';
@@ -14,6 +15,7 @@ import {
   accion, campo, dinero, elDia, enAmbas, enlace, fecha, fichas, formulario, grupo, h, mesDe, momentoLocal, monedaElegida, monto, plegable, renglon, rueda, segmentos, selector, SIMBOLOS, total, ver,
 } from '../ui.js';
 
+const DIAS_PARA_ANOTAR = 7;
 const SIN_ICONO = ['tag', 'gris'];
 const DIVIDIDO = ['scissors', 'morado'];
 const AHORRO = ['piggy-bank', 'verde'];
@@ -177,6 +179,38 @@ export function eleccionDeCategoria({ cuentas, categorias }, { categoriaId, subt
   };
 }
 
+export function nombreDeFuente({ id, nombre, fecha: dia, monto: queda, moneda }) {
+  const esPago = esAutomatico({ id });
+  return `${nombre}${esPago ? ` del ${fecha(dia)}` : ''} · ${queda > 0 ? `quedan ${ver(queda, moneda)}` : esPago ? 'ya pagado' : 'ya no queda nada'}`;
+}
+
+export function eleccionDeFuente(estado, hoy, { id, apartadoId }, desde = sumarDias(hoy, -DIAS_PARA_ANOTAR)) {
+  const sinElla = { ...estado, movimientos: estado.movimientos.filter((otro) => otro.id !== id) };
+  const fuentes = fuentesDe(sinElla, hoy, { desde, suya: apartadoId });
+  const elegida = fuentes.some((fuente) => fuente.id === apartadoId) ? apartadoId : '';
+  const lista = selector('apartadoId', [['', 'Un gasto normal'], ...fuentes.map((fuente) => [fuente.id, nombreDeFuente(fuente)])], elegida);
+  const suCampo = campo('¿De qué sale?', lista, { alto: true });
+  const resaltar = () => suCampo.classList.toggle('elegido', Boolean(lista.value));
+  resaltar();
+  lista.addEventListener('change', resaltar);
+  let decidida = Boolean(elegida);
+  suCampo.addEventListener('change', () => { decidida = true; });
+  return {
+    campo: suCampo,
+    nodo: grupo(suCampo),
+    elegida: () => lista.value,
+    ajustar(visible) {
+      suCampo.hidden = !visible || !fuentes.length;
+      this.nodo.hidden = suCampo.hidden;
+    },
+    proponer(categoria) {
+      if (decidida) return;
+      lista.value = fuenteDeCategoria(estado, fuentes, categoria);
+      lista.dispatchEvent(new Event('change'));
+    },
+  };
+}
+
 export function eleccionDeGasto(estado, m, vacio, elegido = m.devuelveId) {
   const gastos = gastosParaDevolver(estado, m);
   const opciones = gastos.map(({ m: gasto }) => [gasto.id, `${rotulo(estado, gasto).titulo} · ${ver(gasto.monto, gasto.moneda)} · ${fecha(gasto.fecha)}`]);
@@ -199,7 +233,7 @@ function divisionDe({ tipo, monto, moneda, partes }) {
 }
 
 export function rotulo(estado, m) {
-  const { cuentas, categorias, deudas = [], movimientos = [], apartados = [] } = estado;
+  const { cuentas, categorias, deudas = [], movimientos = [] } = estado;
   const cuenta = cuentas.find(({ id }) => id === m.cuentaId);
   const destino = m.tipo === 'traslado' && cuentas.find(({ id }) => id === m.destinoId);
   const sacado = destino && cuenta?.clase === 'ahorro';
@@ -209,10 +243,10 @@ export function rotulo(estado, m) {
   const tipo = devuelto ? `Devolución de ${rotulo(estado, devuelto).titulo}`
     : sacado ? `Traspaso desde ${cuenta.nombre}` : destino ? `${destino.clase === 'credito' ? 'Pago de' : 'Traspaso a'} ${destino.nombre}` : nombreDe(m);
   const persona = deudas.find(({ id }) => id === m.deudaId)?.persona;
-  const evento = m.apartadoId && fechasPara({ apartados }, '').find(({ id }) => id === m.apartadoId);
+  const fuente = deDonde(estado, m.apartadoId);
   const [titulo, ...resto] = new Set([persona, m.comercio, m.descripcion, subtipo?.nombre, categoria?.nombre ?? tipo].filter(Boolean));
   const [icono, color] = m.partes ? DIVIDIDO : categoria ? iconoDeCategoria(categoria) : sacado || destino?.clase === 'ahorro' ? AHORRO : POR_TIPO[m.tipo]?.slice(1) ?? SIN_ICONO;
-  const detalle = [m.partes && divisionDe(m), ...resto.reverse(), evento && `para ${evento.nombre}`, (sacado ? destino : cuenta)?.nombre, esAutomatico(m) && 'anotado solo', sinProcesar(m) && 'sin procesar', m.estado === 'por_revisar' && 'por revisar', m.estado === 'ignorado' && 'ignorado'];
+  const detalle = [m.partes && divisionDe(m), ...resto.reverse(), fuente && `${esAutomatico({ id: m.apartadoId }) ? 'baja' : 'para'} ${fuente.nombre}`, (sacado ? destino : cuenta)?.nombre, esAutomatico(m) && 'anotado solo', sinProcesar(m) && 'sin procesar', m.estado === 'por_revisar' && 'por revisar', m.estado === 'ignorado' && 'ignorado'];
   return { titulo, detalle: detalle.filter(Boolean).join(' · '), icono, color };
 }
 
@@ -268,7 +302,7 @@ export const avisosDeQuincena = ({ estado, hoy, momento, guardar }) => quincenas
 export function opcionesDeSaltar({ guardar }, original) {
   const { fijo, apartado } = saltar(original);
   return [
-    h('p', { class: 'nota' }, `¿Qué hacemos con esos ${ver(fijo.monto, fijo.moneda)}?`),
+    h('p', { class: 'nota' }, `¿Qué hacemos con esos ${ver(apartado.monto, apartado.moneda)}?`),
     accion('Apartarlos para después', () => guardar({ fijos: [fijo], apartados: [apartado] })),
     accion('Pasarlos a ahorro', () => guardar({ fijos: [fijo], apartados: [usarApartado(apartado, 'ahorro')] })),
     accion('Dejarlos disponibles', () => guardar({ fijos: [fijo] })),
@@ -316,23 +350,25 @@ export function simulador(prestamo, moneda, terminaEn, nota) {
   ];
 }
 
-const cambioDePrecio = ({ monto, moneda }, posible) => posible && posible.monto !== monto
-  && `${posible.monto > monto ? 'subió' : 'bajó'} ${ver(Math.abs(posible.monto - monto), moneda)}`;
+const cambioDePrecio = (fijo, posible) => posible && posible.monto !== faltaDe(fijo)
+  && `${posible.monto > faltaDe(fijo) ? 'subió' : 'bajó'} ${ver(Math.abs(posible.monto - faltaDe(fijo)), fijo.moneda)}`;
+
+export const loQueLleva = ({ lleva, monto, moneda }) => lleva > 0 && `ya llevas ${ver(lleva, moneda)} de ${ver(monto, moneda)}`;
 
 export function importeDeFijo({ dolar }, fijo) {
   const { monto, moneda, tasa } = comoLoCobran(fijo, dolar, fijo.proximo);
   return enAmbas(monto, moneda, tasa);
 }
 
-export const avisosDeFijos = (ctx) => fijosPendientes(ctx.estado.fijos, ctx.estado.movimientos, ctx.hoy).map(({ fijo, posible }) => grupo(
+export const avisosDeFijos = (ctx) => fijosPendientes(fijosAlDia(ctx.estado, ctx.hoy), ctx.estado.movimientos, ctx.hoy).map(({ fijo, posible }) => grupo(
   renglon({
     icono: 'calendar-blank', color: 'azul', titulo: `¿Ya pagaste ${fijo.nombre}?`,
-    detalle: [fijo.proximo === ctx.hoy ? 'Vence hoy' : `${fijo.proximo < ctx.hoy ? 'Vencía' : 'Vence'} el ${fecha(fijo.proximo)}`, cambioDePrecio(fijo, posible)].filter(Boolean).join(' · '),
+    detalle: [fijo.proximo === ctx.hoy ? 'Vence hoy' : `${fijo.proximo < ctx.hoy ? 'Vencía' : 'Vence'} el ${fecha(fijo.proximo)}`, loQueLleva(fijo), cambioDePrecio(fijo, posible)].filter(Boolean).join(' · '),
     ...importeDeFijo(ctx.estado, fijo),
   }),
   posible && filaDeMovimiento(ctx.estado, posible),
   posible
-    ? accion('Sí, fue este', () => ctx.guardar(pagarFijo(ctx.estado, { ...fijo, monto: posible.monto }, posible)), 'principal')
+    ? accion('Sí, fue este', () => ctx.guardar(pagarFijo(ctx.estado, conSuPrecio(fijo, posible), posible)), 'principal')
     : enlace('Sí, anotarlo', `#fijo/${fijo.id}`, 'principal'),
   plegable({ titulo: posible ? 'No fue ese' : 'Esta vez no lo pago' },
     posible && enlace('Anotar otro pago', `#fijo/${fijo.id}`),

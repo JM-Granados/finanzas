@@ -1,5 +1,6 @@
 import { avanzar, cobrosPosibles, siguePagandose, ultimoCobro } from './deudas.js';
 import { convertir } from './dinero.js';
+import { alDia } from './eventos.js';
 import { idAutomatico } from './movimientos.js';
 import { pagarFijo } from './registro.js';
 import { clasificar, pendientes } from './revision.js';
@@ -43,7 +44,7 @@ export function automaticos(estado, hoy) {
   let cambios = { fijos: [], movimientos: [] };
   const siguiente = (id) => {
     const fijo = actual.fijos.find((otro) => otro.id === id);
-    return (fijo.destinoId ? anotarAporte : enlazarCobro)(actual, fijo, hoy);
+    return fijo.destinoId ? anotarAporte(actual, fijo, hoy) : enlazarCobro(actual, alDia(actual, fijo, hoy), hoy);
   };
   for (const { id } of estado.fijos) {
     for (let paso = siguiente(id); paso; paso = siguiente(id)) {

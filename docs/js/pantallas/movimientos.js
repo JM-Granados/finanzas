@@ -1,6 +1,5 @@
-import { categoriaDeFijo, deudasPara, esPrestamo, verDeuda } from '../deudas.js';
-import { fechasPara } from '../eventos.js';
-import { sumarDias } from '../fechas.js';
+import { categoriaDeFijo, deudasPara, esPrestamo, faltaDe, verDeuda } from '../deudas.js';
+import { alDia } from '../eventos.js';
 import { partesDe } from '../movimientos.js';
 import { periodosDe } from '../periodos.js';
 import { borrarMovimiento, categoriasDe, leerMonto, movimientoDesde, pagarFijo, prestamoDesde } from '../registro.js';
@@ -9,10 +8,9 @@ import {
   accion, cabecera, cabeceraHoja, campo, comoTexto, diaCercano, dinero, enlace, entrada, formulario, grupo, h, interruptor, monto, plegable, renglon, segmentos, selector, SIMBOLOS, subtitulo, total,
 } from '../ui.js';
 import {
-  eleccionDeCategoria, eleccionDeGasto, filaDeMovimiento, gastoDelDia, importe, ingresoDe, modoDePeriodo, nombreDePeriodo, nombreDeTipo, rotulo,
+  eleccionDeCategoria, eleccionDeFuente, eleccionDeGasto, filaDeMovimiento, gastoDelDia, importe, ingresoDe, loQueLleva, modoDePeriodo, nombreDePeriodo, nombreDeTipo, rotulo,
 } from './comunes.js';
 
-const DIAS_PARA_ANOTAR = 7;
 const TIPOS = [['gasto', 'Gasto'], ['ingreso', 'Ingreso'], ['traslado', 'Traspaso'], ['de_paso', 'De paso']];
 const SENTIDOS = [['de_paso_entrada', 'Entra'], ['de_paso_salida', 'Sale']];
 
@@ -160,7 +158,9 @@ const tituloNuevo = (tipo, fijo, extra) => {
 export function editor(ctx, { id, titulo, cuentaId, destinoId, moneda: monedaInicial, total: montoInicial, dia, tipo, deudaId, extra, fijoId, conApartado }) {
   const { estado, hoy, momento, guardar, volver } = ctx;
   const previo = estado.movimientos.find((m) => m.id === id);
-  const fijo = !previo && estado.fijos.find((f) => f.id === fijoId);
+  const guardado = !previo && estado.fijos.find((f) => f.id === fijoId);
+  const apartado = conApartado && estado.apartados.find((suyo) => suyo.fijoId === fijoId && suyo.estado === 'activo');
+  const fijo = guardado && (apartado ? { ...guardado, monto: apartado.monto } : alDia(estado, guardado, hoy));
   const cabeza = cabeceraHoja(previo ? 'Editar movimiento' : titulo ?? tituloNuevo(tipo, fijo, extra), volver, { icono: 'x', texto: 'Cancelar' });
   const enUso = estado.cuentas.filter(({ terminado }) => !terminado);
   if (!enUso.length && !previo?.cuentaId) return [cabeza, h('p', { class: 'nota' }, 'Primero agrega una cuenta.'), h('a', { class: 'boton', href: '#ajustes' }, 'Ir a Ajustes')];
@@ -173,7 +173,7 @@ export function editor(ctx, { id, titulo, cuentaId, destinoId, moneda: monedaIni
   const m = previo ? { ...valoresDe(estado, previo), cuentaId: previo.cuentaId ?? deSusDigitos?.id } : {
     tipo: destinoId ? 'traslado' : tipo ?? 'gasto',
     cuentaId: cuentaId ?? (deDebito ? debito?.id : (enUso.find(({ id: suya }) => suya === pagoAnterior?.cuentaId) ?? enUso.find(({ id: suya }) => suya === localStorage.getItem('cuenta')) ?? enUso.find(({ clase }) => clase !== 'ahorro') ?? enUso[0]).id),
-    destinoId, moneda: monedaInicial ?? deuda?.moneda ?? fijo?.moneda ?? 'CRC', monto: montoInicial ?? fijo?.monto, fecha: dia && dia !== hoy ? `${dia}T23:59` : momento(),
+    destinoId, moneda: monedaInicial ?? deuda?.moneda ?? fijo?.moneda ?? 'CRC', monto: montoInicial ?? (fijo ? faltaDe(fijo) : undefined), fecha: dia && dia !== hoy ? `${dia}T23:59` : momento(),
     deudaId, extra, descripcion: fijo?.nombre, ...(fijo && categoriaDeFijo(fijo, estado.movimientos)),
   };
   const dePaso = SENTIDOS.some(([valor]) => valor === m.tipo);
@@ -184,8 +184,8 @@ export function editor(ctx, { id, titulo, cuentaId, destinoId, moneda: monedaIni
   const categoria = eleccionDeCategoria(estado, m);
   const gasto = previo && eleccionDeGasto(estado, m, 'Ninguno');
   const destino = campo('Hacia', selector('destinoId', cuentas, m.destinoId), { icono: 'arrows-left-right', color: 'azul' });
-  const fechas = fechasPara(estado, '').filter(({ id: suya, fecha }) => suya === m.apartadoId || fecha >= sumarDias(hoy, -DIAS_PARA_ANOTAR));
-  const para = fechas.length > 0 && campo('Es para', selector('apartadoId', [['', 'Un gasto normal'], ...fechas.map(({ id: suya, nombre }) => [suya, nombre])], fechas.find(({ id: suya }) => suya === m.apartadoId)?.id ?? ''), { icono: 'gift', color: 'morado' });
+  const fuente = !fijo && !m.partes && (!m.fijoId || m.apartadoId) && eleccionDeFuente(estado, hoy, m);
+  const porDecidir = !previo || previo.estado === 'por_revisar';
   const abono = h('div', { class: 'juntos' });
   let tarjetaDelAbono;
   const ofrecerPlanes = (tarjeta) => {
@@ -214,7 +214,7 @@ export function editor(ctx, { id, titulo, cuentaId, destinoId, moneda: monedaIni
     destino.hidden = !traslado;
     ofrecerPlanes(datos.destinoId);
     abono.hidden = !traslado;
-    if (para) para.hidden = datos.tipo !== 'gasto';
+    if (fuente) fuente.ajustar(datos.tipo === 'gasto');
     cuotas.hidden = datos.tipo !== 'gasto' || cuenta?.clase !== 'credito' || Boolean(m.partes || (previo?.tipo === 'gasto' && previo.planId));
     const conSaldo = (una) => una && una.clase !== 'credito';
     const falta = conSaldo(cuenta) && datos.moneda !== cuenta.moneda ? cuenta.moneda
@@ -250,17 +250,22 @@ export function editor(ctx, { id, titulo, cuentaId, destinoId, moneda: monedaIni
   sentido,
   monto('monto', { class: 'gigante', value: comoTexto(m.monto), required: true, autofocus: !previo, placeholder: '0', 'aria-label': 'Monto' }),
   segmentos('moneda', SIMBOLOS, m.moneda, 'monedas'),
+  fijo && loQueLleva(fijo) && h('p', { class: 'nota' }, `De ${fijo.nombre} ${loQueLleva(fijo)}. Esto es lo que falta.`),
   categoria.nodo,
+  fuente && fuente.nodo,
   gasto && gasto.nodo,
   m.partes && grupo(renglon({ icono: 'scissors', color: 'morado', titulo: `Dividido en ${m.partes.length} partes`, detalle: loDeCadaParte(estado, m), href: `#dividir/${m.id}` })),
   grupo(
     campo('Cuenta', selector('cuentaId', cuentas, m.cuentaId), { icono: 'credit-card', color: 'azul' }),
-    destino, abono, prestamo && prestamo.nodo, cobrado, cuotas, para,
+    destino, abono, prestamo && prestamo.nodo, cobrado, cuotas,
     campo('Fecha', entrada('fecha', { type: 'datetime-local', value: m.fecha, required: true }), { icono: 'calendar-blank', color: 'menta', hoy }),
     campo('Descripción', entrada('descripcion', { value: m.descripcion ?? '', placeholder: 'Opcional' }), { icono: 'note-pencil', color: 'gris' })));
 
   form.addEventListener('input', () => medir(form));
-  form.addEventListener('change', () => ajustar(form));
+  form.addEventListener('change', ({ target }) => {
+    if (fuente && porDecidir && ['categoriaId', 'subtipoId'].includes(target.name)) fuente.proponer(Object.fromEntries(new FormData(form)));
+    ajustar(form);
+  });
   ajustar(form);
 
   return [

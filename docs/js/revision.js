@@ -1,6 +1,7 @@
 import { gastosDe } from './analisis.js';
 import { esPrestamo, fijosPendientes } from './deudas.js';
 import { aCRC, formato } from './dinero.js';
+import { fijosAlDia } from './eventos.js';
 import { sumarDias } from './fechas.js';
 import { costoDe, entra, partesDe } from './movimientos.js';
 import { exigir, movimientoDesde, pagarFijo, prestamoDesde, slug, tiposDeParte } from './registro.js';
@@ -163,7 +164,7 @@ export function dividir(estado, m, partes, hoy) {
   exigir(partes.every((parte) => tiposDeParte(tipo).includes(parte.tipo)), `Cada parte es ${tipo} o De paso.`);
   exigir(partes.every((parte) => parte.tipo !== tipo || parte.categoriaId), 'Elige la categoría de cada parte.');
   exigir(!resta, `${resta > 0 ? 'Faltan' : 'Sobran'} ${formato(Math.abs(resta), m.moneda)} por repartir.`);
-  const cambios = movimientoDesde(estado, { ...m, tipo, categoriaId: undefined, subtipoId: undefined, devuelveId: undefined, partes }, hoy);
+  const cambios = movimientoDesde(estado, { ...m, tipo, categoriaId: undefined, subtipoId: undefined, devuelveId: undefined, apartadoId: undefined, partes }, hoy);
   const entro = sugerirDivision(estado, m);
   if (entro && partes.some((parte) => esDePaso(parte) && parte.monto === entro.monto)) {
     const { categoriaId, subtipoId, ...resto } = entro;
@@ -214,10 +215,11 @@ const claveDeFijo = (m) => slug(nombreDeRegla(m));
 const diasEntre = (antes, despues) => (dia(despues) - dia(antes)) / DIA;
 const seParecen = (a, b) => a.moneda === b.moneda && Math.abs(a.monto - b.monto) <= PARECIDO * Math.max(a.monto, b.monto);
 
-export function fijoSugerido({ movimientos, fijos, config: { noSonFijos = [] } }, hoy) {
+export function fijoSugerido(estado, hoy) {
+  const { movimientos, fijos, config: { noSonFijos = [] } } = estado;
   const cobros = movimientos.filter((m) => m.tipo === 'gasto' && m.origen === 'bac' && m.estado === 'ok' && m.comercio && !m.planId)
     .sort((a, b) => b.fecha.localeCompare(a.fecha));
-  const preguntados = fijosPendientes(fijos, movimientos, hoy).map(({ posible }) => posible);
+  const preguntados = fijosPendientes(fijosAlDia(estado, hoy), movimientos, hoy).map(({ posible }) => posible);
   const porComercio = Map.groupBy(cobros, claveDeFijo);
   for (const m of cobros.filter((cobro) => diasEntre(cobro, { fecha: hoy }) <= UN_MES[1])) {
     const clave = claveDeFijo(m);
@@ -247,7 +249,7 @@ function exigirCuenta(posibles, elegida) {
   if (!posibles.some(({ id }) => id === elegida)) throw new Error('Elige la cuenta.');
 }
 
-export function clasificar(estado, m, { tipo: elegido = m.tipo, categoriaId, subtipoId, devuelveId, ahorroId, cuotas, siempre }, hoy) {
+export function clasificar(estado, m, { tipo: elegido = m.tipo, categoriaId, subtipoId, devuelveId, ahorroId, apartadoId, cuotas, siempre }, hoy) {
   const devuelve = elegido === 'me_devuelven';
   const ahorra = elegido === 'ahorro';
   if (devuelve && !devuelveId) throw new Error('Elige el gasto que te devuelven.');
@@ -260,7 +262,7 @@ export function clasificar(estado, m, { tipo: elegido = m.tipo, categoriaId, sub
   const resolver = (movimiento, extra) => movimientoDesde(estado, {
     ...movimiento, categoriaId: undefined, subtipoId: undefined, devuelveId: devuelve ? devuelveId : undefined, tipo, ...categoria, ...lados, ...extra,
   }, hoy);
-  const cambios = resolver(m, { cuotas });
+  const cambios = resolver(m, { cuotas, apartadoId });
   if (!siempre || !sePuedeRecordar(m)) return cambios;
   const nombre = nombreDeRegla(m);
   Object.assign(cambios, guardarRegla(estado, m.comercio ? 'reglasCategoria' : 'palabras', nombre, { tipo: elegido, ahorroId, ...categoria }));

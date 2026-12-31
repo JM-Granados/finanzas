@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { contraLimite, contraTope, efectoDeAbonar, gastoDelDia, ingresoDe, iconoDeCategoria, loQueMueve, preguntaDeFijo, rangoDe, resumenDeCorreos, rotulo } from '../docs/js/pantallas/comunes.js';
+import { contraLimite, contraTope, efectoDeAbonar, gastoDelDia, ingresoDe, iconoDeCategoria, loQueMueve, nombreDeFuente, preguntaDeFijo, rangoDe, resumenDeCorreos, rotulo } from '../docs/js/pantallas/comunes.js';
 import { corto, cuantoFue, escala } from '../docs/js/pantallas/analisis.js';
 import { loQueViene, masBajoEn } from '../docs/js/pantallas/calendario.js';
 import { avance, cuandoToca } from '../docs/js/pantallas/categorias.js';
@@ -425,6 +425,18 @@ test('una compra dice para qué fecha es', () => {
   assert.match(rotulo(estado, m).detalle, /para Navidad/);
   assert.doesNotMatch(rotulo({ ...estado, apartados: [{ ...estado.apartados[0], estado: 'liberado' }] }, m).detalle, /para/);
   assert.doesNotMatch(rotulo({ cuentas: [], categorias: [] }, m).detalle, /para/);
+});
+
+test('una compra dice qué pago fijo baja, y cada opción cuánto queda', () => {
+  const estado = { cuentas: [], categorias: [], fijos: [{ id: 'alq', nombre: 'Alquiler' }] };
+  const m = { tipo: 'gasto', comercio: 'Ferretería', apartadoId: 'fijo-alq-2026-12-31' };
+  assert.match(rotulo(estado, m).detalle, /^Gasto · baja Alquiler$/);
+  assert.doesNotMatch(rotulo({ ...estado, fijos: [] }, m).detalle, /baja/);
+  const ver = (extra) => nombreDeFuente({ id: 'fijo-alq-2026-12-31', nombre: 'Alquiler', fecha: '2026-12-31', monto: 2000000, moneda: 'CRC', ...extra });
+  assert.equal(ver(), 'Alquiler del 31 dic · quedan ₡20.000');
+  assert.equal(ver({ monto: 0 }), 'Alquiler del 31 dic · ya pagado');
+  assert.equal(ver({ id: 'paseo', nombre: 'Paseo' }), 'Paseo · quedan ₡20.000');
+  assert.equal(ver({ id: 'paseo', nombre: 'Paseo', monto: 0 }), 'Paseo · ya no queda nada');
 });
 
 test('cada fecha dice cómo va', () => {

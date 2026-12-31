@@ -1,9 +1,10 @@
 import { quincenasPendientes } from './cuadre.js';
 import { avanzar, deudasPara, esPrestamo, movimientosDe, usarApartado, verDeuda } from './deudas.js';
 import { aCentimos, aCRC, tasaDel } from './dinero.js';
+import { alDia } from './eventos.js';
 import { corteDe, sumarDias, sumarMeses, venceDe } from './fechas.js';
 import { asignacionInicial, enCero, resumen } from './motor.js';
-import { esAutomatico } from './movimientos.js';
+import { esAutomatico, partesDe } from './movimientos.js';
 import { cobradaEnColones, sinProcesar } from './tarjeta.js';
 
 export const slug = (texto) => texto.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
@@ -155,13 +156,15 @@ export function movimientoDesde(estado, datos, hoy) {
       }));
     } else {
       movimiento.montoCuenta = cobrado.moneda === moneda ? undefined : montoCuenta;
-      const igual = mismaCompra && previo.monto === monto && previo.moneda === moneda && previo.montoCuenta === movimiento.montoCuenta && previo.apartadoId === movimiento.apartadoId;
-      movimiento.asignacion = igual && previo.asignacion ? previo.asignacion : asignar(estado, cuenta, { ...movimiento, ...cobrado }, hoy);
+      const igual = mismaCompra && previo.monto === monto && previo.moneda === moneda && previo.montoCuenta === movimiento.montoCuenta && fuentes(previo) === fuentes(movimiento);
+      movimiento.asignacion = igual && previo.asignacion ? previo.asignacion : asignar(estado, cuenta, { ...movimiento, ...cobrado, montoCuenta: undefined }, hoy);
     }
   }
   if (plan && !planes.length) planes.push({ ...plan, borrado: true });
   return planes.length ? { movimientos: [sinVacios(movimiento)], planes } : { movimientos: [sinVacios(movimiento)] };
 }
+
+const fuentes = (m) => partesDe(m).map(({ apartadoId }) => apartadoId).filter(Boolean).join();
 
 function asignar(estado, cuenta, { cuentaId, ...m }, hoy) {
   const { id, fecha, monto, moneda } = m;
@@ -178,14 +181,20 @@ function asignar(estado, cuenta, { cuentaId, ...m }, hoy) {
   });
 }
 
-export function borrarMovimiento({ movimientos, planes, fijos = [] }, id) {
+export function borrarMovimiento(estado, id) {
+  const { movimientos, planes, fijos = [] } = estado;
   const movimiento = movimientos.find((m) => m.id === id);
   const cambios = { movimientos: [{ ...movimiento, borrado: true }] };
   const plan = movimiento.tipo === 'gasto' && planes.find((p) => p.id === movimiento.planId);
   if (plan) cambios.planes = [{ ...plan, borrado: true }];
   const fijo = !esAutomatico(movimiento) && fijos.find((f) => f.id === movimiento.fijoId);
-  if (fijo && quedaSinPagar(fijo, movimiento, movimientos)) cambios.fijos = [avanzar(fijo, -1)];
+  if (fijo && quedaSinPagar(fijo, movimiento, movimientos)) cambios.fijos = [sinPagar(estado, fijo)];
   return cambios;
+}
+
+function sinPagar(estado, fijo) {
+  const [anterior, ...cubiertos] = [-1, -4, -3, -2].map((veces) => avanzar(fijo, veces));
+  return cubiertos.find((suyo) => alDia(estado, suyo, '9999-12-31').proximo >= anterior.proximo) ?? anterior;
 }
 
 function quedaSinPagar(fijo, borrado, movimientos) {

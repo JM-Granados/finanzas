@@ -1,6 +1,6 @@
 import { usarApartado } from '../deudas.js';
 import { aCRC } from '../dinero.js';
-import { eventosDe, fechaConocida, fechasSugeridas, noGastaEn } from '../eventos.js';
+import { comprasDe, eventosDe, fechaConocida, fechasSugeridas, noGastaEn } from '../eventos.js';
 import { sumarDias } from '../fechas.js';
 import { eventoDesde } from '../registro.js';
 import { accion, cabeceraHoja, campo, comoTexto, elDia, enAmbas, enlace, entrada, fecha, formulario, grupo, h, MONEDAS, monto, renglon, selector, subtitulo, total } from '../ui.js';
@@ -45,7 +45,7 @@ export function fechaImportante(ctx, id) {
   const evento = eventosDe(estado, hoy).find((suyo) => suyo.id === id);
   const guardado = estado.apartados.find((suyo) => suyo.id === id);
   const previo = evento ? guardado : fechaConocida(id);
-  const compras = evento ? estado.movimientos.filter(({ apartadoId, estado: cual }) => apartadoId === id && cual !== 'ignorado').sort((a, b) => b.fecha.localeCompare(a.fecha)) : [];
+  const compras = evento ? comprasDe(estado, id, '', hoy).map(({ m }) => m).sort((a, b) => b.fecha.localeCompare(a.fecha)) : [];
   return [
     cabeceraHoja(previo?.nombre ?? 'Nueva fecha', volver, { icono: 'x', texto: 'Cancelar' }),
     h('p', { class: 'nota' }, 'Lo separo de la quincena que la cubre. Lo que no gastes queda libre al día siguiente.'),
@@ -60,7 +60,7 @@ export function fechaImportante(ctx, id) {
     evento && [
       subtitulo('Lo que llevas', h('span', null, total(evento.gastado))),
       compras.length > 0 && grupo(compras.map((m) => filaDeMovimiento(estado, m))),
-      h('p', { class: 'nota' }, `Para sumar una compra aquí, ábrela en Movimientos y en “Es para” elige ${evento.nombre}.`),
+      h('p', { class: 'nota' }, `Para sumar una compra aquí, ábrela en Movimientos y en “¿De qué sale?” elige ${evento.nombre}.`),
       accion('Eliminar', async () => {
         if (!confirm(`¿Eliminar ${evento.nombre}? Tus compras no se borran.`)) return;
         await guardar({ apartados: [usarApartado(guardado, 'liberar')] });

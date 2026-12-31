@@ -4,7 +4,7 @@ import { cierreReciente } from './cierre.js';
 import { quincenasPendientes, tocaCuadrar } from './cuadre.js';
 import { cargar, completar, leerConexion, llamar, sincronizar } from './datos.js';
 import { verDeuda } from './deudas.js';
-import { DIAS_ANTES as UN_MES_ANTES, fechasSugeridas } from './eventos.js';
+import { DIAS_ANTES as UN_MES_ANTES, fechasSugeridas, fijosAlDia } from './eventos.js';
 import { ahora, sumarDias } from './fechas.js';
 import { preguntaDeTraspaso, rotulo, signo } from './pantallas/comunes.js';
 import { objetivosVencidos } from './objetivos.js';
@@ -29,14 +29,14 @@ const diasHasta = (hoy, dia) => (Date.parse(dia) - Date.parse(hoy)) / 86400000;
 const cuando = (dias) => CUANDO[dias] ?? (dias > 0 ? `vence en ${dias} días` : `venció hace ${-dias} días`);
 
 function asuntosConFecha(estado, hoy) {
-  const { cuentas, movimientos, planes, deudas, fijos, dolar, config } = estado;
+  const { cuentas, movimientos, planes, deudas, dolar, config } = estado;
   const tarjetas = cuentas.filter(({ clase }) => clase === 'credito').flatMap((cuenta) => resumenTarjeta({
     cuenta, movimientos, planes, hoy, tasa: config.tasaRef, dolar,
   }).cortes.filter(({ pendiente }) => pendiente.CRC > 0 || pendiente.USD > 0)
     .map(({ vence }) => ({ nombre: `Pago de ${cuenta.nombre}`, vence })));
   const cuotas = deudas.filter(({ clase }) => clase !== 'preste').flatMap((deuda) => verDeuda(deuda, movimientos, hoy, sumarDias(hoy, ANTES))
     .cuotas.map(({ vence }) => ({ nombre: `Cuota de ${deuda.persona}`, vence })));
-  const pagos = [...tarjetas, ...cuotas, ...fijos.filter(({ automatico, destinoId }) => !automatico && !destinoId).map(({ nombre, proximo }) => ({ nombre, vence: proximo }))]
+  const pagos = [...tarjetas, ...cuotas, ...fijosAlDia(estado, hoy).filter(({ automatico, destinoId }) => !automatico && !destinoId).map(({ nombre, proximo }) => ({ nombre, vence: proximo }))]
     .map((pago) => ({ ...pago, dias: diasHasta(hoy, pago.vence) }))
     .filter(({ dias }) => dias <= ANTES && dias >= -DESPUES)
     .sort((a, b) => a.dias - b.dias)

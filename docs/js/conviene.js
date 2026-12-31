@@ -1,5 +1,6 @@
+import { pagosPorVencer } from './deudas.js';
 import { aCRC } from './dinero.js';
-import { eventosDe } from './eventos.js';
+import { fuentesDe } from './eventos.js';
 import { corteDe, diasDePago, sumarDias, sumarMeses, venceDe } from './fechas.js';
 import { abiertas, resumen, saldoBanco } from './motor.js';
 import { elegirPeriodo } from './periodos.js';
@@ -66,22 +67,30 @@ function loQueDejas({ quincena, tasaRef }) {
   return { ideal: aCRC(ideal, moneda, tasaRef), minimo: aCRC(minimo, moneda, tasaRef) };
 }
 
+function loApartado(estado, hoy, { apartadoId }, hasta) {
+  const fuente = fuentesDe(estado, hoy).find(({ id }) => id === apartadoId);
+  if (!fuente) return [];
+  const pagos = fuente.fijo ? pagosPorVencer({ fijos: [fuente.fijo], movimientos: [], dolar: estado.dolar }, hoy, hasta) : [{ ...fuente, vence: fuente.fecha }];
+  return pagos.map(({ vence, monto, moneda }) => ({ fecha: vence, monto: aCRC(monto, moneda, estado.config.tasaRef) }));
+}
+
 export function conviene(estado, hoy, compra) {
   exigir(compra.monto > 0, 'Escribe un monto mayor que cero.');
   const costo = aCRC(compra.monto, compra.moneda, estado.config.tasaRef);
   const { ideal, minimo } = loQueDejas(estado.config);
   const { tienes, tramos } = tramosDe(estado, hoy);
   const medio = medioDePago(estado, hoy, compra, costo);
-  const evento = eventosDe(estado, hoy).find(({ id }) => id === compra.apartadoId);
+  const apartado = loApartado(estado, hoy, compra, tramos.at(-1).hasta);
 
   const evaluar = (i, cobro = hoy) => {
     const { desde, categorias } = tramos[i];
-    const aTiempo = evento?.fecha >= desde;
-    const tope = aTiempo ? evento.queda : topeDeCompra(categorias, compra);
+    const suyo = apartado.filter(({ fecha }) => i === 0 || fecha >= desde);
+    const tope = suyo.length ? suyo[0].monto : topeDeCompra(categorias, compra);
     const extra = Math.max(0, costo - Math.max(0, tope ?? 0));
     let antes = tramos[i - 1]?.queda ?? tienes;
     const camino = tramos.slice(i).map((tramo) => {
-      const pagado = tramo.hasta < cobro ? 0 : aTiempo && tramo.hasta < evento.fecha ? costo : extra;
+      const cubierto = suyo.length ? sumar(suyo.filter(({ fecha }) => fecha <= tramo.hasta), ({ monto }) => monto) : costo - extra;
+      const pagado = tramo.hasta < cobro ? 0 : Math.max(0, costo - cubierto);
       const queda = tramo.queda - pagado;
       const entra = sumar(tramo.pagos, ({ monto }) => Math.max(0, monto)) + tramo.otros;
       const sale = antes + entra - queda;

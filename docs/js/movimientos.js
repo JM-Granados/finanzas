@@ -11,6 +11,8 @@ export const idAutomatico = ({ id, proximo }) => `fijo-${id}-${proximo}`;
 
 export const esAutomatico = ({ id }) => Boolean(id?.startsWith('fijo-'));
 
+export const saleDe = ({ id }, { apartadoId = '' }) => apartadoId === idAutomatico({ id, proximo: apartadoId.slice(-10) });
+
 export function partesDe(m) {
   if (!m.partes) return [m];
   const { partes, categoriaId, subtipoId, montoCuenta, ...resto } = m;

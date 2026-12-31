@@ -1,5 +1,6 @@
 import { aCRC, tasaDel } from './dinero.js';
 import { sumarDias, sumarMeses } from './fechas.js';
+import { partesDe } from './movimientos.js';
 import { resumenTarjeta } from './tarjeta.js';
 
 const EFECTO = { presto: 1, me_prestan: 1, abono_mio: -1, abono_recibido: -1, gasto: -1 };
@@ -95,7 +96,11 @@ function avanzarQuincenas(fecha, veces) {
   return sumarMeses(fecha, Math.floor(mitades / 2), mitades % 2 ? 31 : 15);
 }
 
-export const avanzar = (fijo, veces = 1) => ({
+export const faltaDe = ({ monto, lleva = 0 }) => monto - lleva;
+
+export const conSuPrecio = (fijo, { monto }) => ({ ...fijo, monto: monto + (fijo.lleva ?? 0) });
+
+export const avanzar = ({ lleva, ...fijo }, veces = 1) => ({
   ...fijo, proximo: fijo.quincenal ? avanzarQuincenas(fijo.proximo, veces) : sumarMeses(fijo.proximo, veces * (fijo.cadaMeses || 1), fijo.dia),
 });
 
@@ -106,7 +111,9 @@ export function cadaCuanto({ quincenal, cadaMeses }) {
 
 export const siguePagandose = ({ proximo, destinoId }, cuentas = []) => !(proximo >= cuentas.find(({ id }) => id === destinoId)?.vence);
 
-export function comoLoCobran({ monto, moneda, enColones }, dolar, dia) {
+export function comoLoCobran(fijo, dolar, dia) {
+  const { moneda, enColones } = fijo;
+  const monto = faltaDe(fijo);
   const tasa = enColones && moneda === 'USD' ? tasaDel(dolar, dia)?.venta : undefined;
   return tasa ? { monto: aCRC(monto, moneda, tasa), moneda: 'CRC', tasa } : { monto, moneda };
 }
@@ -118,7 +125,7 @@ export function pagosPorVencer({ cuentas = [], deudas = [], fijos = [], movimien
     const { nombre, destinoId } = fijo;
     const pagos = [];
     for (let cada = fijo; cada.proximo <= hasta && siguePagandose(cada, cuentas); cada = avanzar(cada)) {
-      pagos.push({ vence: cada.proximo, ...comoLoCobran(fijo, dolar, cada.proximo), clase: destinoId ? 'aporte' : 'fijo', nombre });
+      pagos.push({ vence: cada.proximo, ...comoLoCobran(cada, dolar, cada.proximo), clase: destinoId ? 'aporte' : 'fijo', nombre });
     }
     return pagos;
   });
@@ -138,14 +145,15 @@ export function categoriaDeFijo(fijo, movimientos) {
 
 export function cobrosPosibles(fijo, movimientos, hoy) {
   const comercio = ultimoCobro(fijo, movimientos)?.comercio;
+  const falta = faltaDe(fijo);
   return movimientos
-    .filter((m) => m.tipo === 'gasto' && cuenta(m) && !m.fijoId && m.moneda === fijo.moneda
+    .filter((m) => m.tipo === 'gasto' && cuenta(m) && !m.fijoId && !partesDe(m).some(({ apartadoId }) => apartadoId) && m.moneda === fijo.moneda
       && m.fecha.slice(0, 10) >= sumarDias(fijo.proximo, -DIAS_ANTES) && m.fecha.slice(0, 10) <= hoy)
     .map((m) => ({
-      m, mismoMonto: m.monto === fijo.monto, mismoComercio: Boolean(comercio) && m.comercio === comercio,
+      m, mismoMonto: m.monto === falta, mismoComercio: Boolean(comercio) && m.comercio === comercio,
       lejos: Math.abs(Date.parse(m.fecha.slice(0, 10)) - Date.parse(fijo.proximo)) / 86400000,
     }))
-    .filter(({ mismoMonto, mismoComercio }) => mismoMonto || (mismoComercio && fijo.proximo <= hoy))
+    .filter(({ mismoMonto, mismoComercio }) => (fijo.proximo <= hoy ? mismoMonto || mismoComercio : mismoMonto && !fijo.lleva))
     .sort((a, b) => b.mismoMonto - a.mismoMonto || b.mismoComercio - a.mismoComercio || a.lejos - b.lejos);
 }
 
@@ -156,8 +164,8 @@ export function fijosPendientes(fijos, movimientos, hoy) {
 }
 
 export function saltar(fijo) {
-  const { id, nombre, monto, moneda } = fijo;
-  return { fijo: avanzar(fijo), apartado: { fijoId: id, nombre, monto, moneda, estado: 'activo' } };
+  const { id, nombre, moneda } = fijo;
+  return { fijo: avanzar(fijo), apartado: { fijoId: id, nombre, monto: faltaDe(fijo), moneda, estado: 'activo' } };
 }
 
 export const usarApartado = (apartado, destino) => ({ ...apartado, estado: DESTINOS[destino] });

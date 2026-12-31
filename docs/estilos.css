@@ -161,6 +161,7 @@ details[open] > summary .flecha { rotate: 90deg; }
 .campo.alto.cubierto { display: grid; grid-template-columns: 1fr auto; }
 .campo.alto.cubierto .etiqueta { grid-column: 1 / -1; }
 .campo.alto.cubierto .valor { color: var(--suave); text-align: left; white-space: normal; }
+.campo.alto.elegido .valor { color: var(--menta); }
 
 input, select, textarea, button, .boton { font: inherit; font-size: max(1rem, 16px); touch-action: manipulation; }
 input, select, textarea { width: 100%; color: var(--texto); -webkit-appearance: none; appearance: none; outline: none; }

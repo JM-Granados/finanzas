@@ -5,7 +5,7 @@ import { dividir as repartir, quitarDivision, sePuedeDividir, sugerirDivision } 
 import {
   accion, cabeceraHoja, campo, comoTexto, diaCercano, dinero, entrada, formulario, grupo, h, monto, renglon, selector,
 } from '../ui.js';
-import { rotulo, signo } from './comunes.js';
+import { eleccionDeFuente, rotulo, signo } from './comunes.js';
 
 const DE_PASO = 'de_paso';
 
@@ -45,9 +45,11 @@ export function dividir({ estado, hoy, guardar, volver }, id) {
     contar();
   };
   const agregar = (previa = {}) => {
+    const verFuente = () => parte.fuente.ajustar(propio === 'gasto' && parte.que.value !== DE_PASO);
     const parte = {
       monto: monto('monto', { value: comoTexto(previa.monto), placeholder: '0', required: true }),
       que: selector('que', opciones, opciones.some(([valor]) => valor === queEs(previa)) ? queEs(previa) : ''),
+      fuente: eleccionDeFuente(estado, hoy, { id: m.id, apartadoId: previa.apartadoId }),
       descripcion: entrada('descripcion', { value: previa.descripcion ?? '', placeholder: 'Opcional' }),
       quitar: accion('Quitar esta parte', () => {
         partes.splice(partes.indexOf(parte), 1);
@@ -55,9 +57,16 @@ export function dividir({ estado, hoy, guardar, volver }, id) {
         contar();
       }, 'peligro'),
     };
+    parte.que.addEventListener('change', () => {
+      const [categoriaId, subtipoId] = parte.que.value.split('/');
+      parte.fuente.proponer({ categoriaId, subtipoId });
+      verFuente();
+    });
+    verFuente();
     parte.nodo = grupo(
       campo('Monto', parte.monto, { icono: 'coins', color: 'amarillo' }),
       campo('Qué fue', parte.que, { icono: 'tag', color: 'morado' }),
+      parte.fuente.campo,
       campo('Descripción', parte.descripcion, { icono: 'note-pencil', color: 'gris' }),
       parte.quitar);
     partes.push(parte);
@@ -66,17 +75,18 @@ export function dividir({ estado, hoy, guardar, volver }, id) {
 
   const sinRepartir = entro ? [{ tipo: dePaso, monto: entro.monto }, { ...m, tipo: propio, monto: m.monto - entro.monto, descripcion: undefined }]
     : [{ ...m, monto: undefined, descripcion: undefined }, {}];
-  for (const parte of m.partes ?? sinRepartir) agregar(parte);
+  for (const parte of m.partes?.map((suya) => ({ apartadoId: m.apartadoId, ...suya })) ?? sinRepartir) agregar(parte);
   contar();
 
   const form = formulario('Guardar', async () => {
     const elegidas = partes.map((parte) => {
       const [categoriaId, subtipoId] = parte.que.value.split('/');
       const descripcion = parte.descripcion.value.trim();
+      const apartadoId = parte.fuente.elegida();
       if (!categoriaId) throw new Error('Elige qué fue cada parte.');
       return {
         monto: leer(parte.monto.value),
-        ...(categoriaId === DE_PASO ? { tipo: dePaso } : { tipo: propio, categoriaId, ...(subtipoId && { subtipoId }) }),
+        ...(categoriaId === DE_PASO ? { tipo: dePaso } : { tipo: propio, categoriaId, ...(subtipoId && { subtipoId }), ...(propio === 'gasto' && apartadoId && { apartadoId }) }),
         ...(descripcion && { descripcion }),
       };
     });

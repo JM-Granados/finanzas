@@ -1,13 +1,13 @@
 import { conviene, cuentasHasta, loQuePasaEn } from '../conviene.js';
 import { quincenasPendientes } from '../cuadre.js';
 import { tasaDel } from '../dinero.js';
-import { fechasPara } from '../eventos.js';
+import { fuentesDe } from '../eventos.js';
 import { entregar, resumenTexto, sinNumeros } from '../exportar.js';
 import { sumarDias } from '../fechas.js';
 import { categoriasDe, leerMonto } from '../registro.js';
 import { accion, cabeceraHoja, campo, comoTexto, dinero, entrada, fecha, formulario, grupo, h, MONEDAS, monto, plegable, renglon, selector, subtitulo, total, ver } from '../ui.js';
 import { loQueViene } from './calendario.js';
-import { eleccionDeCategoria, iconoDeCategoria, rangoDe } from './comunes.js';
+import { eleccionDeCategoria, eleccionDeFuente, iconoDeCategoria, rangoDe } from './comunes.js';
 
 const NOMBRES_A_LA_VISTA = 2;
 const VEREDICTOS = {
@@ -22,17 +22,18 @@ let pregunta;
 const enPalabras = (nombres) => new Intl.ListFormat('es').format(nombres.length > NOMBRES_A_LA_VISTA + 1
   ? [...nombres.slice(0, NOMBRES_A_LA_VISTA), `${nombres.length - NOMBRES_A_LA_VISTA} más`] : nombres);
 
-function dondeVa({ categorias, apartados }, { categoriaId, subtipoId, apartadoId }) {
-  const evento = apartados.find(({ id }) => id === apartadoId);
+function dondeVa(estado, hoy, { categoriaId, subtipoId, apartadoId }) {
+  const { categorias } = estado;
+  const fuente = fuentesDe(estado, hoy).find(({ id }) => id === apartadoId);
   const categoria = categoriasDe(categorias).find(({ id }) => id === categoriaId);
   const tipo = categoria?.subtipos.find(({ id }) => id === subtipoId);
-  return { evento, categoria, tipo };
+  return { fuente, categoria, tipo };
 }
 
-function filaDeCompra(estado, compra, { extra, tope, compra: pagado }, vence) {
-  const { evento, categoria, tipo } = dondeVa(estado, compra);
-  const limite = evento ? `lo de ${evento.nombre}` : `tu tope de ${(tipo?.presupuesto ? tipo : categoria)?.nombre}`;
-  const contraSuTope = tope !== undefined && (extra ? `Te pasas ${total(extra)} de ${limite}` : `Cabe en ${limite}`);
+function filaDeCompra(estado, hoy, compra, { extra, tope, compra: pagado }, vence) {
+  const { fuente, categoria, tipo } = dondeVa(estado, hoy, compra);
+  const limite = fuente ? `lo de ${fuente.nombre}` : `tu tope de ${(tipo?.presupuesto ? tipo : categoria)?.nombre}`;
+  const contraSuTope = tope !== undefined && (extra ? `Te pasas ${total(extra)} de ${limite}${fuente?.fijo ? ', y eso baja el siguiente' : ''}` : `Cabe en ${limite}`);
   const despues = extra > 0 && !pagado && `todavía no pesa: se paga el ${fecha(vence)}`;
   const detalle = [contraSuTope, despues].filter(Boolean).join(' · ');
   return {
@@ -69,7 +70,7 @@ const conSigno = (monto) => `${monto > 0 ? '+' : '−'}${total(Math.abs(monto))}
 
 function filasDeQuincena(estado, hoy, compra, medio, cada, antes) {
   const { pagos, otros, gastos, compra: suya } = loQuePasaEn(cada, antes);
-  const { evento } = dondeVa(estado, compra);
+  const { fuente } = dondeVa(estado, hoy, compra);
   const categorias = categoriasDe(estado.categorias);
   const deTope = ({ id, tipos, monto: suma }) => {
     const categoria = categorias.find((otra) => otra.id === id);
@@ -87,7 +88,7 @@ function filasDeQuincena(estado, hoy, compra, medio, cada, antes) {
     ...pagos.filter(({ monto: cambio }) => cambio < 0).map(dePago),
     ...gastos.map(deTope),
     suya < 0 && { icono: 'shopping-bag', color: 'rosa', titulo: compra.que || 'Esta compra', ...(medio.vence && { detalle: `Se paga el ${fecha(medio.vence)}` }), valor: conSigno(suya) },
-    suya > 0 && { icono: 'gift', color: 'morado', titulo: `Ya pagado de ${evento.nombre}`, detalle: 'Con tu compra', valor: conSigno(suya) },
+    suya > 0 && { ...(fuente.fijo ? { icono: 'calendar-blank', color: 'azul' } : { icono: 'gift', color: 'morado' }), titulo: `Ya pagado de ${fuente.nombre}`, detalle: 'Con tu compra', valor: conSigno(suya) },
   ].filter(Boolean);
 }
 
@@ -111,7 +112,7 @@ export function explicar(estado, hoy, compra) {
       pagos.monto > 0 && { icono: 'calendar-blank', color: 'azul', titulo: 'Pagos y cuotas', detalle: enPalabras(pagos.nombres), valor: `−${total(pagos.monto)}` },
       gastos > 0 && { icono: 'chart-bar', color: 'morado', titulo: 'Tus gastos de siempre', detalle: 'Lo que queda de tus topes', valor: `−${total(gastos)}` },
       fechas.monto > 0 && { icono: 'gift', color: 'morado', titulo: enPalabras(fechas.nombres), detalle: 'Lo que apartaste', valor: `−${total(fechas.monto)}` },
-      filaDeCompra(estado, compra, ahora, medio.vence),
+      filaDeCompra(estado, hoy, compra, ahora, medio.vence),
       { ...(queda < 0 ? { icono: 'x-circle', color: 'rojo' } : queda < ideal ? { icono: 'scales', color: 'amarillo' } : { icono: 'shield-check', color: 'verde' }), titulo: queda < 0 ? 'Te faltan' : 'Te quedan', valor: total(Math.abs(queda)), clase: queda < 0 ? 'mal' : '' },
     ].filter(Boolean),
     ...(espera && { espera: { icono: 'calendar-blank', color: 'menta', titulo: `Si esperas al ${fecha(espera.desde)}`, detalle: 'Lo menos que te queda', valor: total(espera.queda) } }),
@@ -135,13 +136,13 @@ export function preguntaParaIA(estado, hoy, { que, ...datos }) {
     categorias: taparNombres(categoriasDe(estado.categorias)).map((categoria) => ({ ...categoria, subtipos: taparNombres(categoria.subtipos) })),
   };
   const { titulo, detalle, hasta, filas, espera, camino, pago, notas } = explicar(tapado, hoy, compra);
-  const { evento, categoria, tipo } = dondeVa(tapado, compra);
+  const { fuente, categoria, tipo } = dondeVa(tapado, hoy, compra);
   const linea = ({ titulo: suyo, detalle: suDetalle, valor }) => `- ${suyo}${valor ? `: ${valor}${suDetalle ? ` (${suDetalle})` : ''}` : suDetalle ? `. ${suDetalle}` : ''}`;
   const donde = [categoria?.nombre, tipo?.nombre].filter(Boolean).join(', ');
   return [
     [
       '# ¿Me conviene comprar esto?',
-      `Quiero comprar ${compra.que || 'algo'} por ${dinero(compra.monto, compra.moneda)}${donde && `, en ${donde}`}${evento ? `, para ${evento.nombre}` : ''}.`,
+      `Quiero comprar ${compra.que || 'algo'} por ${dinero(compra.monto, compra.moneda)}${donde && `, en ${donde}`}${fuente ? `, ${fuente.fijo ? 'por cuenta de mi pago fijo' : 'para'} ${fuente.nombre}` : ''}.`,
       `Mi app dice: ${titulo}. ${detalle}.`,
       '',
       `Sus cuentas hasta el ${hasta}:`,
@@ -178,7 +179,8 @@ export function meConviene({ estado, hoy, volver }) {
   const previa = pregunta ?? {};
   const categoria = eleccionDeCategoria(estado, previa);
   categoria.ajustar({ tipo: 'gasto' });
-  const fechas = fechasPara(estado, hoy);
+  const fuente = eleccionDeFuente(estado, hoy, { apartadoId: fuentesDe(estado, hoy).find(({ id }) => id === previa.apartadoId)?.id }, hoy);
+  fuente.ajustar(true);
   const formularioDeCompra = formulario('¿Me conviene?', ({ monto: escrito, ...datos }) => {
     const nueva = { ...datos, que: datos.que.trim(), monto: leerMonto(escrito) };
     explicar(estado, hoy, nueva);
@@ -189,9 +191,8 @@ export function meConviene({ estado, hoy, volver }) {
   grupo(
     campo('¿Qué es?', entrada('que', { value: previa.que ?? '', placeholder: 'Proteína' })),
     campo('Cuesta', monto('monto', { value: comoTexto(previa.monto), required: true, placeholder: '0' })),
-    campo('Moneda', selector('moneda', MONEDAS, previa.moneda)),
-    fechas.length > 0 && campo('Es para', selector('apartadoId', [['', 'Un gasto normal'], ...fechas.map(({ id, nombre }) => [id, nombre])], fechas.some(({ id }) => id === previa.apartadoId) ? previa.apartadoId : ''))),
-  h('p', { class: 'nota' }, 'Si eliges su categoría, miro también su tope.'), categoria.nodo);
+    campo('Moneda', selector('moneda', MONEDAS, previa.moneda))),
+  h('p', { class: 'nota' }, 'Si eliges su categoría, miro también su tope.'), categoria.nodo, fuente.nodo);
   if (pregunta) responder();
   return [cabeceraHoja('¿Me conviene?', volver, { icono: 'caret-left', texto: 'Volver' }), formularioDeCompra, resultado];
 }

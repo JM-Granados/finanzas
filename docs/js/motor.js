@@ -1,6 +1,6 @@
 import { pagosPorVencer } from './deudas.js';
 import { aCRC, repartir } from './dinero.js';
-import { eventosPorVenir } from './eventos.js';
+import { eventosPorVenir, fijosAlDia } from './eventos.js';
 import { corteDe, diasDePago, sumarDias, sumarMeses, venceDe } from './fechas.js';
 import { cambiosDe } from './movimientos.js';
 import { resumenTarjeta } from './tarjeta.js';
@@ -53,7 +53,7 @@ export function resumen(estado, hoy) {
   const horizonte = tarjetas
     .map(({ diaCorte, diaPago }) => venceDe(sumarMeses(corteDe(hoy, diaCorte), 1, diaCorte), diaPago))
     .reduce((mayor, fecha) => (fecha > mayor ? fecha : mayor), minimo);
-  const pagos = [...pagosPorVencer({ cuentas, deudas, fijos, movimientos, dolar }, hoy, sumarDias(horizonte, 31)), ...eventos]
+  const pagos = [...pagosPorVencer({ cuentas, deudas, fijos: fijosAlDia(estado, hoy), movimientos, dolar }, hoy, sumarDias(horizonte, 31)), ...eventos]
     .map((pago) => ({ ...pago, fecha: quincenaAntesDe(pago.vence, feriados), montos: { [pago.moneda]: pago.monto }, monto: aCRC(pago.monto, pago.moneda, tasa) }));
   const compromisos = [...cortes.flatMap(({ partes }) => partes), ...pagos];
   const separado = [...cortes.flatMap((corte) => loSeparadoEn(corte, hoy)), ...pagos.filter(({ fecha }) => fecha <= hoy).sort((a, b) => a.vence.localeCompare(b.vence))];

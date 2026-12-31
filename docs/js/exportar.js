@@ -4,7 +4,7 @@ import { calendario } from './calendario.js';
 import { TABLAS } from './datos.js';
 import { cadaCuanto, categoriaDeFijo, comoLoCobran, enOrden, siguePagandose, totales, verDeuda } from './deudas.js';
 import { aCRC, formato, tasaDel } from './dinero.js';
-import { eventosDe, fechasPara } from './eventos.js';
+import { deDonde, eventosDe, fijosAlDia } from './eventos.js';
 import { sumarMeses, venceDe } from './fechas.js';
 import { abiertas, resumen, saldoBanco } from './motor.js';
 import { entra, gastoDevuelto, partesDe } from './movimientos.js';
@@ -29,6 +29,7 @@ const GUIA = [
   'En el gasto por categoría, las cuotas de tasa cero y los préstamos cuentan el día en que los pago, en Cuotas y préstamos.',
   'El tope es mi presupuesto de esta quincena, de un día de pago al siguiente, y ya incluye los pagos fijos de cada categoría. Las deudas no lo gastan.',
   'Una fecha importante es algo que se viene y ya le puse presupuesto. Sus compras lo bajan y no gastan el tope de su categoría. En la lista, "para" dice de cuál fecha es.',
+  'Un pago fijo también baja con lo que pagué antes por su cuenta: sale solo lo que falta. En la lista, "para" dice de cuál pago es, y tampoco gasta el tope de su categoría.',
   'De paso es dinero que entra y sale sin ser mío: no es gasto ni ingreso.',
   'Los ahorros son cuentas aparte: no cuentan en el banco ni en lo que puedo gastar, y pasar plata ahí no es un gasto.',
   'Una devolución baja el gasto que me devolvieron: no es ingreso. Un movimiento dividido sale en una fila por cada parte.',
@@ -45,7 +46,7 @@ function libre(texto) {
   return /^[=+\-@\t\r]/.test(limpio) ? `'${limpio}` : limpio;
 }
 
-export function aCSV({ cuentas, movimientos, categorias, deudas, apartados = [] }) {
+export function aCSV({ cuentas, movimientos, categorias, deudas, apartados = [], fijos = [] }) {
   const buscar = (lista, id) => lista.find((objeto) => objeto.id === id);
   const filas = movimientos
     .filter(({ estado }) => estado !== 'ignorado')
@@ -57,7 +58,7 @@ export function aCSV({ cuentas, movimientos, categorias, deudas, apartados = [] 
         m.fecha.replace('T', ' '), gastoDevuelto(movimientos, m) ? 'Devolución' : nombreDeTipo(m.tipo), m.cuentaId ? (entra(m) ? 'entra' : 'sale') : 'sin cuenta',
         enCSV(m.monto), m.moneda, enCSV(m.montoCuenta), libre(buscar(cuentas, m.cuentaId)?.nombre), libre(buscar(cuentas, m.destinoId)?.nombre),
         enCSV(m.montoDestino), m.monedaDestino, libre(categoria?.nombre), libre(categoria && buscar(categoria.subtipos, m.subtipoId)?.nombre),
-        libre(m.comercio), libre(m.descripcion || m.concepto), libre(buscar(deudas, m.deudaId)?.persona), libre(buscar(fechasPara({ apartados }, ''), m.apartadoId)?.nombre),
+        libre(m.comercio), libre(m.descripcion || m.concepto), libre(buscar(deudas, m.deudaId)?.persona), libre(deDonde({ apartados, fijos }, m.apartadoId)?.nombre),
         m.estado === 'por_revisar' ? 'por revisar' : 'listo',
       ];
     });
@@ -85,7 +86,7 @@ function comoVa({ tope, gastado, porPagar, queda, dias, precio }) {
 }
 
 export function resumenTexto(estado, hoy) {
-  const { cuentas, movimientos, planes, deudas, fijos, apartados, dolar, config } = estado;
+  const { cuentas, movimientos, planes, deudas, apartados, dolar, config } = estado;
   const r = resumen(estado, hoy);
   const { debo, meDeben } = totales(estado, hoy);
   const todas = categoriasDe(estado.categorias);
@@ -179,6 +180,7 @@ export function resumenTexto(estado, hoy) {
     return [
       `${fijo.destinoId ? 'Traspaso a ' : ''}${sinNumeros(fijo.nombre)}: ${cobrado(monto, moneda, tasa)} el ${fijo.proximo}`, cadaCuanto(fijo),
       !fijo.destinoId && (categoriaId ? `va en ${nombreDe(categoriaId)}${subtipoId ? `, ${tipoDe(categoriaId, subtipoId)}` : ''}` : 'sin categoría'), fijo.automatico && 'se cobra solo',
+      fijo.lleva && `ya llevo ${enAmbas(fijo.lleva, fijo.moneda)} de ${enAmbas(fijo.monto, fijo.moneda)}`,
     ].filter(Boolean).join(', ');
   };
 
@@ -228,7 +230,7 @@ export function resumenTexto(estado, hoy) {
     })),
     ...seccion('Tarjetas', activas.filter(({ clase }) => clase === 'credito').map(deTarjeta)),
     ...seccion('Préstamos', deudas.flatMap(dePrestamo)),
-    ...seccion('Pagos fijos', enOrden(fijos).filter((fijo) => siguePagandose(fijo, cuentas)).map(deFijo)),
+    ...seccion('Pagos fijos', enOrden(fijosAlDia(estado, hoy)).filter((fijo) => siguePagandose(fijo, cuentas)).map(deFijo)),
     ...seccion('Ahorros', ahorrosDe(estado).map(deAhorro)),
     ...seccion('Apartados', apartados.filter(({ estado: cual, fecha }) => ['activo', 'ahorro'].includes(cual) && !fecha)
       .map((a) => `${sinNumeros(a.nombre) || 'Apartado'}: ${enAmbas(a.monto, a.moneda)}${a.estado === 'ahorro' ? ' en ahorro' : ''}`)),

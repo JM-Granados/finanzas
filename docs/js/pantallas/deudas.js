@@ -1,4 +1,5 @@
 import { cadaCuanto, categoriaDeFijo, enOrden, siguePagandose, totales, usarApartado, verDeuda } from '../deudas.js';
+import { fijosAlDia, rebajasDe } from '../eventos.js';
 import { sumarMeses } from '../fechas.js';
 import { abiertas } from '../motor.js';
 import { topeQueLoCuenta } from '../presupuesto.js';
@@ -7,7 +8,7 @@ import { resumenTarjeta } from '../tarjeta.js';
 import {
   accion, cabecera, campo, comoTexto, enAmbas, enlace, entrada, fecha, ficha, formulario, grupo, h, interruptor, MONEDAS, monto, montos, plegable, renglon, selector, subtitulo, sumaEnAmbas, total, ver as verEn, verMontos,
 } from '../ui.js';
-import { alCambio, eleccionDeCategoria, importeDeFijo, opcionesDeSaltar, simulador } from './comunes.js';
+import { alCambio, eleccionDeCategoria, filaDeMovimiento, importeDeFijo, loQueLleva, opcionesDeSaltar, simulador } from './comunes.js';
 
 const CLASES = [['banco', 'Le debo a un banco'], ['me_prestaron', 'Le debo a una persona'], ['preste', 'Me deben']];
 export const CADA = [['1', 'Cada mes'], ['quincena', 'Cada quincena'], ['2', 'Cada 2 meses'], ['3', 'Cada 3 meses'], ['6', 'Cada 6 meses'], ['12', 'Cada año']];
@@ -37,7 +38,7 @@ export function deudas(ctx) {
     h('div', { class: 'botones' }, enlace('Presté', '#prestamo/presto'), enlace('Me prestaron', '#prestamo/me_prestan')),
     subtitulo('Pagos fijos', h('a', { href: '#calendario' }, 'Ver calendario')),
     grupo(
-      enOrden(estado.fijos).filter((fijo) => siguePagandose(fijo, estado.cuentas)).map((fijo) => filaDeFijo(ctx, fijo)),
+      enOrden(fijosAlDia(estado, hoy)).filter((fijo) => siguePagandose(fijo, estado.cuentas)).map((fijo) => filaDeFijo(ctx, estado.fijos.find(({ id }) => id === fijo.id), fijo)),
       plegable({ icono: 'plus', color: 'menta', titulo: 'Agregar pago fijo', nuevo: true }, formFijo(ctx))),
     apartados.length > 0 && [subtitulo('Apartados'), grupo(apartados.map((apartado) => filaDeApartado(ctx, apartado)))],
   ];
@@ -119,22 +120,25 @@ function formDeuda({ estado, hoy, momento, guardar }, deuda, saldo, cuota) {
   return form;
 }
 
-function filaDeFijo(ctx, fijo) {
-  const { estado, guardar } = ctx;
+function filaDeFijo(ctx, guardado, fijo) {
+  const { estado, hoy, guardar } = ctx;
   const cuando = `${fecha(fijo.proximo)} · ${cadaCuanto(fijo)}`;
+  const rebajas = rebajasDe(estado, guardado, hoy).map(({ m }) => m).sort((a, b) => b.fecha.localeCompare(a.fecha));
   if (fijo.destinoId) {
     return renglon({ icono: 'piggy-bank', color: 'verde', titulo: `Traspaso a ${fijo.nombre}`, ...enAmbas(fijo.monto, fijo.moneda), detalle: cuando, href: '#ahorros' });
   }
   const apartado = estado.apartados.some(({ fijoId, estado: cual }) => fijoId === fijo.id && cual === 'activo');
   return plegable({
     icono: 'calendar-blank', color: 'azul', titulo: fijo.nombre, ...importeDeFijo(estado, fijo),
-    detalle: `${cuando}${fijo.automatico ? ' · se cobra solo' : ''}`,
+    detalle: [cuando, fijo.automatico && 'se cobra solo', loQueLleva(fijo)].filter(Boolean).join(' · '),
   },
+  rebajas.map((m) => filaDeMovimiento(estado, m)),
+  fijo.proximo !== guardado.proximo && h('p', { class: 'nota' }, `Con eso ya quedó pagado el del ${fecha(guardado.proximo)}.`),
   enlace('Ya lo pagué', `#fijo/${fijo.id}`, 'principal'),
   apartado && enlace('Lo pagué con lo apartado', `#fijo/${fijo.id}/apartado`),
   plegable({ titulo: 'Esta vez no lo pago' }, opcionesDeSaltar(ctx, fijo)),
-  plegable({ titulo: 'Cambiar datos' }, formFijo(ctx, fijo)),
-  accion('Eliminar', () => guardar({ fijos: [{ ...fijo, borrado: true }] }), 'peligro'));
+  plegable({ titulo: 'Cambiar datos' }, formFijo(ctx, guardado)),
+  accion('Eliminar', () => guardar({ fijos: [{ ...guardado, borrado: true }] }), 'peligro'));
 }
 
 function formFijo({ estado, guardar, hoy }, fijo) {

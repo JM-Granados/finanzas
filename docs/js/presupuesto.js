@@ -1,8 +1,9 @@
 import { DEUDAS, gastosDe, ingresosDe, nombreDeDeuda } from './analisis.js';
 import { categoriaDeFijo, pagosPorVencer, verDeuda } from './deudas.js';
 import { aCRC } from './dinero.js';
-import { eventosDe, gastadoEn } from './eventos.js';
+import { eventosDe, fijosAlDia, gastadoEn } from './eventos.js';
 import { sumarDias, sumarMeses } from './fechas.js';
+import { saleDe } from './movimientos.js';
 import { categoriasDe } from './registro.js';
 import { historialDeCuotas } from './tarjeta.js';
 
@@ -40,12 +41,18 @@ function loGastado(estado, { desde, hasta }, hoy) {
   const deFecha = new Set(eventosDe(estado, hoy).map(({ id }) => id));
   const todas = categoriasDe(estado.categorias).filter(({ id }) => id !== INGRESOS);
   const gastos = gastosDe({ ...estado, planes: [] }, desde, hasta < hoy ? hasta : hoy);
-  return { todas, gastos: gastos.filter(({ m, categoriaId }) => categoriaId !== DEUDAS && !m.deudaId && !deFecha.has(m.apartadoId)) };
+  const conSuFijo = (gasto) => {
+    const fijo = estado.fijos.find((suyo) => saleDe(suyo, gasto.m));
+    const ajeno = fijo && topeQueLoCuenta(todas, categoriaDeFijo(fijo, estado.movimientos)) !== topeQueLoCuenta(todas, gasto);
+    return { ...gasto, esFijo: Boolean(fijo || gasto.m.fijoId), ajeno };
+  };
+  return { todas, gastos: gastos.filter(({ m, categoriaId }) => categoriaId !== DEUDAS && !m.deudaId && !deFecha.has(m.apartadoId)).map(conSuFijo) };
 }
 
-function fijosPorPagar({ fijos, movimientos, dolar, config: { tasaRef } }, { desde, hasta }, hoy) {
+function fijosPorPagar(estado, { desde, hasta }, hoy) {
+  const { movimientos, dolar, config: { tasaRef } } = estado;
   if (hasta < hoy) return [];
-  return fijos.filter(({ destinoId }) => !destinoId).flatMap((fijo) => pagosPorVencer({ fijos: [fijo], movimientos, dolar }, hoy, hasta)
+  return fijosAlDia(estado, hoy).filter(({ destinoId }) => !destinoId).flatMap((fijo) => pagosPorVencer({ fijos: [fijo], movimientos, dolar }, hoy, hasta)
     .filter(({ vence }) => desde <= hoy || vence >= desde).map(({ monto, moneda }) => ({ ...categoriaDeFijo(fijo, movimientos), porPagar: aCRC(monto, moneda, tasaRef) })));
 }
 
@@ -57,6 +64,7 @@ function contra(suyos, limite, tope, fijos) {
 }
 
 const esperado = (fijos) => sumar(fijos, 'monto') + sumar(fijos, 'porPagar');
+const conFijos = (limite, fijos) => Math.max(limite, esperado(fijos.filter(({ ajeno }) => !ajeno))) + esperado(fijos.filter(({ ajeno }) => ajeno));
 
 function contarCategorias(todas, quincenas, gastos, fijos) {
   return todas.map(({ id, presupuesto, subtipos }) => {
@@ -66,7 +74,7 @@ function contarCategorias(todas, quincenas, gastos, fijos) {
       const de = (lista) => lista.filter(({ subtipoId }) => subtipoId === tipo.id);
       const limite = topeDe(tipo.presupuesto, quincenas);
       return {
-        id: tipo.id, ...contra(de(suyos), limite, Math.max(limite?.monto ?? 0, esperado(de(susFijos))), de(susFijos)),
+        id: tipo.id, ...contra(de(suyos), limite, conFijos(limite?.monto ?? 0, de(susFijos)), de(susFijos)),
         ...(limite?.dias !== undefined && { dias: limite.dias, precio: tipo.presupuesto.monto }),
       };
     });
@@ -74,20 +82,20 @@ function contarCategorias(todas, quincenas, gastos, fijos) {
     const limite = conTope.length ? { monto: sumar(conTope, 'monto') } : topeDe(presupuesto, quincenas);
     const sueltos = esperado(susFijos.filter(({ subtipoId }) => !subtipos.some((tipo) => tipo.id === subtipoId)));
     const tope = conTope.length ? sumar(tipos, 'tope') + sueltos
-      : presupuesto?.alMes ? Math.max(limite.monto, esperado(susFijos)) : (limite?.monto ?? 0) + esperado(susFijos);
+      : presupuesto?.alMes ? conFijos(limite.monto, susFijos) : (limite?.monto ?? 0) + esperado(susFijos);
     return { id, ...contra(suyos, limite, tope, susFijos), tipos };
   });
 }
 
 export function gastosEsperados(estado, periodo, hoy) {
   const { todas, gastos } = loGastado(estado, periodo, hoy);
-  const fijos = [...gastos.filter(({ m }) => m.fijoId), ...fijosPorPagar(estado, periodo, hoy)];
+  const fijos = [...gastos.filter(({ esFijo }) => esFijo), ...fijosPorPagar(estado, periodo, hoy)];
   const categorias = contarCategorias(todas, periodo.quincenas, gastos, fijos);
   const sueltos = fijos.filter(({ categoriaId }) => !todas.some(({ id }) => id === categoriaId));
   const conLimite = new Set(categorias.filter(({ tope, queda }) => tope > 0 && queda !== undefined).map(({ id }) => id));
   return {
     categorias, tope: sumar(categorias, 'tope') + esperado(sueltos), fijos: sumar(sueltos, 'monto'), porPagar: sumar(sueltos, 'porPagar'),
-    sinTope: sumar(gastos.filter(({ m, categoriaId }) => !m.fijoId && !conLimite.has(categoriaId)), 'monto'),
+    sinTope: sumar(gastos.filter(({ esFijo, categoriaId }) => !esFijo && !conLimite.has(categoriaId)), 'monto'),
   };
 }
 
@@ -151,7 +159,7 @@ function nivelesDe({ tope, gastado }, suyos) {
 export function umbrales(estado, periodo, hoy) {
   const { todas, gastos } = loGastado(estado, periodo, hoy);
   const definidas = new Map(todas.map((categoria) => [categoria.id, categoria]));
-  const propios = gastos.filter((gasto) => !gasto.m.fijoId || topeQueLoCuenta(todas, gasto)?.alMes);
+  const propios = gastos.filter((gasto) => !gasto.esFijo || (!gasto.ajeno && topeQueLoCuenta(todas, gasto)?.alMes));
   return contarCategorias(todas, periodo.quincenas, propios, []).filter(({ tope }) => tope > 0).flatMap(({ id: categoriaId, tipos, ...suma }) => {
     const { presupuesto, subtipos } = definidas.get(categoriaId);
     const presupuestoDe = (tipo) => subtipos.find(({ id }) => id === tipo.id).presupuesto;

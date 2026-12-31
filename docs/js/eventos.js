@@ -1,6 +1,8 @@
 import { gastosEn } from './analisis.js';
-import { aCRC } from './dinero.js';
+import { avanzar, categoriaDeFijo, comoLoCobran, enOrden } from './deudas.js';
+import { aCRC, convertir } from './dinero.js';
 import { sumarDias } from './fechas.js';
+import { idAutomatico, partesDe, saleDe } from './movimientos.js';
 
 export const DIAS_ANTES = 30;
 
@@ -43,8 +45,16 @@ export const fechasSugeridas = ({ apartados }, hoy) => Object.keys(CONOCIDAS).ma
 
 export const noGastaEn = ({ id, nombre, fecha }) => ({ id, nombre, fecha, monto: 0, moneda: 'CRC', estado: 'liberado' });
 
-export const gastadoEn = (estado, id, desde, hasta) => gastosEn(estado, estado.movimientos.filter(({ apartadoId, borrado, fecha }) => (
-  apartadoId === id && !borrado && fecha.slice(0, 10) >= desde && fecha.slice(0, 10) <= hasta))).reduce((total, { monto }) => total + monto, 0);
+const sumar = (lista) => lista.reduce((total, { monto }) => total + monto, 0);
+
+function salidoDe(estado, suyo, desde, hasta) {
+  const movimientos = estado.movimientos.filter((m) => !m.borrado && m.fecha.slice(0, 10) >= desde && m.fecha.slice(0, 10) <= hasta && partesDe(m).some(suyo));
+  return movimientos.length ? gastosEn(estado, movimientos).filter(({ m }) => suyo(m)) : [];
+}
+
+export const comprasDe = (estado, id, desde, hasta) => salidoDe(estado, ({ apartadoId }) => apartadoId === id, desde, hasta);
+
+export const gastadoEn = (estado, id, desde, hasta) => sumar(comprasDe(estado, id, desde, hasta));
 
 export const fechasPara = ({ apartados }, desde) => apartados.filter(({ fecha, estado, borrado }) => fecha >= desde && estado === 'activo' && !borrado);
 
@@ -56,3 +66,52 @@ export const eventosDe = (estado, hoy) => fechasPara(estado, '')
   .sort((a, b) => a.fecha.localeCompare(b.fecha));
 
 export const eventosPorVenir = (estado, hoy) => eventosDe(estado, hoy).filter(({ fecha, queda }) => fecha >= hoy && queda > 0);
+
+function sigueVigente(fijo, apartadoId) {
+  const [antes, toca] = [avanzar(fijo, -1), fijo].map(({ proximo }) => Date.parse(proximo));
+  return Date.parse(apartadoId.slice(-10)) > (antes + toca) / 2;
+}
+
+export const rebajasDe = (estado, fijo, hoy) => salidoDe(estado, (m) => saleDe(fijo, m) && sigueVigente(fijo, m.apartadoId), '', hoy);
+
+export function alDia(estado, fijo, hoy) {
+  const rebajas = rebajasDe(estado, fijo, hoy);
+  if (!rebajas.length) return fijo;
+  let lleva = convertir(sumar(rebajas), 'CRC', fijo.moneda, estado.config.tasaRef);
+  let actual = fijo;
+  while (fijo.monto > 0 && lleva >= fijo.monto) {
+    lleva -= fijo.monto;
+    actual = avanzar(actual);
+  }
+  return lleva > 0 ? { ...actual, lleva } : actual;
+}
+
+export const fijosAlDia = (estado, hoy) => (estado.fijos ?? []).map((fijo) => alDia(estado, fijo, hoy));
+
+export function fuentesDe(estado, hoy, { desde = hoy, suya } = {}) {
+  const fechas = eventosDe(estado, hoy).filter(({ id, fecha }) => id === suya || fecha >= desde)
+    .map(({ id, nombre, fecha, queda }) => ({ id, nombre, fecha, monto: queda, moneda: 'CRC' }));
+  const pagos = enOrden(estado.fijos).flatMap((fijo) => {
+    const { nombre, moneda, automatico, destinoId } = fijo;
+    const esSuya = saleDe(fijo, { apartadoId: suya });
+    if ((automatico || destinoId) && !esSuya) return [];
+    const vigente = esSuya && sigueVigente(fijo, suya);
+    const actual = alDia(estado, fijo, hoy);
+    return [
+      ...(esSuya && !vigente ? [{ id: suya, nombre, fecha: suya.slice(-10), monto: 0, moneda }] : []),
+      { id: vigente ? suya : idAutomatico(actual), nombre, fecha: actual.proximo, ...comoLoCobran(actual, estado.dolar, actual.proximo), fijo: actual },
+    ];
+  });
+  return [...fechas, ...pagos];
+}
+
+export const deDonde = ({ apartados = [], fijos = [] }, id) => (id
+  ? fechasPara({ apartados }, '').find((evento) => evento.id === id) ?? fijos.find((fijo) => saleDe(fijo, { apartadoId: id })) : undefined);
+
+export function fuenteDeCategoria({ movimientos }, fuentes, elegida) {
+  const suyas = fuentes.filter(({ fijo }) => {
+    const { categoriaId, subtipoId } = fijo ? categoriaDeFijo(fijo, movimientos) : {};
+    return categoriaId && categoriaId === elegida.categoriaId && (!subtipoId || subtipoId === elegida.subtipoId);
+  });
+  return suyas.length === 1 ? suyas[0].id : '';
+}

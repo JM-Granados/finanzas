@@ -8,7 +8,7 @@ import {
 import {
   accion, cabecera, campo, diaCercano, enlace, entrada, fichas, formulario, grupo, h, insignia, interruptor, momentoLocal, plegable, renglon, segmentos, subtitulo, ver,
 } from '../ui.js';
-import { eleccionDeCategoria, eleccionDeCuenta, eleccionDeGasto, loQueMueve, preguntaDeTraspaso, rotulo } from './comunes.js';
+import { eleccionDeCategoria, eleccionDeCuenta, eleccionDeFuente, eleccionDeGasto, loQueMueve, preguntaDeTraspaso, rotulo } from './comunes.js';
 
 export const SALE = [['gasto', 'Gasto'], ['de_paso_salida', 'De paso'], ['presto', 'Presté'], ['abono_mio', 'Aboné'], ['ahorro', 'Traspaso']];
 const ENTRA = [['ingreso', 'Ingreso'], ['me_devuelven', 'Me devuelven'], ['de_paso_entrada', 'De paso'], ['me_prestan', 'Préstamo'], ['abono_recibido', 'Me abonan'], ['ahorro', 'Traspaso']];
@@ -129,6 +129,7 @@ function preguntar(ctx, { m, pregunta, otro, cuotas, posibles }, { fila, respond
   const categoria = eleccionDeCategoria(estado, m);
   const gasto = entra(m) && eleccionDeGasto(estado, m, esSinpe(m) ? 'Elige' : 'No está aquí', gastoParecido(estado, m));
   const ahorro = eleccionDeCuenta(estado, m);
+  const fuente = eleccionDeFuente(estado, hoy, m);
   const tipoDe = ({ tipo = m.tipo, devuelveId }) => (!esSinpe(m) && devuelveId ? 'me_devuelven' : tipo);
   const form = formulario('Guardar', (datos) => responder(clasificar(estado, m, {
     ...datos, tipo: tipoDe(datos), cuotas: Number(datos.cuotas || 0), siempre: datos.siempre === 'on',
@@ -137,6 +138,7 @@ function preguntar(ctx, { m, pregunta, otro, cuotas, posibles }, { fila, respond
   gasto && gasto.nodo,
   ahorro,
   categoria.nodo,
+  fuente.nodo,
   cuotas && [h('p', { class: 'nota' }, '¿La pasaste a tasa cero? ¿A cuántas cuotas?'), segmentos('cuotas', PLAZOS, '')],
   sePuedeRecordar(m) && grupo(interruptor(`Siempre igual para ${m.comercio ? nombreDeRegla(m) : `“${m.concepto}”`}`, 'siempre', Boolean(m.comercio))));
   const ajustar = () => {
@@ -144,8 +146,12 @@ function preguntar(ctx, { m, pregunta, otro, cuotas, posibles }, { fila, respond
     if (gasto) gasto.nodo.hidden = esSinpe(m) ? tipo !== 'me_devuelven' : !gasto.gastos.length;
     ahorro.hidden = tipo !== 'ahorro';
     categoria.ajustar({ ...m, tipo });
+    fuente.ajustar(tipo === 'gasto');
   };
-  form.addEventListener('change', ajustar);
+  form.addEventListener('change', ({ target }) => {
+    if (['categoriaId', 'subtipoId'].includes(target.name)) fuente.proponer(Object.fromEntries(new FormData(form)));
+    ajustar();
+  });
   ajustar();
   form.classList.add('pregunta');
   const deUber = sinRecibo(m);
