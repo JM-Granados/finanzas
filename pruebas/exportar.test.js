@@ -71,9 +71,19 @@ test('lo que se comparte no lleva cuentas, tarjetas, teléfonos ni referencias',
 test('el resumen trae los mismos números que Inicio y Deudas', () => {
   const texto = resumenTexto(estado(), HOY);
   for (const parte of [
-    '24 de diciembre de 2026', 'Dólar: ₡500,00', 'En el banco: ₡337.654,33', 'Comprometido: ₡45.000,00', 'Disponible: ₡292.654,33',
+    '24 de diciembre de 2026', 'Dólar: ₡500,00', 'En el banco: ₡337.654,33', 'Comprometido: ₡45.000,00', 'Si pago hoy todo lo comprometido me queda: ₡292.654,33', 'Puedo gastar: ₡242.654,33',
     'BAC $: $100,00 (₡50.000,00)', '₡45.000,00 vence el 2027-01-11', 'Me deben: ₡50.000,00', 'Ana me debe ₡50.000,00', 'Internet: ₡25.000,00 el 2027-01-05, cada mes', 'fecha,movimiento,',
   ]) assert.ok(texto.includes(parte), `falta "${parte}" en\n${texto}`);
+});
+
+test('si pagar todo hoy no alcanza pero la quincena llega antes, no dice que me falta', () => {
+  const con = (quincena) => resumenTexto(estado({
+    movimientos: [], deudas: [], fijos: [], cuentas: estado().cuentas.filter(({ id }) => id !== 'usd').map((cuenta) => (cuenta.id === 'bac' ? { ...cuenta, saldoInicial: 2000000 } : cuenta)),
+    config: { ...estado().config, ...(quincena && { quincena: { monto: 40000000, moneda: 'CRC', cuentaId: 'bac' } }) },
+  }), HOY);
+  assert.match(con(true), /me queda: -₡25\.000,00\n.*Puedo gastar: ₡20\.000,00/);
+  assert.doesNotMatch(con(true), /Me faltan/);
+  assert.match(con(false), /me queda: -₡25\.000,00\n.*Me faltan para pagar a tiempo: ₡25\.000,00/);
 });
 
 test('una compra a cuotas sale en el resumen con lo que falta, y ya pagada no sale', () => {

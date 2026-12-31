@@ -101,6 +101,14 @@ export function conviene(estado, hoy, compra) {
   return { veredicto, puede, costo, medio, ahora, espera, tienes, tramos, ideal, minimo };
 }
 
+export function loQuePasaEn({ tramo: { pagos, otros, categorias }, compra }, antes) {
+  const gastos = categorias.map((suya) => {
+    const tipos = porTipo(suya) ? suya.tipos.filter(({ queda }) => queda > 0) : [];
+    return { id: suya.id, tipos, monto: -(porTipo(suya) ? sumar(tipos, ({ queda }) => queda) : suya.queda ?? 0) };
+  }).filter(({ monto }) => monto < 0);
+  return { pagos, otros, gastos, compra: (antes?.compra ?? 0) - compra };
+}
+
 export function cuentasHasta({ tienes, tramos }, { tramo, compra }) {
   const suyos = tramos.slice(0, tramos.indexOf(tramo) + 1);
   const cambios = suyos.flatMap(({ pagos }) => pagos);

@@ -33,7 +33,7 @@ test('el calendario pone todo lo que viene en orden, con lo que queda después d
   ]);
 });
 
-test('el punto más bajo es lo mismo que Sin riesgo en Inicio', () => {
+test('el punto más bajo es lo mismo que Puedes gastar en Inicio', () => {
   const bajo = calendario(hacer(), HOY).masBajo;
   assert.deepEqual([bajo.queda, bajo.fecha, bajo.nombre], [700000, '2027-02-05', 'BN']);
   assert.equal(bajo.queda, resumen(hacer(), HOY).margen);

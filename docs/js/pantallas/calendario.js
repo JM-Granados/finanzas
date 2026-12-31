@@ -39,7 +39,7 @@ export function calendario(ctx) {
     cabeceraHoja('Lo que viene', volver, { icono: 'caret-left', texto: 'Volver' }),
     h('div', { class: 'gastado' },
       h('small', null, 'Lo menos que vas a tener'), cifra(masBajo.queda), h('small', null, masBajoEn(masBajo, hoy))),
-    h('p', { class: 'nota' }, `Es lo mismo que “${masBajo.queda < 0 ? 'Te faltan' : 'Sin riesgo'}” en Inicio. No cuenta lo que gastes de aquí en adelante.`),
+    h('p', { class: 'nota' }, `Es lo mismo que “${masBajo.queda < 0 ? 'Te faltan' : 'Puedes gastar'}” en Inicio. No cuenta lo que gastes de aquí en adelante.`),
     !proximos.length && h('p', { class: 'nota' }, 'Aquí salen tus quincenas, pagos de tarjeta, cuotas, pagos fijos y fechas importantes.'),
     [...meses].map(([mes, suyos]) => [subtitulo(mes), grupo(suyos.map((cada) => renglon(loQueViene(cada, hoy))))]),
     listaDeFechas(ctx),
@@ -49,7 +49,7 @@ export function calendario(ctx) {
         icono: 'calendar-blank', color: 'menta', titulo: fecha(q.fecha), valor: total(q.queda), clase: q.queda < 0 ? 'mal' : '',
         detalle: `Entra ${total(q.entra)} · sale ${total(q.comprometido)}`,
       }))),
-      h('p', { class: 'nota' }, 'Aquí el número es tu disponible: aparta de una vez lo que debes hoy en la tarjeta y lo que vence antes de la quincena siguiente.'),
+      h('p', { class: 'nota' }, 'Aquí el número es lo que te sobra después de separar lo que debes hoy en la tarjeta y lo que vence antes de la quincena siguiente.'),
     ],
   ];
 }

@@ -30,10 +30,10 @@ const GUIA = [
   'El tope es mi presupuesto de esta quincena, de un día de pago al siguiente, y ya incluye los pagos fijos de cada categoría. Las deudas no lo gastan.',
   'Una fecha importante es algo que se viene y ya le puse presupuesto. Sus compras lo bajan y no gastan el tope de su categoría. En la lista, "para" dice de cuál fecha es.',
   'De paso es dinero que entra y sale sin ser mío: no es gasto ni ingreso.',
-  'Los ahorros son cuentas aparte: no cuentan en el banco ni en lo disponible, y pasar plata ahí no es un gasto.',
+  'Los ahorros son cuentas aparte: no cuentan en el banco ni en lo que puedo gastar, y pasar plata ahí no es un gasto.',
   'Una devolución baja el gasto que me devolvieron: no es ingreso. Un movimiento dividido sale en una fila por cada parte.',
   'Comprometido es lo que ya debo separar: las compras y las cuotas de la tarjeta hasta el corte abierto, y los otros pagos que vencen antes de la próxima quincena.',
-  'Sin riesgo es lo que puedo gastar contando las quincenas que faltan y lo que vence antes.',
+  'Puedo gastar es lo máximo sin quedar corto: cuenta las quincenas que faltan y cada pago en su fecha. No resta los topes de mis gastos del día a día.',
   'En la lista, "sin cuenta" no mueve ningún saldo y "por revisar" todavía no está confirmado.',
 ];
 
@@ -203,8 +203,8 @@ export function resumenTexto(estado, hoy) {
       `En el banco${cuentas.some(({ efectivo }) => efectivo) ? ' y en efectivo' : ''}: ${colones(r.banco)}`,
       conDetalle(`Comprometido: ${colones(r.comprometido)}`, separado),
       `Apartado: ${colones(r.apartado)}`,
-      `Disponible: ${colones(r.disponible)}`,
-      r.margen < 0 ? `Me faltan para pagar a tiempo: ${colones(-r.margen)}` : `Sin riesgo: ${colones(r.margen)}`,
+      `Si pago hoy todo lo comprometido me queda: ${colones(r.disponible)}`,
+      r.margen < 0 ? `Me faltan para pagar a tiempo: ${colones(-r.margen)}` : `Puedo gastar: ${colones(r.margen)}`,
       `En total, cuentas y ahorros menos lo que debo: ${colones(patrimonio(estado, hoy).total)}`,
       `Debo: ${colones(debo)}`,
       `Me deben: ${colones(meDeben)}`,

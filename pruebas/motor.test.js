@@ -16,7 +16,7 @@ const mov = (tipo, monto, fecha, extra = {}) => ({
   id: `${tipo}${fecha}`, tipo, monto, moneda: 'CRC', cuentaId: 'bac', fecha, estado: 'ok', ...extra,
 });
 const compra = (monto, fecha, asignacion, extra = {}) => mov('gasto', monto, fecha, { cuentaId: 'visa', asignacion, ...extra });
-const quincena = (fecha, extra = {}) => mov('ingreso', 40000, fecha, extra);
+const quincena = (fecha, extra = {}) => mov('ingreso', 40000, fecha, { quincena: fecha.slice(0, 10), ...extra });
 const tres = ['2026-11-30', '2026-12-15', '2026-12-31'];
 const enTres = tres.map((fecha) => ({ fecha, monto: 40000 }));
 
@@ -100,6 +100,25 @@ test('una quincena sin confirmar no suma, y al confirmarla suma una vez', () => 
   assert.deepEqual([sin.banco, sin.margen, sin.quincenas[0].fecha], [40000, 40000, '2026-12-15']);
   const con = resumen(estado(40000, [quincena('2026-11-30T08:00')]), '2026-11-30');
   assert.deepEqual([con.banco, con.margen, con.quincenas[0].queda], [80000, 80000, 120000]);
+});
+
+test('el día de pago cuenta la quincena aunque no la confirmes, pero no como plata que ya tienes', () => {
+  const fijos = [{ id: 'luz', nombre: 'Luz', monto: 30000, moneda: 'CRC', dia: 30, cadaMeses: 1, proximo: '2026-11-30' }];
+  const ver = (hoy, movimientos = [], extra = {}) => resumen(estado(10000, movimientos, { fijos, ...extra }), hoy);
+  const cifras = ({ banco, comprometido, disponible, margen }) => [banco, comprometido, disponible, margen];
+  const [antes, despues] = [ver('2026-11-30'), ver('2026-11-30', [quincena('2026-11-30T08:00')])];
+  assert.deepEqual(cifras(antes), [10000, 30000, 20000, 10000]);
+  assert.deepEqual(cifras(despues), [50000, 30000, 20000, 20000]);
+  assert.deepEqual(antes.quincenas, despues.quincenas);
+  assert.deepEqual(antes.proximos.slice(0, 2).map(({ fecha, clase, monto, queda }) => [fecha, clase, monto, queda]), [['2026-11-30', 'quincena', 40000, 50000], ['2026-11-30', 'fijo', -30000, 20000]]);
+  assert.equal(despues.proximos.some(({ fecha, clase }) => fecha === '2026-11-30' && clase === 'quincena'), false);
+  assert.deepEqual(cifras(ver('2026-12-01')), [10000, 30000, -20000, -20000], 'al día siguiente ya no la da por hecha');
+  assert.deepEqual(cifras(ver('2026-11-30', [], { cuentas: [debito(10000, { fechaInicial: '2026-11-30T08:00' }), visa] })), [10000, 30000, -20000, -20000], 'si empezaste ese día, ya está en tu saldo');
+  assert.deepEqual(cifras(ver('2026-11-30', [], { config: { feriados: FERIADOS, tasaRef: 500 } })), [10000, 30000, -20000, -80000], 'sin quincena no inventa una');
+  const { config } = estado(0);
+  assert.deepEqual(cifras(ver('2026-11-30', [], { config: { ...config, quincena: { monto: 200, moneda: 'USD', cuentaId: 'bac' } } })), [10000, 30000, 80000, 10000], 'en dólares, al cambio');
+  const conFeriado = { config: { ...config, feriados: [...FERIADOS, '11-30'] } };
+  assert.deepEqual([ver('2026-11-27', [], conFeriado).disponible, ver('2026-11-30', [], conFeriado).disponible], [20000, -20000], 'si el feriado lo adelanta, cuenta ese día');
 });
 
 test('una quincena que entró antes de su fecha no se cuenta dos veces', () => {

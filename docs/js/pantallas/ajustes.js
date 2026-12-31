@@ -27,7 +27,7 @@ export function ajustes(ctx) {
         ...ASPECTO[claseDe(c)], titulo: c.nombre, detalle: c.terminado ? `Cerrada ${elDia(c.terminado, hoy)}` : CLASES[claseDe(c)],
       }, c.terminado ? yaCerrada(ctx, c) : formCuenta(ctx, c))),
       plegable(agregar('Agregar cuenta o tarjeta'), formCuenta(ctx)),
-      renglon({ icono: 'piggy-bank', color: 'verde', titulo: 'Ahorros', detalle: 'Cuentas aparte de tu disponible', href: '#ahorros' })),
+      renglon({ icono: 'piggy-bank', color: 'verde', titulo: 'Ahorros', detalle: 'No cuentan en lo que puedes gastar', href: '#ahorros' })),
     (tarjetas.length > 0 || estado.planes.length > 0) && subtitulo('Compras a tasa cero'),
     (tarjetas.length > 0 || estado.planes.length > 0) && grupo(
       estado.planes.map((p) => plegable({

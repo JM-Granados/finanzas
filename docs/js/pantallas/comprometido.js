@@ -22,12 +22,12 @@ export function otroPago(pago, hoy) {
 }
 
 export function comprometido({ estado, hoy, volver }) {
-  const { separado, comprometido: suma, quincenas: [proxima] } = resumen(estado, hoy);
+  const { separado, comprometido: suma, disponible, quincenas: [proxima] } = resumen(estado, hoy);
   const tarjetas = separado.filter(({ clase }) => clase === 'tarjeta');
   const pagos = separado.filter(({ clase }) => clase !== 'tarjeta');
   return [
     cabeceraHoja('Comprometido', volver, { icono: 'caret-left', texto: 'Volver' }),
-    h('div', { class: 'gastado' }, h('small', null, 'Ya debes separar'), cifra(suma), h('small', null, 'Ya está restado de tu disponible')),
+    h('div', { class: 'gastado' }, h('small', null, 'Ya debes separar'), cifra(suma), h('small', null, `Si lo pagas hoy te ${disponible < 0 ? 'faltan' : 'quedan'} ${total(Math.abs(disponible))}`)),
     !separado.length && h('p', { class: 'nota' }, 'No tienes nada que pagar antes de tu próxima quincena.'),
     tarjetas.map((parte) => [
       subtitulo(parte.nombre, h('span', null, `${total(parte.monto)} · ${cuando(parte.vence, hoy, 'se paga').toLowerCase()}`)),

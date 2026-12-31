@@ -90,7 +90,7 @@ function filaDeAhorros({ estado, hoy }) {
   const donde = [...ahorrosDe(estado).map(({ nombre }) => nombre), apartado && 'apartado en tu banco'].filter(Boolean);
   return renglon(donde.length
     ? { icono: 'piggy-bank', color: 'verde', titulo: 'Ahorros', detalle: donde.join(', '), ...sumaEnAmbas(totalAhorrado(estado, hoy)), href: '#ahorros' }
-    : { icono: 'piggy-bank', color: 'verde', titulo: 'Anotar tus ahorros', detalle: 'Aparte de tu disponible, con meta y aportes', href: '#ahorros' });
+    : { icono: 'piggy-bank', color: 'verde', titulo: 'Anotar tus ahorros', detalle: 'Aparte, con meta y aportes', href: '#ahorros' });
 }
 
 const avisosApagados = (ctx) => ctx.estado.avisosApagados && 'PushManager' in window && Notification.permission !== 'denied' && grupo(
@@ -126,6 +126,7 @@ export function inicio(ctx) {
 function completo(ctx, conectada) {
   const { estado, hoy } = ctx;
   const r = resumen(estado, hoy);
+  const falta = r.margen < 0;
   const pagos = r.proximos.filter(({ monto: cambio }) => cambio < 0).slice(0, PAGOS_A_LA_VISTA);
   const enTotal = patrimonio(estado, hoy).total;
   const debitos = abiertas(estado, hoy).filter(({ clase }) => clase === 'debito');
@@ -137,22 +138,20 @@ function completo(ctx, conectada) {
   return [
     cabecera('Inicio'),
     h('div', { class: 'medidor' },
-      arco(r.banco > 0 ? Math.min(1, Math.max(0, r.disponible / r.banco)) : 0),
+      arco(r.banco > 0 ? Math.min(1, Math.max(0, r.margen / r.banco)) : 0),
       h('div', null,
-        h('small', null, 'Disponible'),
-        cifra(r.disponible),
-        h('small', null, `de ${total(r.banco)} ${conEfectivo ? 'que tienes' : 'en el banco'}`),
+        h('small', null, falta ? 'Te faltan' : 'Puedes gastar'),
+        cifra(Math.abs(r.margen), falta),
+        h('small', null, falta ? `Tienes ${total(r.banco)}` : `de ${total(r.banco)} ${conEfectivo ? 'que tienes' : 'en el banco'}`),
         h('a', { class: `sello ${cuadrado ? 'entra' : ''}`, href: '#cuadre' },
           cuadrado && icono('check-circle'), cuadrado ? `Cuadrado hasta el ${fecha(cuadrado)}` : 'Sin cuadrar con el banco'))),
     h('div', { class: 'fichero' },
       ficha('credit-card', 'azul', 'Comprometido', total(r.comprometido), '', '#comprometido'),
       r.apartado > 0 && ficha('wallet', 'amarillo', 'Apartado', total(r.apartado)),
-      r.margen < 0
-        ? ficha('x-circle', 'rojo', 'Te faltan', total(-r.margen), 'mal')
-        : ficha('shield-check', 'menta', 'Sin riesgo', total(r.margen))),
-    h('p', { class: 'nota' }, r.margen < 0
+      r.comprometido > 0 && ficha('scales', 'gris', 'Si lo pagas hoy', total(r.disponible))),
+    h('p', { class: 'nota' }, falta
       ? 'Es lo que falta para pagar a tiempo, contando las quincenas que vienen.'
-      : 'Sin riesgo: lo que puedes gastar contando las quincenas que faltan y lo que vence antes.', ' ', alCambio(estado)),
+      : 'Cuenta tus quincenas y cada pago en su fecha. No resta tus gastos del día a día.', ' ', alCambio(estado)),
     avisosApagados(ctx),
     avisosDeQuincena(ctx),
     avisosDeFijos(ctx),

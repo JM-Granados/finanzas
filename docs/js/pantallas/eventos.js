@@ -48,7 +48,7 @@ export function fechaImportante(ctx, id) {
   const compras = evento ? estado.movimientos.filter(({ apartadoId, estado: cual }) => apartadoId === id && cual !== 'ignorado').sort((a, b) => b.fecha.localeCompare(a.fecha)) : [];
   return [
     cabeceraHoja(previo?.nombre ?? 'Nueva fecha', volver, { icono: 'x', texto: 'Cancelar' }),
-    h('p', { class: 'nota' }, 'Lo separo de la quincena que la cubre. Lo que no gastes vuelve a tu disponible al día siguiente.'),
+    h('p', { class: 'nota' }, 'Lo separo de la quincena que la cubre. Lo que no gastes queda libre al día siguiente.'),
     formulario('Guardar', async (datos) => {
       await guardar({ apartados: [eventoDesde(datos, previo, hoy)] });
       volver();

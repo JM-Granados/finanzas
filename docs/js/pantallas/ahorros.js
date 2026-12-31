@@ -15,7 +15,7 @@ export function ahorros(ctx) {
   const terminados = terminadosDe(estado);
   return [
     cabeceraHoja('Ahorros', volver, { icono: 'caret-left', texto: 'Volver' }),
-    h('p', { class: 'nota' }, 'Esta plata está aparte: no cuenta en tu disponible, y pasarla aquí no es un gasto.'),
+    h('p', { class: 'nota' }, 'Esta plata está aparte: no cuenta en lo que puedes gastar, y pasarla aquí no es un gasto.'),
     cuentas.map((cuenta) => seccionDe(ctx, cuenta)),
     apartados.length > 0 && [subtitulo('Apartado en tu banco'), grupo(apartados.map((apartado) => filaDeApartado(ctx, apartado)))],
     cuentas.length > 0 && subtitulo('Otro ahorro'),

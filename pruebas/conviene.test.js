@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { conviene, cuentasHasta, tramosDe } from '../docs/js/conviene.js';
+import { conviene, cuentasHasta, loQuePasaEn, tramosDe } from '../docs/js/conviene.js';
 import { explicar, preguntaParaIA } from '../docs/js/pantallas/conviene.js';
 
 const HOY = '2026-12-17';
@@ -266,6 +266,54 @@ test('enseña cómo quedas cada quincena que viene si la compras', () => {
   assert.equal(lineas(quieto.camino)[1].includes('No entra ni sale nada'), true);
 });
 
+const dentro = ({ camino }) => camino.map(({ filas }) => lineas(filas));
+
+test('cada quincena dice de qué está hecha', () => {
+  assert.deepEqual(dentro(decir(hacer(), compra(45))).slice(0, 2), [
+    ['Fin de año | 30 dic | −₡25.000', 'Comida | Lo que queda de su tope | −₡60.000', 'Salud | Farmacia ₡10.000 | −₡10.000'],
+    ['Quincena | 31 dic | +₡100.000', 'Internet | 5 ene | −₡20.000', 'Comida | Lo que queda de su tope | −₡60.000', 'Salud | Farmacia ₡10.000 | −₡10.000', 'Proteína | Se paga el 11 ene | −₡45.000'],
+  ]);
+  const ingresos = { id: 'ingresos', nombre: 'Ingresos', subtipos: [{ id: 'mama', nombre: 'Mamá', presupuesto: { monto: mil(30) } }] };
+  const gasto = { id: 'g', tipo: 'gasto', monto: mil(12), moneda: 'CRC', cuentaId: 'visa', fecha: '2026-12-01T10:00', estado: 'ok', categoriaId: 'comida' };
+  const otra = hacer({ categorias: [comida, ingresos], movimientos: [gasto], apartados: [], fijos: [{ ...internet, proximo: '2026-12-16' }] });
+  assert.deepEqual(dentro(decir(otra, compra(4, { categoriaId: 'comida' }))).slice(0, 2), [
+    ['Otros ingresos | Lo que esperas | +₡30.000', 'Internet | Venció el 16 dic | −₡20.000', 'Comida | Lo que queda de su tope | −₡60.000'],
+    ['Quincena | 31 dic | +₡100.000', 'Otros ingresos | Lo que esperas | +₡30.000', 'Internet | 5 ene | −₡20.000', 'Pago de Visa | 11 ene | −₡12.000', 'Comida | Lo que queda de su tope | −₡60.000'],
+  ], 'lo que cabe en el tope no se resta dos veces');
+  const quieto = decir(hacer({ cuentas: [bac], fijos: [], apartados: [], categorias: [] }, { quincena: undefined }), compra(10, { apartadoId: 'x' }));
+  assert.deepEqual(dentro(quieto)[1], []);
+  assert.equal(dentro(explicar(hacer(), HOY, { que: '', ...compra(45) }))[1].at(-1), 'Esta compra | Se paga el 11 ene | −₡45.000');
+});
+
+test('si la compra ya pagó parte de una fecha, su quincena lo dice', () => {
+  const { camino } = decir(hacer({ cuentas: [{ ...bac, saldoInicial: mil(300) }], apartados: [{ ...fiesta, fecha: '2027-01-10' }] }), compra(15, { apartadoId: fiesta.id }));
+  assert.deepEqual(lineas(camino[0].filas).at(-1), 'Proteína | −₡15.000');
+  assert.deepEqual(lineas(camino[1].filas).filter((fila) => /Fin de año/.test(fila)), ['Fin de año | 10 ene | −₡25.000', 'Ya pagado de Fin de año | Con tu compra | +₡15.000']);
+});
+
+test('lo de adentro suma justo lo que entra y lo que sale', () => {
+  const ingresos = { id: 'ingresos', nombre: 'Ingresos', subtipos: [{ id: 'mama', nombre: 'Mamá', presupuesto: { monto: mil(30) } }] };
+  for (const extra of [{}, saldo(20), { categorias: [comida, salud, ingresos] }, { cuentas: [bac] }]) {
+    for (const datos of [{}, { categoriaId: 'comida' }, { apartadoId: fiesta.id }, { categoriaId: 'salud', subtipoId: 'farmacia' }]) {
+      const { ahora } = conviene(hacer(extra), HOY, compra(35, datos));
+      ahora.camino.forEach((cada, i) => {
+        const { pagos, otros, gastos, compra: suya } = loQuePasaEn(cada, ahora.camino[i - 1]);
+        assert.equal([...pagos, ...gastos].reduce((va, { monto }) => va + monto, 0) + otros + suya, cada.entra - cada.sale);
+        assert.ok(gastos.every(({ monto, tipos }) => monto < 0 && (!tipos.length || tipos.reduce((va, { queda }) => va + queda, 0) === -monto)));
+      });
+    }
+  }
+});
+
+test('el día de pago cuenta con tu quincena, y al siguiente avisa que falta confirmarla', () => {
+  const estado = hacer({ cuentas: [{ ...bac, fechaInicial: '2026-12-10T08:00' }, visa] });
+  const [hoy, manana] = ['2026-12-15', '2026-12-16'].map((dia) => explicar(estado, dia, { que: 'Q', ...compra(4) }));
+  assert.equal(lineas(hoy.camino[0].filas)[0], 'Quincena | 15 dic | +₡100.000');
+  assert.deepEqual(hoy.notas, []);
+  assert.equal(lineas(manana.camino[0].filas).some((fila) => fila.startsWith('Quincena')), false);
+  assert.match(manana.notas[0], /no has confirmado tu quincena/);
+});
+
 test('el camino suma quincena a quincena, y el más bajo es el del veredicto', () => {
   for (const [estado, miles] of [[hacer(), 45], [hacer(), 95], [hacer(saldo(100)), 6], [hacer(saldo(95)), 35]]) {
     const { ahora, tienes } = conviene(estado, HOY, compra(miles));
@@ -378,6 +426,7 @@ test('la pregunta para tu IA lleva la compra, las cuentas y todos tus datos', ()
   assert.match(texto, /- Tienes hoy: ₡100\.000/);
   assert.match(texto, /- Si esperas al 31 dic: ₡11\.000/);
   assert.match(texto, /Cómo quedaría cada quincena si la compro hoy:\n- 15 al 30 dic: ₡5\.000 \(Sale\u00a0₡95\.000\)/);
+  assert.match(texto, /₡5\.000 \(Sale\u00a0₡95\.000\)\n {2}- Fin de año: −₡25\.000 \(30 dic\)\n {2}- Comida: −₡60\.000 \(Lo que queda de su tope\)\n {2}- Salud: −₡10\.000 \(Farmacia ₡10\.000\)\n- 31 dic/);
   assert.match(texto, /- Con crédito: Visa\. Se paga el 11 ene/);
   assert.match(texto, /# Mis finanzas al 17 de diciembre de 2026/);
   assert.doesNotMatch(texto, /88887777/);

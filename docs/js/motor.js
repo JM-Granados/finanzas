@@ -61,15 +61,19 @@ export function resumen(estado, hoy) {
     .filter(({ borrado, estado: cual }) => !borrado && cual !== 'ignorado')
     .map((m) => m.quincena));
 
+  const sueldo = quincena ? aCRC(quincena.monto, quincena.moneda, tasa) : 0;
+  const empezo = cuentas.find(({ id }) => id === quincena?.cuentaId)?.fechaInicial.slice(0, 10);
+  const deHoy = empezo < hoy && !confirmadas.has(hoy) ? diasDePago(hoy, hoy, feriados).map((fecha) => ({ fecha, entra: sueldo })) : [];
+
   const comprometido = sumar(separado, ({ monto }) => monto);
-  const disponible = banco - comprometido - apartado;
+  const disponible = banco + sumar(deHoy, ({ entra }) => entra) - comprometido - apartado;
 
   const quincenas = [];
   let desde = hoy;
   let queda = disponible;
   for (const fecha of diasDePago(sumarDias(hoy, 1), horizonte, feriados)) {
     const inicio = desde;
-    const entra = quincena && !confirmadas.has(fecha) ? aCRC(quincena.monto, quincena.moneda, tasa) : 0;
+    const entra = confirmadas.has(fecha) ? 0 : sueldo;
     const aparta = sumar(compromisos.filter((c) => c.fecha > inicio && c.fecha <= fecha), ({ monto }) => monto);
     queda += entra - aparta;
     quincenas.push({ fecha, entra, comprometido: aparta, queda });
@@ -78,7 +82,7 @@ export function resumen(estado, hoy) {
 
   let tienes = banco - apartado;
   const proximos = [
-    ...quincenas.map(({ fecha, entra }) => ({ fecha, clase: 'quincena', nombre: 'Quincena', montos: quincena && { [quincena.moneda]: quincena.monto }, monto: entra })),
+    ...[...deHoy, ...quincenas].map(({ fecha, entra }) => ({ fecha, clase: 'quincena', nombre: 'Quincena', montos: quincena && { [quincena.moneda]: quincena.monto }, monto: entra })),
     ...cortes.map(({ vence, nombre, cuentaId, pendiente }) => ({ fecha: vence, clase: 'tarjeta', nombre, cuentaId, montos: pendiente, monto: -pendiente.CRC - aCRC(pendiente.USD, 'USD', tasa) })),
     ...pagos.map(({ vence, clase, nombre, id, montos, monto, tasa: suya }) => ({ fecha: vence, clase, nombre, montos, monto: -monto, ...(id && { id }), ...(suya && { tasa: suya }) })),
   ].filter(({ fecha, monto }) => monto && fecha <= horizonte)

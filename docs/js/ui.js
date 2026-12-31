@@ -57,10 +57,10 @@ export const sumaEnAmbas = (valores) => ({ valor: verMontos(valores), otra: enLa
 
 export const comoTexto = (centimos) => (centimos === undefined ? '' : dinero(centimos).slice(1));
 
-export function cifra(colones) {
+export function cifra(colones, mal = colones < 0) {
   const monto = enLaElegida(colones);
   const [, signo, simbolo, enteros, centimos] = /^(-?)(\D)([\d.]+)(,\d+)$/.exec(formato(monto, elegida));
-  return h('p', { class: `cifra ${enteros.length > 7 ? 'larga' : ''} ${monto < 0 ? 'mal' : ''}` },
+  return h('p', { class: `cifra ${enteros.length > 7 ? 'larga' : ''} ${mal ? 'mal' : ''}` },
     signo && '−', h('small', null, simbolo), enteros, h('small', { class: 'centimos' }, centimos));
 }
 
